@@ -343,6 +343,11 @@ Until the access report (roadmap 13.7, planned in full there) exists:
 
 ### Rules for a change
 
+0. **Every endpoint must declare explicit access control.** Never add an unguarded controller, AJAX
+   resource, or REST API handler. Every protected handler carries `@PreAuthorize` referencing a
+   `PermissionEnum` constant registered in a `PermissionGroup` (or `isAuthenticated()` strictly for
+   self-service account routes like `/account/change-password`), and `EndpointGuardTest`,
+   `PermissionNamesTest`, and `PermissionGroupTest` must stay green.
 1. **A new operation on a file or folder asks folder access** - `requireReadAccess` / `requireWriteAccess` on the
    folder it acts in - besides its `@PreAuthorize`. Every account holds USER, so an operation that forgets it lets
    everybody do it (issue 90).

@@ -10,9 +10,27 @@ A server-rendered file-management web application. Users organise files into a f
 of any depth up to a configured limit (six by default), upload them into any folder, and create
 additional **versions** and **formats** of the same logical file; each user may have a folder of
 their own, with a quota, and anyone who may read a file can hand out a temporary link to one of
-its revisions that works without a sign-in. Files live on the local filesystem; all metadata
-lives in MySQL. A small machine-facing REST API (`/api/v1/files`) was added later for
-programmatic upload, download and delete, and an S3-style one (`/api/v2`) after it.
+its revisions that works without a sign-in. Files live on the local filesystem (or an optional
+self-hosted S3-compatible store); all metadata lives in PostgreSQL. A small machine-facing REST API
+(`/api/v1/files`) was added later for programmatic upload, download and delete, and an S3-style one
+(`/api/v2` and `/s3`) after it.
+
+### Core engineering principles
+
+* **Access control on every endpoint**: Every controller, AJAX resource, and REST API handler must
+  declare explicit authorization (`@PreAuthorize` with `PermissionEnum` and `PermissionGroup`,
+  verified by `EndpointGuardTest` and `PermissionNamesTest`) and enforce object/folder-level access
+  inside the service layer (`docs/access.md`).
+* **Clean architecture and clean code**: Strict feature-sliced packages (`domain/`, `persistence/`,
+  `web/`), thin HTTP handlers, business logic and `@Transactional` boundaries in services,
+  constructor injection only, Entity → DTO mapping inside transactions, explicit domain exceptions,
+  Flyway-managed schema, and comprehensive automated tests.
+* **100% self-hosted (zero internet dependency)**: The application is designed for private and
+  air-gapped deployments. No CDN links, external fonts/scripts, external cloud APIs, or `/webjars/`
+  are permitted; all frontend assets, icons, fonts, widgets (including the Jalali date picker), and
+  offline validation lists are bundled locally and verified by `UiResourceTest`. Optional
+  integrations (Tika, S3 object storage, Active Directory, webhooks) are self-hosted and disabled or
+  gracefully degraded when absent.
 
 ## 2. Technology stack
 

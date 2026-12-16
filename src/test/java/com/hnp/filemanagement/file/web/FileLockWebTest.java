@@ -180,6 +180,52 @@ class FileLockWebTest extends DatabaseSupport {
                 .andExpect(jsonPath("$.locked").value(false));
     }
 
+    @Test
+    @DisplayName("new version and new format buttons are disabled for others while locked, but remain active for the lock holder")
+    void versionAndFormatButtonsDisabledForOthersWhileLocked() throws Exception {
+        int fileId = file.getFileInfoId();
+        fileLockService.checkOut(fileId, 8, "drafting v2", alice.getId());
+
+        // Bob (another user with upload & edit permissions) sees disabled buttons and NO active create links
+        mockMvc.perform(get("/files/file-info/{id}", fileId)
+                        .with(user(principal(bob,
+                                PermissionEnum.FILE_INFO_PAGE,
+                                PermissionEnum.DOWNLOAD_FILE,
+                                PermissionEnum.SAVE_NEW_FILE_DETAILS_PAGE,
+                                PermissionEnum.REST_DELETE_FILE_DETAILS,
+                                PermissionEnum.EDIT_FILE_METADATA)))
+                        .accept(MediaType.TEXT_HTML))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("id=\"file-locked-banner\"")))
+                .andExpect(content().string(not(containsString("/file-details/create?type=version"))))
+                .andExpect(content().string(not(containsString("/file-details/create?type=format"))))
+                .andExpect(content().string(containsString("/download")))
+                .andExpect(content().string(containsString("disabled")));
+
+        // Even if Bob opens the create form URL directly, the submit button is disabled
+        mockMvc.perform(get("/files/file-info/{id}/file-details/create", fileId)
+                        .param("type", "version")
+                        .param("id", String.valueOf(file.getId()))
+                        .param("version-number", String.valueOf(file.getVersion()))
+                        .with(user(principal(bob, PermissionEnum.SAVE_NEW_FILE_DETAILS_PAGE)))
+                        .accept(MediaType.TEXT_HTML))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("id=\"upload-locked-banner\"")))
+                .andExpect(content().string(containsString("id=\"btn-submit-new-revision\"")))
+                .andExpect(content().string(containsString("disabled=\"disabled\"")));
+
+        // Alice (the lock holder) still has active New Version and New Format links
+        mockMvc.perform(get("/files/file-info/{id}", fileId)
+                        .with(user(principal(alice,
+                                PermissionEnum.FILE_INFO_PAGE,
+                                PermissionEnum.DOWNLOAD_FILE,
+                                PermissionEnum.SAVE_NEW_FILE_DETAILS_PAGE)))
+                        .accept(MediaType.TEXT_HTML))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("/file-details/create?type=version")))
+                .andExpect(content().string(containsString("/file-details/create?type=format")));
+    }
+
     private User createAdminUser(Role adminRole, String username) {
         User u = TestData.user();
         u.setUsername(username);

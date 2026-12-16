@@ -77,6 +77,31 @@ change is verified.
 
 Match what is already there unless the roadmap says to change it.
 
+### Core non-negotiable standards
+
+1. **Every endpoint must have explicit access control.** No HTTP handler (`*Controller`, `*Resource`,
+   `*Api`) may be left unguarded. Every authenticated handler must declare `@PreAuthorize` backed by a
+   `PermissionEnum` constant placed in a `PermissionGroup` (or explicitly `isAuthenticated()` only for
+   self-service account endpoints such as `/account/change-password`), plus service-layer folder/object
+   access checks (`requireReadAccess` / `requireWriteAccess`) whenever it touches files or folders.
+   Unauthenticated routes are restricted to explicitly documented public surfaces (sign-in, public
+   files when enabled, share links, and health probes). Enforced automatically by `EndpointGuardTest`,
+   `PermissionNamesTest`, and `PermissionGroupTest`.
+2. **Clean architecture and clean code.** Keep strict feature slicing (`domain/` / `persistence/` /
+   `web/`), thin HTTP handlers with zero business logic, constructor injection only, transactions and
+   Entity → DTO mapping inside services, explicit domain exceptions (`@ResponseStatus(code = ...)`),
+   Flyway-owned schema changes, and focused automated tests covering happy paths, authorization
+   boundaries, and failure cases. Keep code explicit, readable, and easy to extend.
+3. **100% self-hosted with zero internet dependency.** Every runtime and build asset must work
+   completely offline in an air-gapped or private network:
+   * Never reference external CDNs, Google Fonts, external JS/CSS/icon URLs, or `/webjars/`.
+   * All UI libraries, icons, fonts, CSS, and client widgets (including the Jalali date picker) live
+     locally under `src/main/resources/static/` and are checked by `UiResourceTest`.
+   * Security and domain helpers (such as common-password checks) use built-in offline data rather
+     than external APIs.
+   * Optional integrations (Apache Tika, S3-compatible object storage, Active Directory, webhooks)
+     are self-hosted on the organization's own infrastructure and never required to start the app.
+
 **Packages by feature** (2.1.0, roadmap 2.3). Each feature keeps its own layers:
 
 ```

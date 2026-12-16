@@ -7,7 +7,8 @@
 </head>
 <body>
 <div th:replace="~{navbar.html :: navbar}"></div>
-<main class="container-fluid app-content workspace-page">
+<main class="container-fluid app-content workspace-page"
+      th:with="lockedByOther=${lock != null and lock.locked() and !lock.heldByCurrentUser()}">
     <input type="hidden" th:value="${file.getId()}" class="idInput" id="idInput" name="idInput">
     <header class="page-header detail-header">
         <div class="min-w-0">
@@ -81,17 +82,25 @@
                 <div class="form-section" id="file-metadata">
                     <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
                         <h3 class="text-sm font-medium" th:text="#{metadata.title}">متادیتا</h3>
-                        <a sec:authorize="hasAuthority('EDIT_FILE_METADATA') || hasAuthority('ADMIN')"
+                        <a th:if="${!lockedByOther}"
+                           sec:authorize="hasAuthority('EDIT_FILE_METADATA') || hasAuthority('ADMIN')"
                            th:href="@{/files/file-info/{id}/metadata(id=${file.getId()})}" id="edit-file-metadata"
                            class="btn btn-sm btn-outline-secondary" th:text="#{metadata.edit}">ویرایش متادیتا</a>
+                        <button th:if="${lockedByOther}" type="button" disabled
+                                sec:authorize="hasAuthority('EDIT_FILE_METADATA') || hasAuthority('ADMIN')"
+                                id="edit-file-metadata" class="btn btn-sm btn-outline-secondary"
+                                th:title="#{file.lock.status.other(${lock.lockedByUsername()})}"
+                                th:text="#{metadata.edit}">ویرایش متادیتا</button>
                     </div>
                     <div th:replace="~{fragments.html :: metadata-table(${currentMetadata})}"></div>
                 </div>
                 <div class="form-section">
                     <label class="block mb-2 text-sm font-medium" for="description" th:text="#{file.titleDescription}"></label>
-                    <input th:value="${file.getDescription()}" class="form-control description" type="text" name="description" id="description">
+                    <input th:value="${file.getDescription()}" th:disabled="${lockedByOther}" class="form-control description" type="text" name="description" id="description">
                     <div class="flex flex-wrap gap-2 mt-3">
-                        <button sec:authorize="hasAuthority('REST_UPDATE_FILE_INFO_DESCRIPTION') || hasAuthority('ADMIN')" onclick="updateFileInfoDescription()" type="button" class="btn btn-primary" th:text="#{file.saveDescription}"></button>
+                        <button sec:authorize="hasAuthority('REST_UPDATE_FILE_INFO_DESCRIPTION') || hasAuthority('ADMIN')" onclick="updateFileInfoDescription()" type="button" class="btn btn-primary"
+                                th:disabled="${lockedByOther}" th:title="${lockedByOther} ? #{file.lock.status.other(${lock.lockedByUsername()})} : null"
+                                th:text="#{file.saveDescription}"></button>
                     </div>
                 </div>
             </div>
@@ -176,8 +185,12 @@
                     <div class="flex flex-wrap items-center gap-2 mb-3">
                         <span class="badge" th:classappend="${file.getState() == 0} ? 'badge-success' : ''" th:text="${file.getState() == 0} ? #{state.public} : #{state.private}"></span>
                         <div sec:authorize="hasAuthority('REST_CHANGE_FILE_INFO_STATE') || hasAuthority('ADMIN')">
-                            <button onclick="changeState(0)" th:if="${file.getState() == -1}" type="button" class="btn btn-secondary btn-sm" th:text="#{file.makePublic}"></button>
-                            <button onclick="changeState(-1)" th:if="${file.getState() == 0}" type="button" class="btn btn-secondary btn-sm" th:text="#{file.makePrivate}"></button>
+                            <button onclick="changeState(0)" th:if="${file.getState() == -1}" type="button" class="btn btn-secondary btn-sm"
+                                    th:disabled="${lockedByOther}" th:title="${lockedByOther} ? #{file.lock.status.other(${lock.lockedByUsername()})} : null"
+                                    th:text="#{file.makePublic}"></button>
+                            <button onclick="changeState(-1)" th:if="${file.getState() == 0}" type="button" class="btn btn-secondary btn-sm"
+                                    th:disabled="${lockedByOther}" th:title="${lockedByOther} ? #{file.lock.status.other(${lock.lockedByUsername()})} : null"
+                                    th:text="#{file.makePrivate}"></button>
                         </div>
                     </div>
                     <p class="field-hint" th:text="#{file.upload.publicHint}"></p>
@@ -194,7 +207,8 @@
                         <span th:text="#{file.createNew}"></span>
                     </a>
                     <div sec:authorize="hasAuthority('REST_DELETE_FILE_INFO') || hasAuthority('ADMIN')" class="border-t border-ink-100 pt-3">
-                        <button type="button" class="btn btn-danger-outline w-full" onclick="deleteFileInfo()">
+                        <button type="button" class="btn btn-danger-outline w-full" onclick="deleteFileInfo()"
+                                th:disabled="${lockedByOther}" th:title="${lockedByOther} ? #{file.lock.status.other(${lock.lockedByUsername()})} : null">
                             <i class="bi bi-trash3" aria-hidden="true"></i>
                             <span th:text="#{file.deleteCompletely}"></span>
                         </button>
@@ -251,7 +265,8 @@
                 </ul>
             </nav>
             <th:block th:if="false">
-                <article class="revision-card" th:fragment="revision-card(fd)" th:attr="data-revision-id=${fd.getId()}">
+                <article class="revision-card" th:fragment="revision-card(fd)" th:attr="data-revision-id=${fd.getId()}"
+                         th:with="lockedByOther=${lock != null and lock.locked() and !lock.heldByCurrentUser()}">
                     <div class="revision-heading">
                         <span class="format-mark technical" dir="ltr" th:text="${fd.getFileExtension()}"></span>
                         <div class="min-w-0">
@@ -382,16 +397,32 @@
                                 th:href="@{'/files/file-info/' + ${file.getId()} + '/file-details/' + ${fd.getId()} + '/download?inline=1'}" target="_blank" rel="noopener"
                                 class="btn btn-sm btn-outline-secondary" type="button" th:text="#{action.preview}">پیش‌نمایش</a>
                             <button sec:authorize="hasAuthority('REST_DELETE_FILE_DETAILS') || hasAuthority('ADMIN')" th:onclick="deleteFileDetails(/*[[${fd.getId()}]]*/, /*[[${totalRevisions != null ? totalRevisions : file.getFileDetailsDTOS().size()}]]*/)"
-                                class="btn btn-sm btn-danger-outline" type="button" th:text="#{action.delete}">حذف</button>
-                            <a sec:authorize="hasAuthority('SAVE_NEW_FILE_DETAILS_PAGE') || hasAuthority('ADMIN')" th:href="@{'/files/file-info/' + ${file.getId()} + '/file-details/create?type=format&id=' + ${fd.getId()} + '&version-number=' + ${fd.getVersion()}}"
+                                class="btn btn-sm btn-danger-outline" type="button"
+                                th:disabled="${lockedByOther}" th:title="${lockedByOther} ? #{file.lock.status.other(${lock.lockedByUsername()})} : null"
+                                th:text="#{action.delete}">حذف</button>
+                            <a th:if="${!lockedByOther}" sec:authorize="hasAuthority('SAVE_NEW_FILE_DETAILS_PAGE') || hasAuthority('ADMIN')" th:href="@{'/files/file-info/' + ${file.getId()} + '/file-details/create?type=format&id=' + ${fd.getId()} + '&version-number=' + ${fd.getVersion()}}"
                                 class="btn btn-sm btn-outline-secondary" type="button" th:text="#{file.newFormat}">فرمت جدید</a>
-                            <a sec:authorize="hasAuthority('SAVE_NEW_FILE_DETAILS_PAGE') || hasAuthority('ADMIN')" th:href="@{'/files/file-info/' + ${file.getId()} + '/file-details/create?type=version&id=' + ${fd.getId()} + '&version-number=' + ${fd.getVersion()}}"
+                            <button th:if="${lockedByOther}" sec:authorize="hasAuthority('SAVE_NEW_FILE_DETAILS_PAGE') || hasAuthority('ADMIN')"
+                                class="btn btn-sm btn-outline-secondary" type="button" disabled
+                                th:title="#{file.lock.status.other(${lock.lockedByUsername()})}"
+                                th:text="#{file.newFormat}">فرمت جدید</button>
+                            <a th:if="${!lockedByOther}" sec:authorize="hasAuthority('SAVE_NEW_FILE_DETAILS_PAGE') || hasAuthority('ADMIN')" th:href="@{'/files/file-info/' + ${file.getId()} + '/file-details/create?type=version&id=' + ${fd.getId()} + '&version-number=' + ${fd.getVersion()}}"
                                 class="btn btn-sm btn-outline-secondary" type="button" th:text="#{file.newVersion}">نسخهٔ جدید</a>
+                            <button th:if="${lockedByOther}" sec:authorize="hasAuthority('SAVE_NEW_FILE_DETAILS_PAGE') || hasAuthority('ADMIN')"
+                                class="btn btn-sm btn-outline-secondary" type="button" disabled
+                                th:title="#{file.lock.status.other(${lock.lockedByUsername()})}"
+                                th:text="#{file.newVersion}">نسخهٔ جدید</button>
                             <button sec:authorize="hasAuthority('REST_CHANGE_STATE_FILE_DETAILS') || hasAuthority('ADMIN')"
-                                class="btn btn-sm btn-outline-secondary" th:onclick="changeFileDetailsState(/*[[${fd.getId()}]]*/, /*[[${fd.getState}]]*/)" type="button" th:text="${fd.getState() == 0} ? #{state.public} : #{state.private}"></button>
-                            <a sec:authorize="hasAuthority('EDIT_FILE_METADATA') || hasAuthority('ADMIN')"
+                                class="btn btn-sm btn-outline-secondary" th:onclick="changeFileDetailsState(/*[[${fd.getId()}]]*/, /*[[${fd.getState}]]*/)" type="button"
+                                th:disabled="${lockedByOther}" th:title="${lockedByOther} ? #{file.lock.status.other(${lock.lockedByUsername()})} : null"
+                                th:text="${fd.getState() == 0} ? #{state.public} : #{state.private}"></button>
+                            <a th:if="${!lockedByOther}" sec:authorize="hasAuthority('EDIT_FILE_METADATA') || hasAuthority('ADMIN')"
                                th:href="@{/files/file-details/{id}/metadata(id=${fd.getId()})}"
                                class="btn btn-sm btn-outline-secondary" th:text="#{metadata.editShort}">متادیتا</a>
+                            <button th:if="${lockedByOther}" sec:authorize="hasAuthority('EDIT_FILE_METADATA') || hasAuthority('ADMIN')"
+                               class="btn btn-sm btn-outline-secondary" type="button" disabled
+                               th:title="#{file.lock.status.other(${lock.lockedByUsername()})}"
+                               th:text="#{metadata.editShort}">متادیتا</button>
                             <button sec:authorize="hasAuthority('CREATE_SHARE_LINK') || hasAuthority('ADMIN')"
                                 class="btn btn-sm btn-outline-secondary" type="button"
                                 th:attr="data-file-details-id=${fd.getId()},data-label=${fd.getFileName() + ' v' + fd.getVersion()}"
