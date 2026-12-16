@@ -20,6 +20,8 @@
 		     from 21 in 1.4.0; nothing below pins a class-file version - Lombok 1.18.48 and Byte Buddy
 		     1.18.11 (Mockito's) both read Java 25 classes. -->
 		<java.version>25</java.version>
+		<!-- Explicit security pin (DependencyPinTest): keep Tomcat at or above 11.0.25 (CVE-2026-68525). -->
+		<tomcat.version>11.0.27</tomcat.version>
 		<!-- Spring Boot 4.1.1 manages an older Lombok; 1.18.48 is the first with a JDK 25 javac
 		     annotation processor. Kept explicit so a Boot upgrade cannot silently lower it. -->
 		<lombok.version>1.18.48</lombok.version>

@@ -186,6 +186,13 @@ public interface FileDetailsRepository extends JpaRepository<FileDetails, Intege
     long countByChecksumSha256IsNull();
 
     /**
+     * Next batch of revision ids above {@code afterId}, ordered by id ascending, for the periodic
+     * SHA-256 integrity scrubber (roadmap 13.2).
+     */
+    @Query("SELECT fd.id FROM FileDetails fd WHERE fd.id > :afterId ORDER BY fd.id ASC")
+    List<Integer> findIdsAfter(@Param("afterId") int afterId, Pageable pageable);
+
+    /**
      * Records a checksum the backfill computed, only where none is recorded yet and only for the
      * bytes it read: a revision that received one in the meantime, or whose key changed, is left as
      * it is. Returns the rows written, 0 or 1.

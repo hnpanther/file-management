@@ -80,18 +80,21 @@ public class FileMetadataService {
     private final FolderAccessService folderAccessService;
     private final FileHistoryService fileHistoryService;
     private final ActionHistoryService actionHistoryService;
+    private final FileLockService fileLockService;
     private final MetadataRules metadataRules;
     private final EntityManager entityManager;
 
     public FileMetadataService(FileInfoRepository fileInfoRepository, FileDetailsRepository fileDetailsRepository,
                                FolderAccessService folderAccessService, FileHistoryService fileHistoryService,
-                               ActionHistoryService actionHistoryService, MetadataRules metadataRules,
+                               ActionHistoryService actionHistoryService, FileLockService fileLockService,
+                               MetadataRules metadataRules,
                                EntityManager entityManager) {
         this.fileInfoRepository = fileInfoRepository;
         this.fileDetailsRepository = fileDetailsRepository;
         this.folderAccessService = folderAccessService;
         this.fileHistoryService = fileHistoryService;
         this.actionHistoryService = actionHistoryService;
+        this.fileLockService = fileLockService;
         this.metadataRules = metadataRules;
         this.entityManager = entityManager;
     }
@@ -128,6 +131,7 @@ public class FileMetadataService {
         FileInfo file = fileWithRevisions(fileInfoId);
         FolderAccess access = folderAccessService.accessFor(principalId);
         folderAccessService.requireWriteAccess(access, file);
+        fileLockService.requireNotLockedByOther(file, principalId);
         Optional<MetadataDocument> document = metadataRules.parse(sent);
 
         FileDetails newest = FileService.newestRevisionOf(file).orElseThrow(
@@ -151,6 +155,7 @@ public class FileMetadataService {
     public Written replaceOnRevision(int fileDetailsId, String sent, MetadataPrecondition precondition, int principalId) {
         FileDetails revision = revision(fileDetailsId);
         folderAccessService.requireWriteAccess(folderAccessService.accessFor(principalId), revision.getFileInfo());
+        fileLockService.requireNotLockedByOther(revision.getFileInfo(), principalId);
         Optional<MetadataDocument> document = metadataRules.parse(sent);
         entityManager.refresh(revision, LockModeType.PESSIMISTIC_WRITE);
         precondition.check(MetadataDocument.ofStored(revision.getMetadata()));

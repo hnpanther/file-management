@@ -19,6 +19,7 @@ public class UserDetailsImpl implements UserDetails {
     private int enabled;
     private int state;
     private int loginType;
+    private boolean mustChangePassword;
 
     /**
      * Set only when this request authenticated with an API key rather than as a person

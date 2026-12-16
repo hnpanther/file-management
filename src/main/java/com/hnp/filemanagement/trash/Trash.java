@@ -8,6 +8,7 @@ import com.hnp.filemanagement.file.domain.FileDetails;
 import com.hnp.filemanagement.file.domain.FileEvent;
 import com.hnp.filemanagement.file.domain.FileHistoryService;
 import com.hnp.filemanagement.file.domain.FileInfo;
+import com.hnp.filemanagement.file.domain.FileLockService;
 import com.hnp.filemanagement.file.persistence.FileDetailsRepository;
 import com.hnp.filemanagement.file.persistence.FileInfoRepository;
 import com.hnp.filemanagement.folder.domain.Bin;
@@ -77,6 +78,7 @@ public class Trash {
     private final ActionHistoryService actionHistoryService;
     private final ContentQueue contentQueue;
     private final FolderClassLock folderClassLock;
+    private final FileLockService fileLockService;
     private final NamedParameterJdbcTemplate jdbc;
     private final EntityManager entityManager;
     private final Clock clock;
@@ -85,6 +87,7 @@ public class Trash {
                  FileDetailsRepository fileDetailsRepository, UserRepository userRepository,
                  FolderAccessService folderAccessService, FileHistoryService fileHistoryService,
                  ActionHistoryService actionHistoryService, ContentQueue contentQueue, FolderClassLock folderClassLock,
+                 FileLockService fileLockService,
                  NamedParameterJdbcTemplate jdbc, EntityManager entityManager, Clock clock) {
         this.entries = entries;
         this.folderRepository = folderRepository;
@@ -96,6 +99,7 @@ public class Trash {
         this.actionHistoryService = actionHistoryService;
         this.contentQueue = contentQueue;
         this.folderClassLock = folderClassLock;
+        this.fileLockService = fileLockService;
         this.jdbc = jdbc;
         this.entityManager = entityManager;
         this.clock = clock;
@@ -125,6 +129,7 @@ public class Trash {
         entries.save(entry);
 
         file.setFolder(holder);
+        fileLockService.clearOnBin(file);
         file.setUpdatedBy(userRepository.getReferenceById(principalId));
         fileInfoRepository.flush();
         // Its revisions waiting to be read are held back; what was read is kept (ContentReadingSql.reads).
@@ -229,6 +234,9 @@ public class Trash {
         } else if (files > maxFiles) {
             throw new DependencyResourceException("folder id=" + folderId + " holds " + files
                     + " file(s), more than the " + maxFiles + " one delete may remove; delete it in parts");
+        }
+        if (files > 0) {
+            fileLockService.requireSubtreeUnlocked(folder.getPath(), principalId);
         }
         long bytes = fileDetailsRepository.sumSizeUnder(folder.getPath());
 

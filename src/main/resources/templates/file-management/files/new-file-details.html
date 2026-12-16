@@ -24,6 +24,11 @@
                 <i class="bi bi-info-circle ms-1" aria-hidden="true"></i>
                 <span th:text="#{fileDetails.sameNameHint}">نام فایل باید با فایل قبلی یکسان باشد.</span>
             </div>
+            <div th:if="${lock != null and lock.locked() and !lock.heldByCurrentUser()}"
+                 class="alert alert-warning" role="alert" id="upload-locked-banner">
+                <i class="bi bi-lock-fill ms-1" aria-hidden="true"></i>
+                <span th:text="#{file.lock.otherBanner(${lock.lockedByUsername()}, ${@jalali.format(lock.expiresAt())})}"></span>
+            </div>
 
             <form enctype="multipart/form-data"
                   th:action="@{'/files/file-info/' + ${file.getFileId()} + '/file-details'}"
@@ -75,6 +80,13 @@
                     <!-- The new revision's metadata (roadmap 12.2); left empty, it takes the file's current. -->
                     <div class="form-group md:col-span-2">
                         <div th:replace="~{fragments.html :: metadata-editor(${file.metadata}, #{metadata.editor.versionHint}, 'metadata')}"></div>
+                    </div>
+                    <div th:if="${lock != null and lock.locked() and lock.heldByCurrentUser()}"
+                         class="form-group md:col-span-2 choice-panel" id="release-lock-option">
+                        <label class="flex items-center gap-2 text-sm">
+                            <input type="checkbox" th:field="*{releaseLock}">
+                            <span th:text="#{file.lock.releaseOnUpload}">پس از بارگذاری این نسخه، قفل فایل به صورت خودکار آزاد شود (Check-in)</span>
+                        </label>
                     </div>
                 </div>
 

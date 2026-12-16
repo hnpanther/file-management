@@ -429,7 +429,7 @@ class UserServiceTest extends DatabaseSupport {
         request.setNationalCode(String.format("2%09d", n));
         request.setPhoneNumber("0913" + String.format("%07d", n));
         request.setEmail("created" + n + "@example.test");
-        request.setPassword("a-password");
+        request.setPassword("a-strong-password");
         request.setFirstName("Created");
         request.setLastName("User");
         return request;

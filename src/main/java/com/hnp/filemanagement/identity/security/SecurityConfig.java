@@ -26,6 +26,7 @@ import org.springframework.security.authentication.LockedException;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.core.session.SessionRegistry;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
 import org.springframework.security.web.savedrequest.HttpSessionRequestCache;
 import org.springframework.security.web.savedrequest.RequestCache;
@@ -125,6 +126,11 @@ public class SecurityConfig {
                             auth.requestMatchers("/files/public-files/**", "/files/public-download/**")
                                     .access(publicFilesAccess);
                             auth.requestMatchers("/").permitAll();
+                            // The login page and its status query flags (?error, ?locked, ?expired, ?logout):
+                            // calling .failureHandler(...) clears FormLoginConfigurer's failureUrl, so
+                            // formLogin().permitAll() would otherwise only permit exact "/login" with no query
+                            // string and bounce "/login?error" back to "/login", hiding every sign-in message.
+                            auth.requestMatchers("/login").permitAll();
                             // A temporary share link is the access (roadmap 10.5): public,
                             // whatever the public-files switch says; the token decides.
                             auth.requestMatchers("/share/**").permitAll();
@@ -192,6 +198,7 @@ public class SecurityConfig {
                         .defaultAuthenticationEntryPointFor(
                                 new LoginUrlAuthenticationEntryPoint("/login"), AnyRequestMatcher.INSTANCE))
                 .authenticationManager(authenticationManager)
+                .addFilterAfter(new ForcePasswordChangeFilter(), AnonymousAuthenticationFilter.class)
                 .build();
     }
 

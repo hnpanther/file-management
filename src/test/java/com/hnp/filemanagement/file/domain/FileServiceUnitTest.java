@@ -79,6 +79,8 @@ class FileServiceUnitTest {
     @Mock
     private FolderQuotaService folderQuotaService;
     @Mock
+    private FileLockService fileLockService;
+    @Mock
     private com.hnp.filemanagement.file.persistence.FileShareLinkRepository fileShareLinkRepository;
     /** The real rules: a value with no collaborator, and what an upload's metadata is checked by. */
     @Spy

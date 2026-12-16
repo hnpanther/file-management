@@ -67,6 +67,13 @@
                         <i class="bi bi-person text-ink-400" aria-hidden="true"></i>
                         <span th:text="#{nav.account.profile}">پروفایل من</span>
                     </a>
+                    <a th:if="${#authentication.principal.loginType != 2}"
+                       th:href="@{/account/change-password}"
+                       class="flex items-center gap-2.5 rounded-[var(--radius-control)] px-2.5 py-2
+                              text-sm text-ink-700 hover:bg-ink-50 hover:text-ink-900">
+                        <i class="bi bi-key text-ink-400" aria-hidden="true"></i>
+                        <span th:text="#{nav.account.changePassword}">تغییر رمز عبور</span>
+                    </a>
                     <div class="my-1 h-px bg-ink-100"></div>
                     <a th:href="@{/logout}"
                        class="flex items-center gap-2.5 rounded-[var(--radius-control)] px-2.5 py-2

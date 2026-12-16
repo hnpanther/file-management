@@ -48,6 +48,14 @@
                             <dt th:text="#{field.phone}"></dt>
                             <dd class="technical" dir="ltr" th:text="${user.getPhoneNumber()}"></dd>
                         </div>
+                        <div th:if="${user.getPasswordChangedAt() != null}">
+                            <dt th:text="#{user.password.changedAt}">آخرین تغییر رمز عبور</dt>
+                            <dd class="technical" dir="ltr" th:text="${@jalali.format(user.getPasswordChangedAt())}"></dd>
+                        </div>
+                        <div th:if="${user.getMustChangePassword() == true}">
+                            <dt th:text="#{user.password.status}">وضعیت رمز عبور</dt>
+                            <dd><span class="badge badge-danger" th:text="#{user.password.mustChangeBadge}">نیازمند تغییر در ورود بعدی</span></dd>
+                        </div>
                     </dl>
                     <div class="flex flex-wrap gap-2 mt-4">
                         <a sec:authorize="hasAuthority('UPDATE_USER_PAGE') || hasAuthority('ADMIN')" class="btn btn-primary" th:href="@{'/users/' + ${user.getId()} + '/edit'}">

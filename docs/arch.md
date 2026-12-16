@@ -19,16 +19,18 @@ programmatic upload, download and delete, and an S3-style one (`/api/v2`) after 
 | Concern | Choice | Version |
 |---|---|---|
 | Language | Java | 25 (since 1.4.0; 21 before) |
-| Framework | Spring Boot | 4.1.1 (Framework 7.0.9, Security 7.1.1, Hibernate 7.4.5, Jackson 3) |
+| Framework | Spring Boot | 4.2.0 (Tomcat 11.0.27 pinned, Spring Security 7, Hibernate 7, Jackson 3) |
 | Packaging | Executable JAR (embedded Tomcat) | `java -jar target/file-management.jar` |
 | View layer | Thymeleaf + `thymeleaf-extras-springsecurity6` | |
-| Client assets | WebJars: Bootstrap 5.3.8, jQuery 4.0.0, Select2 4.1.0; local Vazirmatn 33.003 | |
-| Persistence | Spring Data JPA / Hibernate | |
-| Database | MySQL (`mysql-connector-j`) | |
-| Schema | Flyway (`flyway-core` + `flyway-mysql`) | |
-| Security | Spring Security 6, optional Active Directory via `spring-security-ldap` | |
-| Boilerplate | Lombok | |
-| Content detection | Apache Tika (`tika-core` only: magic-byte detection for the content-kinds probe; no parsers) | 3.3.2 |
+| Client assets | Self-hosted Tailwind CSS 4 + Alpine.js, vendored Bootstrap Icons, jQuery, Select2, and local Vazirmatn (no `/webjars/`, no CDN) | |
+| Persistence | Spring Data JPA / Hibernate (`ddl-auto=validate`, `open-in-view=false`) | |
+| Database | PostgreSQL (`postgresql`, PG 18) | |
+| Schema | Flyway (`flyway-core` + `flyway-database-postgresql`) | |
+| Security | Spring Security 7, optional Active Directory via `spring-security-ldap`, local password policy (`13.14`) | |
+| Boilerplate | Lombok (`1.18.48`, explicit `annotationProcessorPaths`) | |
+| Content detection | Apache Tika (`tika-core` only: magic-byte detection for the content-kinds probe; full-text extraction runs in `deploy/tika`) | 3.4.0 |
+| Object storage | AWS SDK v2 S3 (`2.60.4`, synchronous Apache 5 client) for optional S3 backend | 2.60.4 |
+| OpenAPI | `springdoc-openapi-starter-webmvc-ui` (self-hosted classpath UI) | 3.3.0 |
 | Build | Maven wrapper | 3.9.5 |
 
 ## 3. Package layout
@@ -41,13 +43,15 @@ com.hnp.filemanagement
 ├── content/    searching the contents of files (2.15.0): the queue, the worker, the Tika client,
 │               the reading of pages, the ContentSearch port and its PostgreSQL engine, the pages
 ├── file/       files and revisions, upload and download, content kinds, the upload policy,
-│               share links, the v1 and v2 APIs
+│               share links, check-out/check-in locking (13.4), the v1 and v2 APIs
 ├── folder/     the tree, folder access (grants), tags and tag groups, quotas, personal folders
-├── identity/   users, roles, permissions, API keys; security/ (sign-in, Active Directory,
-│               the filter chains) and bootstrap/ (the fixed roles and the first administrator)
+├── identity/   users, roles, permissions, API keys, local password policy (13.14); security/
+│               (sign-in, Active Directory, forced password change, the filter chains) and
+│               bootstrap/ (the fixed roles and the first administrator)
 ├── report/     the reports on the files (2.16.0): their statements, the daily count, the pages, CSV
 ├── settings/   the general settings page and its app_setting rows
-├── storage/    the BlobStore port, its filesystem adapter, the storage write journal and sweeper
+├── storage/    the BlobStore port, its filesystem and S3 adapters, the storage write journal,
+│               sweeper, checksum backfill, and periodic SHA-256 integrity scrubber (13.2)
 ├── trash/      the recycle bin (2.18.0): into it, back out, purged, its page
 ├── webhook/    webhooks (2.19.0): the subscriptions, the matching in memory, the outbox, the sender, the page
 └── shared/     config/, domain/ (AbstractEntity), exception/, util/ (SearchKey, SearchTerms),

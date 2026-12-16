@@ -8,9 +8,10 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
 
 import java.util.Arrays;
+import java.util.Set;
 
 /**
- * Runs {@link DataInitializer} once at start-up, on the profile that owns a real database.
+ * Runs {@link DataInitializer} once at start-up, on profiles that own a real database ({@code prod} or {@code local}).
  *
  * <p>This is a {@code @Configuration} of its own rather than a {@code @Bean} method on
  * {@code FileManagementApplication}, and the reason is the test slices. {@code @DataJpaTest} builds
@@ -30,18 +31,18 @@ public class BootstrapConfig {
 
     private static final Logger logger = LoggerFactory.getLogger(BootstrapConfig.class);
 
-    /** The profile that owns a real database and therefore needs it seeded. */
-    private static final String PROD_PROFILE = "prod";
+    /** Profiles that own a real database and therefore need reference data seeded. */
+    private static final Set<String> BOOTSTRAP_PROFILES = Set.of("prod", "local");
 
     @Bean
     public CommandLineRunner dataInitializerRunner(Environment environment, DataInitializer dataInitializer) {
         return args -> {
-            if (Arrays.asList(environment.getActiveProfiles()).contains(PROD_PROFILE)) {
-                logger.info("running with profile {}, seeding reference data", PROD_PROFILE);
+            String[] active = environment.getActiveProfiles();
+            if (Arrays.stream(active).anyMatch(BOOTSTRAP_PROFILES::contains)) {
+                logger.info("running with profiles {}, seeding reference data", Arrays.toString(active));
                 dataInitializer.initialize();
             } else {
-                logger.info("running with profiles {}, skipping reference data",
-                        Arrays.toString(environment.getActiveProfiles()));
+                logger.info("running with profiles {}, skipping reference data", Arrays.toString(active));
             }
         };
     }

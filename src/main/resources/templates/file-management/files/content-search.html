@@ -120,11 +120,11 @@
                         </div>
                         <div class="history-filter">
                             <label for="content-search-from" th:text="#{contentSearch.from}">بارگذاری از</label>
-                            <input id="content-search-from" class="form-control" type="date" name="from" th:value="${from}" dir="ltr">
+                            <div th:replace="~{fragments.html :: jalali-date-picker('content-search-from', 'from', ${from})}"></div>
                         </div>
                         <div class="history-filter">
                             <label for="content-search-to" th:text="#{contentSearch.to}">تا</label>
-                            <input id="content-search-to" class="form-control" type="date" name="to" th:value="${to}" dir="ltr">
+                            <div th:replace="~{fragments.html :: jalali-date-picker('content-search-to', 'to', ${to})}"></div>
                         </div>
                         <div class="history-filter">
                             <label for="content-search-uploader" th:text="#{contentSearch.uploader}">بارگذاری‌کننده</label>

@@ -3,6 +3,7 @@ package com.hnp.filemanagement.file.domain;
 import com.hnp.filemanagement.folder.domain.Folder;
 import com.hnp.filemanagement.folder.domain.Tag;
 import com.hnp.filemanagement.identity.domain.ApiKey;
+import com.hnp.filemanagement.identity.domain.User;
 import com.hnp.filemanagement.shared.domain.AuditableEntity;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
@@ -19,6 +20,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.Setter;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -108,6 +110,27 @@ public class FileInfo extends AuditableEntity {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "created_by_api_key_id", updatable = false)
     private ApiKey createdByApiKey;
+
+    /** Who currently holds an exclusive edit check-out on this file (roadmap 13.4); null when unlocked. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "checked_out_by")
+    private User checkedOutBy;
+
+    /** When the current check-out began. */
+    @Column(name = "checked_out_at")
+    private Instant checkedOutAt;
+
+    /** When the current check-out automatically expires so an abandoned lock never blocks a file forever. */
+    @Column(name = "checked_out_expires_at")
+    private Instant checkedOutExpiresAt;
+
+    /** Random UUID token identifying this lock (ready for WebDAV Lock-Token in roadmap 13.19). */
+    @Column(name = "lock_token", length = 64)
+    private String lockToken;
+
+    /** Optional short reason supplied by the holder when checking out the file. */
+    @Column(name = "lock_reason", length = 250)
+    private String lockReason;
 
     /**
      * What this file is about (roadmap 7.2, step 2): the category, sub-category and tag folder it

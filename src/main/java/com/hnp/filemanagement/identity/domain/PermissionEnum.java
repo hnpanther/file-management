@@ -82,6 +82,9 @@ public enum PermissionEnum {
     //integrity - each counted over the folders the person may read, each table as CSV. Given on its own.
     REPORTS_PAGE,
 
+    //@PostMapping("/reports/integrity/run") - trigger an on-demand SHA-256 integrity scan over stored blobs (roadmap 13.2)
+    RUN_INTEGRITY_CHECK,
+
     // ===================================================================================================
 
     // RoleController ===================================================================================
@@ -236,6 +239,12 @@ public enum PermissionEnum {
     REST_CHANGE_FILE_INFO_STATE,
     //@PutMapping("file-info/{fileInfoId}/move") - move a file into another folder
     REST_MOVE_FILE_INFO,
+
+    // FileLockResource @RequestMapping("/resource/files/file-info/{fileInfoId}/lock") (roadmap 13.4) ====
+    //@PostMapping, @PutMapping, @DeleteMapping - check out, extend, and check in one's own file lock
+    CHECK_OUT_FILE,
+    //@PostMapping("force-unlock") - break another user's active check-out lock with an audit reason
+    FORCE_UNLOCK_FILE,
 
     //@DeleteMapping("file-info/{fileInfoId}/file-details/{fileDetailsId}")
     REST_DELETE_FILE_DETAILS,

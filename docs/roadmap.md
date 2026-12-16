@@ -4538,9 +4538,9 @@ needs underneath it, and are cheaper built first than inside it.
 | Step | What | Why now | Schema | Size |
 |---|---|---|---|---|
 | 13.1 | **A recycle bin**: a delete hides, a restore brings back, a purge after N days removes the bytes | today a delete removes the bytes at once; a wrong click is a restore from the backup | a deletion record (below) | 5-8 days |
-| 13.2 | **A backup proven by a restore**, and a periodic check of every revision against its SHA-256 | a backup never restored is a hope; a silent corruption is found only when the file is wanted | none | 2-3 days, with Phase 4 |
+| 13.2 | **A backup proven by a restore**, and a periodic check of every revision against its SHA-256 — **scrubber written** (`V3.24`, off by default in `application.properties`, manual trigger + report on `/reports/integrity`) | a backup never restored is a hope; a silent corruption is found only when the file is wanted | `storage_integrity_run`, `storage_integrity_finding` (`V3.24`) | 2-3 days, with Phase 4 |
 | 13.3 | **Notifications**: an inbox in the application, e-mail optional | a workflow without "this waits for you" does not move (Phase 8) | `notification` | 4-6 days |
-| 13.4 | **Check-out**: a file taken for editing by one person, a new version refused to the others until it is returned | two people uploading the next version at once each overwrite the other's work; controlled documents require it | `file_info.checked_out_by/_at` | 2-3 days |
+| 13.4 | **Check-out**: a file taken for editing by one person, a new version refused to the others until it is returned — **written** (`V3.25`, auto-expiring locks, sweeper, `CHECK_OUT_FILE`, `FORCE_UNLOCK_FILE`) | two people uploading the next version at once each overwrite the other's work; controlled documents require it | `file_info.checked_out_by/_at/_expires_at`, `lock_token`, `lock_reason` (`V3.25`) | 2-3 days |
 | 13.5 | **Retention and legal hold**: a document type kept N years and not deletable before; a hold that stops any delete; a disposal list when the time is up | ISO 9001 §7.5 / ISO 27001 records; personal data not kept longer than needed | `retention_rule`, `legal_hold` | 5-7 days |
 | 13.6 | **A virus scan of every upload** (ClamAV), as the content reading runs: a queue, its own worker, nothing waiting on it; a file found infected quarantined and its download closed | files arrive from many people and from the ERP, and go out to everyone else | `file_scan` (one row a revision) | 4-5 days |
 | 13.7 | **A report of who may reach what**: per folder, person, role and key - the verb and where it comes from; findings; a review signed off (planned in full below) | every access review and audit asks it; today it is read off the role pages one by one | `access_review` | 4-5 days |
@@ -4550,7 +4550,7 @@ needs underneath it, and are cheaper built first than inside it.
 | 13.11 | **Day-to-day**: several files uploaded at once, several downloaded as one ZIP, a warning at upload when the same bytes are already stored (the SHA-256 is there), "my recent files" and favourites | small things a person meets every day | `favourite` | 1-2 days each |
 | 13.12 | **A watermark and "view only"** for confidential folders: the viewer's name and the time on a preview, the download closed | only when asked; most installations never need it | a folder setting | 3-4 days |
 | 13.13 | **A search that forgives OCR's errors** (a letter misread: «مزابای» for «مزایای») - 11.4 / 11.6 | decided on production's failures once the backfill has read everything | none | measured first |
-| 13.14 | **A password policy** for local accounts (below) | any password is accepted today | two columns on `app_user` | 1-2 days |
+| 13.14 | **A password policy** for local accounts (below) — **written** (`V3.23`, min length, username & common-password check, password history, forced change on next sign-in, self-service `/account/change-password`) | any password is accepted today | `app_user.password_changed_at`, `must_change_password`, `user_password_history` (`V3.23`) | 1-2 days |
 | 13.15 | **A recovery plan**: RPO and RTO agreed, a copy off the server, a restore rehearsed (below) | the backup is one half; knowing how long the way back takes is the other | none | with 13.2 |
 | 13.16 | **The audit trail out** to the organisation's log system (below) | the records survive the server, and are read beside the network's | none | 2-3 days |
 | 13.17 | **Encryption at rest**, the operators' (below) | a disk taken is a disk read | none | the operators' |
@@ -4842,10 +4842,7 @@ as a whole: **"reviewed"** - by whom, when, a note - kept in `access_review` (`s
 
 What a standard deployment of a document store also has, and this one does not yet - each small, none blocking:
 
-* **13.14 A password policy for local accounts** - today any password is accepted (no length, no reuse check;
-  Active Directory accounts follow the domain's). A minimum length (12), refused if it is the username or among a
-  list of common passwords, the last N not reused, and an administrator able to make a person change theirs at the
-  next sign-in. `app_user.password_changed_at`, `must_change_password`; 1-2 days.
+* **13.14 A password policy for local accounts — written (`V3.23`)**: local accounts (`login_type` 0 or 1; Active Directory-only accounts `login_type = 2` are exempt) enforce configurable minimum length (default 12), reject passwords containing the username or matching the built-in offline common-password/sequence rules, block reuse of the current or last N passwords (`user_password_history`, default 5), track `app_user.password_changed_at`, and support `app_user.must_change_password` enforced by `ForcePasswordChangeFilter` with self-service rotation at `/account/change-password`.
 * **13.15 A recovery plan written and rehearsed** - the RPO (how much may be lost: the time between backups) and the
   RTO (how long until it serves again) agreed with the owner, written in [deployment.md](deployment.md); a copy of
   the backups off the server (another building, or an object store elsewhere); a restore onto a clean machine

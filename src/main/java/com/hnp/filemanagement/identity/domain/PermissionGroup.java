@@ -34,9 +34,12 @@ public enum PermissionGroup {
             DOWNLOAD_FILE, REST_GET_FOLDER_CONTENT,
             REST_SEARCH_FOLDER_CONTENT, REST_GET_FILE_TREE, REST_SEARCH_FILE_TREE),
 
-    /** Uploading, new versions and formats, editing a description, moving a file. */
+    /** Uploading, new versions and formats, editing a description, moving a file, check-out/check-in. */
     FILE_WRITE(CREATE_FILE_PAGE, SAVE_NEW_FILE, SAVE_NEW_FILE_DETAILS_PAGE, SAVE_NEW_FILE_DETAILS,
-            REST_UPDATE_FILE_INFO_DESCRIPTION, REST_MOVE_FILE_INFO),
+            REST_UPDATE_FILE_INFO_DESCRIPTION, REST_MOVE_FILE_INFO, CHECK_OUT_FILE),
+
+    /** Breaking another user's active file check-out lock (roadmap 13.4). */
+    FILE_LOCK_ADMIN(FORCE_UNLOCK_FILE),
 
     /** Making a file or a version public or private. */
     FILE_PUBLISH(REST_CHANGE_FILE_INFO_STATE, REST_CHANGE_STATE_FILE_DETAILS),
@@ -123,10 +126,10 @@ public enum PermissionGroup {
     ROLES_ADMIN(GET_ALL_ROLE_PAGE, CREATE_ROLE_PAGE, SAVE_NEW_ROLE, COPY_ROLE, UPDATE_ROLE_PAGE, SAVE_UPDATED_ROLE,
             REST_GET_FOLDER_GRANT_TREE),
 
-    /** The settings pages: upload policy, content kinds, general settings, tag groups. */
+    /** The settings pages: upload policy, content kinds, general settings, tag groups, integrity checks. */
     SETTINGS_ADMIN(UPLOAD_POLICY_PAGE, SAVE_UPLOAD_POLICY, CONTENT_KIND_PAGE, SAVE_CONTENT_KIND,
             DELETE_CONTENT_KIND, GENERAL_SETTINGS_PAGE, SAVE_GENERAL_SETTINGS, TAG_GROUP_PAGE,
-            SAVE_TAG_GROUP, DELETE_TAG_GROUP),
+            SAVE_TAG_GROUP, DELETE_TAG_GROUP, RUN_INTEGRITY_CHECK),
 
     /** The API key pages and the API documentation. */
     API_KEYS_ADMIN(GET_ALL_API_KEY_PAGE, CREATE_API_KEY_PAGE, SAVE_NEW_API_KEY, UPDATE_API_KEY_PAGE,

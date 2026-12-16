@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.shared.web;
 
+import com.hnp.filemanagement.file.domain.FileLockedException;
 import com.hnp.filemanagement.shared.exception.BusinessException;
 import com.hnp.filemanagement.shared.exception.DependencyResourceException;
 import com.hnp.filemanagement.shared.exception.DuplicateResourceException;
@@ -82,7 +83,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler({ResourceNotFoundException.class, DuplicateResourceException.class,
             DependencyResourceException.class, BusinessException.class, InvalidDataException.class,
-            PreconditionFailedException.class})
+            PreconditionFailedException.class, FileLockedException.class})
     public Object domainException(RuntimeException e, @AuthenticationPrincipal UserDetailsImpl principal,
                                   HttpServletRequest request) {
 
@@ -91,11 +92,18 @@ public class GlobalExceptionHandler {
 
         // A domain message names what the caller got wrong, so it is safe and useful to return -
         // in the page's language when the exception carries a message code and a page asked.
-        String detail = e instanceof InvalidDataException invalid && invalid.getMessageCode().isPresent()
-                && !isMachineApi(request)
-                ? messageSource.getMessage(invalid.getMessageCode().get(), invalid.getMessageArguments(),
-                        LocaleContextHolder.getLocale())
-                : e.getMessage();
+        String detail;
+        if (e instanceof InvalidDataException invalid && invalid.getMessageCode().isPresent()
+                && !isMachineApi(request)) {
+            detail = messageSource.getMessage(invalid.getMessageCode().get(), invalid.getMessageArguments(),
+                    LocaleContextHolder.getLocale());
+        } else if (e instanceof FileLockedException locked && locked.getMessageCode().isPresent()
+                && !isMachineApi(request)) {
+            detail = messageSource.getMessage(locked.getMessageCode().get(), locked.getMessageArguments(),
+                    LocaleContextHolder.getLocale());
+        } else {
+            detail = e.getMessage();
+        }
         return respond(request, status, detail, e.getClass().getSimpleName());
     }
 

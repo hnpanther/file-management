@@ -10,6 +10,7 @@ import com.hnp.filemanagement.shared.exception.DuplicateResourceException;
 import com.hnp.filemanagement.shared.exception.InvalidDataException;
 import com.hnp.filemanagement.shared.exception.ResourceNotFoundException;
 import com.hnp.filemanagement.folder.domain.FolderQuotaService;
+import com.hnp.filemanagement.identity.domain.PasswordPolicyService;
 import com.hnp.filemanagement.identity.domain.RoleService;
 import com.hnp.filemanagement.folder.domain.UserHomeService;
 import com.hnp.filemanagement.identity.domain.UserService;
@@ -51,6 +52,7 @@ public class UserController {
     private final UserHomeService userHomeService;
     private final FolderQuotaService folderQuotaService;
     private final RoleService roleService;
+    private final PasswordPolicyService passwordPolicyService;
 
     private final int defaultPageSize;
 
@@ -59,6 +61,7 @@ public class UserController {
     public UserController(GlobalGeneralLogging globalGeneralLogging, UserService userService,
                           UserHomeService userHomeService, FolderQuotaService folderQuotaService,
                           RoleService roleService,
+                          PasswordPolicyService passwordPolicyService,
                           FileManagementProperties properties,
                           UiMessages messages) {
         this.globalGeneralLogging = globalGeneralLogging;
@@ -66,6 +69,7 @@ public class UserController {
         this.userHomeService = userHomeService;
         this.folderQuotaService = folderQuotaService;
         this.roleService = roleService;
+        this.passwordPolicyService = passwordPolicyService;
         this.defaultPageSize = properties.defaults().pageSize();
         this.messages = messages;
     }
@@ -86,6 +90,7 @@ public class UserController {
         model.addAttribute("valid", false);
         model.addAttribute("message", "");
         model.addAttribute("pageType", "create");
+        model.addAttribute("policy", passwordPolicyService.policy());
 
 
         return "user/save-user.html";
@@ -121,6 +126,9 @@ public class UserController {
             } catch (DuplicateResourceException e) {
                 globalGeneralLogging.detail("DuplicateResourceException:" + e.getMessage());
                 message = messages.get("user.duplicate");
+            } catch (InvalidDataException e) {
+                globalGeneralLogging.detail("InvalidDataException:" + e.getMessage());
+                message = reasonOf(e);
             }
         }
 
@@ -132,6 +140,7 @@ public class UserController {
         model.addAttribute("valid", valid);
         model.addAttribute("message", message);
         model.addAttribute("pageType", "create");
+        model.addAttribute("policy", passwordPolicyService.policy());
 
         return "user/save-user.html";
 
@@ -265,6 +274,8 @@ public class UserController {
 
         UserDTO userDTO = userService.getUserDtoById(userId);
         model.addAttribute("user", userDTO);
+        model.addAttribute("policy", passwordPolicyService.policy());
+        model.addAttribute("isOwnAccount", userDetails.getId() == userId);
         model.addAttribute("showMessage", false);
         model.addAttribute("valid", false);
         model.addAttribute("message", "");
@@ -307,6 +318,8 @@ public class UserController {
         userDTO.setPassword("");
         userDTO.setPasswordConfirmation("");
         model.addAttribute("user", userDTO);
+        model.addAttribute("policy", passwordPolicyService.policy());
+        model.addAttribute("isOwnAccount", principalId == userId);
         model.addAttribute("showMessage", showMessage);
         model.addAttribute("valid", valid);
         model.addAttribute("message", message);

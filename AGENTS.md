@@ -68,7 +68,7 @@ change is verified.
    is the ordered list of the next steps and why each is where it is. The order is deliberate -
    e.g. checksum backfill must land *before* the S3 migration, and any schema change wanted soon
    belongs *before* PostgreSQL release B, since from B until C every migration is written twice.
-3. **Never claim a version that is not in `pom.xml`.** It now says Spring Boot 4.1.1 on Java 25.
+3. **Never claim a version that is not in `pom.xml`.** It now says Spring Boot 4.2.0 on Java 25.
    A merge once discarded an upgrade and left the log claiming a version the build never had
    ([issue 1](docs/issues.md#1-the-spring-boot-upgrade-was-silently-reverted-by-a-merge--s1)),
    so read the file rather than the history.
@@ -163,8 +163,8 @@ that did not bind is `globalGeneralLogging.invalid(bindingResult)`: field and co
 
 **Every handler needs a permission.** Add a constant to `PermissionEnum`, annotate the handler with
 `@PreAuthorize("hasAuthority('YOUR_CONSTANT') || hasAuthority('ADMIN')")`, and keep the comment above
-the constant naming the endpoint. `DataInitializer` (run by `BootstrapConfig` on the `prod`
-profile) seeds new constants on the next start; `PermissionNamesTest` fails the build if the
+the constant naming the endpoint. `DataInitializer` (run by `BootstrapConfig` on the `prod` and
+`local` profiles) seeds new constants on the next start; `PermissionNamesTest` fails the build if the
 string in an annotation or a template names no constant. **Then place the constant in exactly one
 `PermissionGroup`** - the role page's groups; `PermissionGroupTest` fails the build until you do -
 and give a new group a `permissionGroup.{NAME}.title` and `.description` in `messages.properties`.

@@ -119,16 +119,16 @@ class PasswordConfirmationTest extends DatabaseSupport {
 
         int n = TestData.nextSequence();
         String username = "confirm" + n;
-        mockMvc.perform(newUser(username, n, "a-password", "another-password"))
+        mockMvc.perform(newUser(username, n, "a-strong-password", "another-strong-password"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString(MISMATCH)));
         assertThat(userRepository.findByUsernameIgnoreCase(username)).isEmpty();
 
-        mockMvc.perform(newUser(username, n, "a-password", "a-password"))
+        mockMvc.perform(newUser(username, n, "a-strong-password", "a-strong-password"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("success_message")));
         User created = userRepository.findByUsernameIgnoreCase(username).orElseThrow();
-        assertThat(passwordEncoder.matches("a-password", created.getPassword())).isTrue();
+        assertThat(passwordEncoder.matches("a-strong-password", created.getPassword())).isTrue();
     }
 
     // ---------------------------------------------------------------- helpers

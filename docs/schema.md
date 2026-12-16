@@ -112,7 +112,7 @@ written by Hibernate in the JVM's zone; `created_by` / `updated_by` are foreign 
 the magic-number columns described in [arch.md](arch.md#magic-number-columns).
 
 <!-- generated from information_schema by SchemaDocumentationTest: do not edit below this line -->
-_As of migration `V3.22`. Types and defaults are PostgreSQL's own; every table is in the `public` schema of a `UTF8` database with ICU's root collation ([deployment.md](deployment.md#creating-the-database-and-its-account))._
+_As of migration `V3.25`. Types and defaults are PostgreSQL's own; every table is in the `public` schema of a `UTF8` database with ICU's root collation ([deployment.md](deployment.md#creating-the-database-and-its-account))._
 
 ### `action_history`
 
@@ -218,6 +218,8 @@ _As of migration `V3.22`. Types and defaults are PostgreSQL's own; every table i
 | `login_type` | `integer` | no | `0` |  |
 | `enabled` | `integer` | no |  |  |
 | `state` | `integer` | no |  |  |
+| `password_changed_at` | `timestamptz(0)` | yes |  |  |
+| `must_change_password` | `boolean` | no | `false` |  |
 
 * **primary key** `id`
 * **unique** `uq_user_email` (`upper(email)`)
@@ -422,17 +424,25 @@ _As of migration `V3.22`. Types and defaults are PostgreSQL's own; every table i
 | `created_by` | `integer` | no |  |  |
 | `updated_by` | `integer` | yes |  |  |
 | `created_by_api_key_id` | `integer` | yes |  |  |
+| `checked_out_by` | `integer` | yes |  |  |
+| `checked_out_at` | `timestamptz(0)` | yes |  |  |
+| `checked_out_expires_at` | `timestamptz(0)` | yes |  |  |
+| `lock_token` | `varchar(64)` | yes |  |  |
+| `lock_reason` | `varchar(250)` | yes |  |  |
 
 * **primary key** `id`
 * **unique** `uq_file_info_external_id` (`external_id`)
 * **unique** `uq_file_info_name_per_folder` (`folder_id`, `upper(file_name)`)
+* **foreign key** `fk_file_info_checked_out_by` `checked_out_by` → `app_user` (`id`), on delete set null
 * **foreign key** `fk_file_info_created_by_api_key` `created_by_api_key_id` → `api_key` (`id`)
 * **foreign key** `fk_file_info_created_by_user` `created_by` → `app_user` (`id`)
 * **foreign key** `fk_file_info_folder` `folder_id` → `folder` (`id`)
 * **foreign key** `fk_file_info_updated_by_user` `updated_by` → `app_user` (`id`)
+* **index** `fk_file_info_checked_out_by` (`checked_out_by`, only where `(checked_out_by IS NOT NULL)`)
 * **index** `fk_file_info_created_by_api_key` (`created_by_api_key_id`)
 * **index** `fk_file_info_created_by_user` (`created_by`)
 * **index** `fk_file_info_updated_by_user` (`updated_by`)
+* **index** `ix_file_info_checked_out_expires` (`checked_out_expires_at`, only where `(checked_out_by IS NOT NULL)`)
 * **index** `ix_file_info_created_at` (`created_at`)
 * **index** `ix_file_info_folder` (`folder_id`)
 * **index** `ix_file_info_search_description_trgm` (`replace(search_description, ' ', '')`, trigram GIN for `LIKE '%term%'` (`gin_trgm_ops`))
@@ -728,6 +738,53 @@ _As of migration `V3.22`. Types and defaults are PostgreSQL's own; every table i
 * **index** `ix_sign_in_event_user` (`user_id`, `occurred_at`, only where `(user_id IS NOT NULL)`)
 * **index** `ix_sign_in_event_username` (`upper(username)`, `occurred_at`, for prefix `LIKE` (`varchar_pattern_ops`))
 
+### `storage_integrity_finding`
+
+| Column | Type | Null | Default | Notes |
+|---|---|---|---|---|
+| `id` | `integer` | no |  | identity |
+| `run_id` | `integer` | no |  |  |
+| `file_details_id` | `integer` | yes |  |  |
+| `file_info_id` | `integer` | yes |  |  |
+| `file_name` | `varchar(255)` | yes |  |  |
+| `version` | `integer` | yes |  |  |
+| `storage_key` | `varchar(500)` | no |  |  |
+| `finding_kind` | `varchar(20)` | no |  |  |
+| `expected_sha256` | `varchar(64)` | yes |  |  |
+| `actual_sha256` | `varchar(64)` | yes |  |  |
+| `detail` | `varchar(500)` | yes |  |  |
+| `detected_at` | `timestamptz(0)` | no |  |  |
+
+* **primary key** `id`
+* **foreign key** `fk_storage_integrity_finding_fd` `file_details_id` → `file_details` (`id`), on delete set null
+* **foreign key** `fk_storage_integrity_finding_run` `run_id` → `storage_integrity_run` (`id`), on delete cascade
+* **index** `fk_storage_integrity_finding_fd` (`file_details_id`)
+* **index** `ix_storage_integrity_finding_run` (`run_id`, `id`)
+
+### `storage_integrity_run`
+
+| Column | Type | Null | Default | Notes |
+|---|---|---|---|---|
+| `id` | `integer` | no |  | identity |
+| `started_at` | `timestamptz(0)` | no |  |  |
+| `finished_at` | `timestamptz(0)` | yes |  |  |
+| `trigger_kind` | `varchar(20)` | no |  |  |
+| `triggered_by` | `integer` | yes |  |  |
+| `status` | `varchar(20)` | no |  |  |
+| `full_scan` | `boolean` | no | `false` |  |
+| `checked_count` | `integer` | no | `0` |  |
+| `ok_count` | `integer` | no | `0` |  |
+| `missing_count` | `integer` | no | `0` |  |
+| `mismatch_count` | `integer` | no | `0` |  |
+| `skipped_count` | `integer` | no | `0` |  |
+| `last_file_details_id` | `integer` | no | `0` |  |
+| `note` | `varchar(500)` | yes |  |  |
+
+* **primary key** `id`
+* **foreign key** `fk_storage_integrity_run_user` `triggered_by` → `app_user` (`id`), on delete set null
+* **index** `fk_storage_integrity_run_user` (`triggered_by`)
+* **index** `ix_storage_integrity_run_started` (`started_at`, `id`)
+
 ### `storage_snapshot`
 
 | Column | Type | Null | Default | Notes |
@@ -879,6 +936,19 @@ _As of migration `V3.22`. Types and defaults are PostgreSQL's own; every table i
 * **foreign key** `fk_user_folder_user` `user_id` → `app_user` (`id`), on delete cascade
 * **index** `fk_user_folder_folder` (`folder_id`)
 * **index** `ix_user_folder_user` (`user_id`)
+
+### `user_password_history`
+
+| Column | Type | Null | Default | Notes |
+|---|---|---|---|---|
+| `id` | `integer` | no |  | identity |
+| `user_id` | `integer` | no |  |  |
+| `password_hash` | `varchar(255)` | no |  |  |
+| `created_at` | `timestamptz(0)` | no |  |  |
+
+* **primary key** `id`
+* **foreign key** `fk_user_password_history_user` `user_id` → `app_user` (`id`), on delete cascade
+* **index** `ix_user_password_history_user` (`user_id`, `created_at`, `id`)
 
 ### `user_role`
 

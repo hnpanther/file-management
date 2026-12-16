@@ -361,5 +361,74 @@
     <p class="alert alert-warning mt-2" role="alert" x-show="error" x-cloak x-text="error"></p>
     <p class="field-hint mt-2" th:if="${hint != null}" th:text="${hint}"></p>
 </div>
+
+<!--
+  Self-hosted Jalali (Persian) date picker.
+  Displays and picks a Jalali date (e.g. ۱۴۰۵/۰۹/۲۵) while submitting ISO Gregorian yyyy-MM-dd
+  in the hidden field named `name`, so server and API date contracts remain strictly ISO.
+-->
+<div th:fragment="jalali-date-picker(inputId, name, isoValue)"
+     class="jalali-picker"
+     th:attr="data-initial=${isoValue != null ? isoValue : ''}"
+     x-data="jalaliDatePicker($el.dataset.initial)"
+     @click.outside="close()"
+     @keydown.escape="close()">
+    <input type="hidden" th:name="${name}" :value="iso" th:value="${isoValue}">
+    <div class="jalali-picker-input-wrap">
+        <input type="text"
+               th:id="${inputId}"
+               class="form-control technical"
+               dir="ltr"
+               x-model="display"
+               @focus="open = true"
+               @input="onManualInput()"
+               th:placeholder="#{jalali.picker.placeholder}"
+               autocomplete="off">
+        <button type="button" class="jalali-picker-trigger" @click="toggle()"
+                th:attr="aria-label=#{jalali.picker.open}">
+            <i class="bi bi-calendar3" aria-hidden="true"></i>
+        </button>
+    </div>
+    <div class="jalali-picker-popup" x-show="open" x-cloak x-transition.opacity.duration.120ms role="dialog">
+        <div class="jalali-picker-head">
+            <div class="jalali-picker-nav">
+                <button type="button" @click="prevYear()" th:title="#{jalali.picker.prevYear}" th:attr="aria-label=#{jalali.picker.prevYear}">
+                    <i class="bi bi-chevron-double-right" aria-hidden="true"></i>
+                </button>
+                <button type="button" @click="prevMonth()" th:title="#{jalali.picker.prevMonth}" th:attr="aria-label=#{jalali.picker.prevMonth}">
+                    <i class="bi bi-chevron-right" aria-hidden="true"></i>
+                </button>
+            </div>
+            <span class="jalali-picker-title" x-text="monthLabel()"></span>
+            <div class="jalali-picker-nav">
+                <button type="button" @click="nextMonth()" th:title="#{jalali.picker.nextMonth}" th:attr="aria-label=#{jalali.picker.nextMonth}">
+                    <i class="bi bi-chevron-left" aria-hidden="true"></i>
+                </button>
+                <button type="button" @click="nextYear()" th:title="#{jalali.picker.nextYear}" th:attr="aria-label=#{jalali.picker.nextYear}">
+                    <i class="bi bi-chevron-double-left" aria-hidden="true"></i>
+                </button>
+            </div>
+        </div>
+        <div class="jalali-picker-grid">
+            <template x-for="w in weekdays" :key="w">
+                <span class="jalali-picker-weekday" x-text="w"></span>
+            </template>
+            <template x-for="cell in days()" :key="cell.key">
+                <div>
+                    <span x-show="cell.empty"></span>
+                    <button type="button" x-show="!cell.empty"
+                            class="jalali-picker-day"
+                            :class="{ 'is-today': cell.isToday, 'is-selected': cell.isSelected }"
+                            @click="pick(cell.day)"
+                            x-text="cell.label"></button>
+                </div>
+            </template>
+        </div>
+        <div class="jalali-picker-foot">
+            <button type="button" class="btn btn-sm btn-outline-secondary" @click="pickToday()" th:text="#{jalali.picker.today}">امروز</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" @click="clear()" th:text="#{jalali.picker.clear}">پاک کردن</button>
+        </div>
+    </div>
+</div>
 </body>
 </html>

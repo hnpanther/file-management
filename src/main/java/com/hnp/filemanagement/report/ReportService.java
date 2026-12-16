@@ -18,6 +18,7 @@ import com.hnp.filemanagement.report.ReportView.Table;
 import com.hnp.filemanagement.shared.config.FileManagementProperties;
 import com.hnp.filemanagement.shared.util.JalaliDate;
 import com.hnp.filemanagement.shared.util.JalaliDate.JalaliMonth;
+import com.hnp.filemanagement.storage.StorageIntegrityService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -61,8 +62,8 @@ public class ReportService {
     static final int TOP_FOLDERS = 100;
     static final int LIST_ROWS = 50;
 
-    /** Counted afresh on every view: one level of folders, a few thousand rows at most. */
-    private static final Set<Report> UNCACHED = Set.of(Report.FOLDERS);
+    /** Counted afresh on every view: folders (one level) and integrity (must reflect fresh scrubber runs immediately). */
+    private static final Set<Report> UNCACHED = Set.of(Report.FOLDERS, Report.INTEGRITY);
     private static final List<String> CHANNELS = List.of("PAGE", "PREVIEW", "PUBLIC", "SHARE_LINK", "API_V1", "API_V2", "S3");
 
     private final ReportRepository repository;
@@ -71,6 +72,7 @@ public class ReportService {
     private final FolderTrails folderTrails;
     private final ReportProperties properties;
     private final FileManagementProperties.Downloads downloads;
+    private final StorageIntegrityService integrityService;
     private final JalaliDate jalali;
     private final ReportFormat format;
     private final Clock clock;
@@ -78,6 +80,7 @@ public class ReportService {
 
     public ReportService(ReportRepository repository, FolderAccessService folderAccessService, FolderRepository folderRepository,
                          FolderTrails folderTrails, ReportProperties properties, FileManagementProperties fileManagementProperties,
+                         StorageIntegrityService integrityService,
                          JalaliDate jalali, ReportFormat format, Clock clock) {
         this.repository = repository;
         this.folderAccessService = folderAccessService;
@@ -85,6 +88,7 @@ public class ReportService {
         this.folderTrails = folderTrails;
         this.properties = properties;
         this.downloads = fileManagementProperties.downloads();
+        this.integrityService = integrityService;
         this.jalali = jalali;
         this.format = format;
         this.clock = clock;
@@ -652,6 +656,43 @@ public class ReportService {
         parts.stat("report.integrity.withoutLatest", Kind.COUNT, found.filesWithoutLatest(),
                 Note.of("report.integrity.withoutLatest.hint"));
         parts.stat("report.integrity.contentFailed", Kind.COUNT, found.contentFailed(), Note.of("report.integrity.contentFailed.hint"));
+
+        // Periodic / on-demand SHA-256 blob verification (roadmap 13.2).
+        Optional<StorageIntegrityService.Summary> latestRun = integrityService.latestRun();
+        if (latestRun.isPresent()) {
+            StorageIntegrityService.Summary run = latestRun.get();
+            parts.stat("report.integrity.scanIssues", Kind.COUNT, (long) run.totalIssues(),
+                    Note.of("report.integrity.scanSummary.hint",
+                            format.count(run.checkedCount()),
+                            format.count(run.okCount()),
+                            format.count(run.missingCount()),
+                            format.count(run.mismatchCount()),
+                            jalali.format(run.finishedAt() != null ? run.finishedAt() : run.startedAt())));
+
+            List<StorageIntegrityService.Finding> findings = integrityService.findingsOf(run.runId());
+            List<Row> rows = new ArrayList<>(findings.size());
+            for (StorageIntegrityService.Finding f : findings) {
+                rows.add(new Row(Arrays.asList(
+                        new FileCell(f.fileInfoId(), f.fileName() != null ? f.fileName() : "#" + f.fileDetailsId(), ""),
+                        f.version() != null ? (long) f.version() : null,
+                        "report.integrity.findingKind." + f.kind().name(),
+                        f.storageKey(),
+                        f.detail() != null ? f.detail() : "",
+                        f.detectedAt()), 0));
+            }
+            parts.tables.add(new Table("findings", "report.integrity.findingsTable", List.of(
+                    new Column("report.column.file", Kind.FILE),
+                    new Column("report.column.version", Kind.COUNT),
+                    new Column("report.integrity.column.kind", Kind.LABEL),
+                    new Column("report.integrity.column.storageKey", Kind.TEXT),
+                    new Column("report.integrity.column.detail", Kind.TEXT),
+                    new Column("report.integrity.column.detectedAt", Kind.DATE)),
+                    rows, -1, "report.integrity.findingsEmpty"));
+        } else {
+            parts.notes.add(Note.of("report.integrity.scanNeverRun"));
+        }
+        parts.notes.add(Note.of(integrityService.isScheduledEnabled()
+                ? "report.integrity.scheduleOn" : "report.integrity.scheduleOff"));
         parts.notes.add(Note.of("report.integrity.meaning"));
     }
 

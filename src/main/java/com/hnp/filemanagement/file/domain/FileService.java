@@ -151,6 +151,7 @@ public class FileService {
     private final MetadataRules metadataRules;
     private final ContentQueue contentQueue;
     private final Trash trash;
+    private final FileLockService fileLockService;
     private final EntityManager entityManager;
 
     public FileService(FileInfoRepository fileInfoRepository,
@@ -170,6 +171,7 @@ public class FileService {
                        MetadataRules metadataRules,
                        ContentQueue contentQueue,
                        Trash trash,
+                       FileLockService fileLockService,
                        EntityManager entityManager) {
         this.fileInfoRepository = fileInfoRepository;
         this.fileDetailsRepository = fileDetailsRepository;
@@ -188,6 +190,7 @@ public class FileService {
         this.metadataRules = metadataRules;
         this.contentQueue = contentQueue;
         this.trash = trash;
+        this.fileLockService = fileLockService;
         this.entityManager = entityManager;
     }
 
@@ -359,6 +362,7 @@ public class FileService {
         // already sits in, so one check covers them - and it is the file's own folder that is
         // asked (roadmap 7.2 step 3), not the folder its tag happens to mirror.
         folderAccessService.requireWriteAccess(folderAccessService.accessFor(principalId), fileInfo);
+        fileLockService.requireNotLockedByOther(fileInfo, principalId);
 
         MultipartFile multipartFile = fileUploadDTO.getMultipartFile();
         String originalFilename = requireStorableName(multipartFile);
@@ -394,6 +398,11 @@ public class FileService {
         // The bytes go where the row says they go. Rebuilding the path here from the taxonomy would
         // be a second expression for one thing, and the two would eventually disagree.
         store(created, multipartFile);
+
+        // If the uploader holds the check-out lock and requested auto-release, check in atomically.
+        if (fileUploadDTO.isReleaseLock()) {
+            fileLockService.autoCheckInIfHolder(fileInfo, principalId);
+        }
     }
 
     private FileDetails createNewFormatFileDetails(FileUploadDTO fileUploadDTO, FileInfo fileInfo,
@@ -546,6 +555,7 @@ public class FileService {
         FileInfo fileInfo = getFileInfo(id);
         // A write to the file, judged like one (issue 90): on its own folder, failing closed.
         folderAccessService.requireWriteAccess(folderAccessService.accessFor(principalId), fileInfo);
+        fileLockService.requireNotLockedByOther(fileInfo, principalId);
         fileInfo.setDescription(description);
         fileInfo.setUpdatedBy(userRepository.getReferenceById(principalId));
 
@@ -573,6 +583,7 @@ public class FileService {
         FolderAccess access = folderAccessService.accessFor(principalId);
         folderAccessService.requireWriteAccess(access, fileInfo);
         folderAccessService.requireWriteAccess(access, target);
+        fileLockService.requireNotLockedByOther(fileInfo, principalId);
         if (isDuplicate(fileInfo.getFileName(), target.getId())) {
             throw new DuplicateResourceException("file with name=" + fileInfo.getFileName()
                     + " already exists in folder id=" + target.getId());
@@ -606,6 +617,7 @@ public class FileService {
 
         FileInfo fileInfo = getFileInfo(fileInfoId);
         folderAccessService.requireWriteAccess(folderAccessService.accessFor(principalId), fileInfo);
+        fileLockService.requireNotLockedByOther(fileInfo, principalId);
         int oldState = fileInfo.getState();
         fileInfo.setState(newState);
         fileInfo.setUpdatedBy(userRepository.getReferenceById(principalId));
@@ -627,6 +639,7 @@ public class FileService {
                 () -> new ResourceNotFoundException("file details with id=" + fileDetailsId + " not exists")
         );
         folderAccessService.requireWriteAccess(folderAccessService.accessFor(principalId), fileDetails.getFileInfo());
+        fileLockService.requireNotLockedByOther(fileDetails.getFileInfo(), principalId);
         int oldState = fileDetails.getState();
         fileDetails.setState(newState);
         fileDetails.setUpdatedBy(userRepository.getReferenceById(principalId));
@@ -651,6 +664,7 @@ public class FileService {
         FileInfo fileInfo = lockFile(id);
         // Removing a file is a write into its folder (issue 90), asked of the file as it is now that it is locked.
         folderAccessService.requireWriteAccess(folderAccessService.accessFor(principalId), fileInfo);
+        fileLockService.requireNotLockedByOther(fileInfo, principalId);
         trash.binFile(fileInfo, principalId);
     }
 
@@ -767,6 +781,7 @@ public class FileService {
         // the file's own folder_id, failing closed. The v1 delete used to skip this - with folder
         // access on, the endpoint permission alone let a caller remove any file in the system.
         folderAccessService.requireWriteAccess(folderAccessService.accessFor(principalId), fileInfo);
+        fileLockService.requireNotLockedByOther(fileInfo, principalId);
         // Found in the file as it is now that it is locked: a revision deleted meanwhile is not one of its own.
         FileDetails fileDetails = fileInfo.getFileDetailsList().stream()
                 .filter(revision -> revision.getId() == fileDetailsId)
@@ -969,9 +984,9 @@ public class FileService {
     /** Revisions shown per page on the file page (issue 127). */
     public static final int REVISIONS_PAGE_SIZE = 20;
 
-    /** One file with a page of its revisions, newest first, and the current (newest) revision always present. */
+    /** One file with a page of its revisions, newest first, the current revision, and its check-out lock state. */
     public record FileRevisionsPage(FileInfoDTO file, FileDetailsDTO currentRevision,
-                                    PageResponse<FileDetailsDTO> revisions) {
+                                    PageResponse<FileDetailsDTO> revisions, FileLockDTO lock) {
     }
 
     /**
@@ -1004,7 +1019,7 @@ public class FileService {
         FileInfoDTO dto = FileMapper.toFileOnlyDto(fileInfo, folderService.ancestryOf(fileInfo.getFolder()));
         dto.setFileDetailsDTOS(items);
         PageResponse<FileDetailsDTO> revisions = PageResponse.of(page, items);
-        return new FileRevisionsPage(dto, currentRevision, revisions);
+        return new FileRevisionsPage(dto, currentRevision, revisions, fileLockService.viewOf(fileInfo, principalId));
     }
 
     /** One file with its versions, for the file page — refused when it is outside the caller's folders. */

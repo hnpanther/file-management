@@ -907,6 +907,273 @@
         };
     };
 
+    /**
+     * Self-hosted Gregorian <-> Jalali (Solar Hijri) converter and Alpine date picker.
+     * Uses the exact same Borkowski 33-year-cycle arithmetic as JalaliDate.java (exact for 1178-3177 AP).
+     */
+    var JALALI_BREAKS = [-61, 9, 38, 199, 426, 686, 756, 818, 1111, 1181, 1210,
+        1635, 2060, 2097, 2192, 2262, 2324, 2394, 2456, 3178];
+    var JALALI_MONTHS = ["فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور",
+        "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند"];
+    var JALALI_WEEKDAYS = ["ش", "ی", "د", "س", "چ", "پ", "ج"];
+    var PERSIAN_DIGITS = "۰۱۲۳۴۵۶۷۸۹";
+
+    function idiv(a, b) { return Math.trunc(a / b); }
+    function imod(a, b) { return a - idiv(a, b) * b; }
+
+    function toPersianDigits(str) {
+        return String(str).replace(/[0-9]/g, function (d) { return PERSIAN_DIGITS[d.charCodeAt(0) - 48]; });
+    }
+
+    function toAsciiDigits(str) {
+        return String(str || "")
+            .replace(/[۰-۹]/g, function (d) { return String(d.charCodeAt(0) - 1776); })
+            .replace(/[٠-٩]/g, function (d) { return String(d.charCodeAt(0) - 1632); });
+    }
+
+    function jalaliCal(jy) {
+        var gy = jy + 621;
+        var leapJ = -14;
+        var jp = JALALI_BREAKS[0];
+        var jump = 0;
+        for (var i = 1; i < JALALI_BREAKS.length; i++) {
+            var jm = JALALI_BREAKS[i];
+            jump = jm - jp;
+            if (jy < jm) {
+                break;
+            }
+            leapJ += idiv(jump, 33) * 8 + idiv(imod(jump, 33), 4);
+            jp = jm;
+        }
+        var n = jy - jp;
+        leapJ += idiv(n, 33) * 8 + idiv(imod(n, 33) + 3, 4);
+        if (imod(jump, 33) === 4 && jump - n === 4) {
+            leapJ += 1;
+        }
+        var leapG = idiv(gy, 4) - idiv((idiv(gy, 100) + 1) * 3, 4) - 150;
+        var march = 20 + leapJ - leapG;
+        if (jump - n < 6) {
+            n = n - jump + idiv(jump + 4, 33) * 33;
+        }
+        var leap = imod(imod(n + 1, 33) - 1, 4);
+        if (leap === -1) {
+            leap = 4;
+        }
+        return { leap: leap, gy: gy, march: march };
+    }
+
+    function g2d(gy, gm, gd) {
+        var d = idiv((gy + idiv(gm - 8, 6) + 100100) * 1461, 4)
+            + idiv(153 * imod(gm + 9, 12) + 2, 5) + gd - 34840408;
+        return d - idiv(idiv(gy + 100100 + idiv(gm - 8, 6), 100) * 3, 4) + 752;
+    }
+
+    function d2g(jdn) {
+        var j = 4 * jdn + 139361631;
+        j = j + idiv(idiv(4 * jdn + 183187720, 146097) * 3, 4) * 4 - 3908;
+        var i = idiv(imod(j, 1461), 4) * 5 + 308;
+        var gd = idiv(imod(i, 153), 5) + 1;
+        var gm = imod(idiv(i, 153), 12) + 1;
+        var gy = idiv(j, 1461) - 100100 + idiv(8 - gm, 6);
+        return { gy: gy, gm: gm, gd: gd };
+    }
+
+    function toJalaliDate(gy, gm, gd) {
+        var jdn = g2d(gy, gm, gd);
+        var gYear = d2g(jdn).gy;
+        var jy = gYear - 621;
+        var cal = jalaliCal(jy);
+        var k = jdn - g2d(gYear, 3, cal.march);
+        var jm, jd;
+        if (k >= 0) {
+            if (k <= 185) {
+                jm = 1 + idiv(k, 31);
+                jd = imod(k, 31) + 1;
+                return { jy: jy, jm: jm, jd: jd };
+            }
+            k -= 186;
+        } else {
+            jy -= 1;
+            k += 179;
+            if (cal.leap === 1) {
+                k += 1;
+            }
+        }
+        jm = 7 + idiv(k, 30);
+        jd = imod(k, 30) + 1;
+        return { jy: jy, jm: jm, jd: jd };
+    }
+
+    function toGregorianDate(jy, jm, jd) {
+        var cal = jalaliCal(jy);
+        var jdn = g2d(cal.gy, 3, cal.march) + (jm - 1) * 31 - idiv(jm, 7) * (jm - 7) + jd - 1;
+        return d2g(jdn);
+    }
+
+    function jalaliMonthLength(jy, jm) {
+        if (jm <= 6) {
+            return 31;
+        }
+        if (jm <= 11) {
+            return 30;
+        }
+        return jalaliCal(jy).leap === 0 ? 30 : 29;
+    }
+
+    function pad2(n) { return n < 10 ? "0" + n : String(n); }
+
+    function parseIsoDate(iso) {
+        var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || "").trim());
+        if (!m) {
+            return null;
+        }
+        return { gy: Number(m[1]), gm: Number(m[2]), gd: Number(m[3]) };
+    }
+
+    function formatIsoDate(g) {
+        return String(g.gy).padStart(4, "0") + "-" + pad2(g.gm) + "-" + pad2(g.gd);
+    }
+
+    function formatJalaliDisplay(jy, jm, jd) {
+        return toPersianDigits(String(jy).padStart(4, "0") + "/" + pad2(jm) + "/" + pad2(jd));
+    }
+
+    function todayInAppZone() {
+        try {
+            var parts = {};
+            new Intl.DateTimeFormat("en-CA", {
+                timeZone: window.appTimeZone(), calendar: "gregory", numberingSystem: "latn",
+                year: "numeric", month: "2-digit", day: "2-digit"
+            }).formatToParts(new Date()).forEach(function (part) { parts[part.type] = part.value; });
+            return { gy: Number(parts.year), gm: Number(parts.month), gd: Number(parts.day) };
+        } catch (e) {
+            var now = new Date();
+            return { gy: now.getFullYear(), gm: now.getMonth() + 1, gd: now.getDate() };
+        }
+    }
+
+    window.jalaliDate = {
+        toJalali: toJalaliDate,
+        toGregorian: toGregorianDate,
+        monthLength: jalaliMonthLength,
+        formatPersian: formatJalaliDisplay,
+        toPersianDigits: toPersianDigits
+    };
+
+    /**
+     * Self-hosted Jalali calendar date picker Alpine component.
+     * Displays and accepts Persian Jalali dates (e.g. ۱۴۰۵/۰۹/۲۵) while binding ISO Gregorian
+     * yyyy-MM-dd to the hidden form input so server & API contracts stay strictly ISO.
+     */
+    window.jalaliDatePicker = function (initialIso) {
+        var todayG = todayInAppZone();
+        var todayJ = toJalaliDate(todayG.gy, todayG.gm, todayG.gd);
+        var initG = parseIsoDate(initialIso);
+        var initJ = initG ? toJalaliDate(initG.gy, initG.gm, initG.gd) : null;
+        return {
+            open: false,
+            iso: initG ? formatIsoDate(initG) : "",
+            display: initJ ? formatJalaliDisplay(initJ.jy, initJ.jm, initJ.jd) : "",
+            viewYear: initJ ? initJ.jy : todayJ.jy,
+            viewMonth: initJ ? initJ.jm : todayJ.jm,
+            selected: initJ,
+            today: todayJ,
+            months: JALALI_MONTHS,
+            weekdays: JALALI_WEEKDAYS,
+
+            toggle: function () {
+                this.open = !this.open;
+                if (this.open && this.selected) {
+                    this.viewYear = this.selected.jy;
+                    this.viewMonth = this.selected.jm;
+                }
+            },
+            close: function () {
+                this.open = false;
+            },
+            monthLabel: function () {
+                return this.months[this.viewMonth - 1] + " " + toPersianDigits(this.viewYear);
+            },
+            prevMonth: function () {
+                if (this.viewMonth === 1) {
+                    this.viewMonth = 12;
+                    this.viewYear -= 1;
+                } else {
+                    this.viewMonth -= 1;
+                }
+            },
+            nextMonth: function () {
+                if (this.viewMonth === 12) {
+                    this.viewMonth = 1;
+                    this.viewYear += 1;
+                } else {
+                    this.viewMonth += 1;
+                }
+            },
+            prevYear: function () { this.viewYear -= 1; },
+            nextYear: function () { this.viewYear += 1; },
+            days: function () {
+                var firstG = toGregorianDate(this.viewYear, this.viewMonth, 1);
+                var dow = new Date(Date.UTC(firstG.gy, firstG.gm - 1, firstG.gd)).getUTCDay();
+                // Persian week starts on Saturday (JS getUTCDay() === 6 -> offset 0).
+                var leading = (dow + 1) % 7;
+                var total = jalaliMonthLength(this.viewYear, this.viewMonth);
+                var cells = [];
+                for (var i = 0; i < leading; i++) {
+                    cells.push({ empty: true, key: "e" + i });
+                }
+                for (var d = 1; d <= total; d++) {
+                    cells.push({
+                        empty: false,
+                        day: d,
+                        label: toPersianDigits(d),
+                        key: this.viewYear + "-" + this.viewMonth + "-" + d,
+                        isToday: this.today.jy === this.viewYear && this.today.jm === this.viewMonth && this.today.jd === d,
+                        isSelected: this.selected !== null && this.selected.jy === this.viewYear
+                            && this.selected.jm === this.viewMonth && this.selected.jd === d
+                    });
+                }
+                return cells;
+            },
+            pick: function (day) {
+                this.selected = { jy: this.viewYear, jm: this.viewMonth, jd: day };
+                this.iso = formatIsoDate(toGregorianDate(this.viewYear, this.viewMonth, day));
+                this.display = formatJalaliDisplay(this.viewYear, this.viewMonth, day);
+                this.open = false;
+            },
+            pickToday: function () {
+                this.viewYear = this.today.jy;
+                this.viewMonth = this.today.jm;
+                this.pick(this.today.jd);
+            },
+            clear: function () {
+                this.selected = null;
+                this.iso = "";
+                this.display = "";
+                this.open = false;
+            },
+            onManualInput: function () {
+                var raw = toAsciiDigits(this.display).trim();
+                if (!raw) {
+                    this.selected = null;
+                    this.iso = "";
+                    return;
+                }
+                var m = /^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})$/.exec(raw);
+                if (!m) {
+                    return;
+                }
+                var y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+                if (y >= 1200 && y <= 1600 && mo >= 1 && mo <= 12 && d >= 1 && d <= jalaliMonthLength(y, mo)) {
+                    this.selected = { jy: y, jm: mo, jd: d };
+                    this.viewYear = y;
+                    this.viewMonth = mo;
+                    this.iso = formatIsoDate(toGregorianDate(y, mo, d));
+                }
+            }
+        };
+    };
+
     window.initFolderGrantTrees = function () {
         document.querySelectorAll("[data-folder-grant-tree]").forEach(initFolderGrantTree);
     };

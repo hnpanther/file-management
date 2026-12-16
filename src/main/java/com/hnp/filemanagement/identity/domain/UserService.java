@@ -79,6 +79,7 @@ public class UserService {
     private final ActionHistoryService actionHistoryService;
     private final UserHomeService userHomeService;
     private final ActiveUserSessions activeUserSessions;
+    private final PasswordPolicyService passwordPolicyService;
 
     public UserService(UserRepository userRepository,
                        PermissionRepository permissionRepository,
@@ -86,7 +87,8 @@ public class UserService {
                        BCryptPasswordEncoder bCryptPasswordEncoder,
                        ActionHistoryService actionHistoryService,
                        UserHomeService userHomeService,
-                       ActiveUserSessions activeUserSessions) {
+                       ActiveUserSessions activeUserSessions,
+                       PasswordPolicyService passwordPolicyService) {
         this.userRepository = userRepository;
         this.permissionRepository = permissionRepository;
         this.roleService = roleService;
@@ -94,6 +96,7 @@ public class UserService {
         this.actionHistoryService = actionHistoryService;
         this.userHomeService = userHomeService;
         this.activeUserSessions = activeUserSessions;
+        this.passwordPolicyService = passwordPolicyService;
     }
 
     // ------------------------------------------------------------------ commands
@@ -106,21 +109,31 @@ public class UserService {
         requireNoDuplicate(userDTO.getUsername(), userDTO.getPersonelCode(),
                 userDTO.getNationalCode(), userDTO.getPhoneNumber(), userDTO);
 
+        int loginType = userDTO.getLoginType() != null ? userDTO.getLoginType() : 0;
+        passwordPolicyService.validateForCreate(userDTO.getUsername(), userDTO.getPassword(), loginType);
+
+        String encodedPassword = bCryptPasswordEncoder.encode(userDTO.getPassword());
+
         User user = new User();
         user.setUsername(userDTO.getUsername());
         user.setPersonelCode(userDTO.getPersonelCode());
         user.setNationalCode(userDTO.getNationalCode());
         user.setPhoneNumber(userDTO.getPhoneNumber());
-        user.setPassword(bCryptPasswordEncoder.encode(userDTO.getPassword()));
+        user.setPassword(encodedPassword);
         user.setFirstName(userDTO.getFirstName());
         user.setLastName(userDTO.getLastName());
         user.setEmail(userDTO.getEmail());
         user.setEnabled(1);
         user.setState(1);
-        user.setLoginType(0);
+        user.setLoginType(loginType);
+        user.setMustChangePassword(loginType != PasswordPolicyService.LOGIN_TYPE_AD_ONLY
+                && Boolean.TRUE.equals(userDTO.getMustChangePassword()));
         user.getRoles().add(defaultRole);
 
         userRepository.save(user);
+        if (loginType != PasswordPolicyService.LOGIN_TYPE_AD_ONLY) {
+            passwordPolicyService.recordPassword(user, encodedPassword);
+        }
 
         actionHistoryService.saveActionHistory(EntityEnum.User, user.getId(), ActionEnum.CREATE, principalId,
                 "CREATE NEW USER", "CREATE NEW USER");
@@ -227,11 +240,55 @@ public class UserService {
 
         User user = getUser(userDTO.getId());
         requireAdministratorFor(user.getId(), principalId);
-        user.setPassword(bCryptPasswordEncoder.encode(userDTO.getPassword()));
+        passwordPolicyService.validateForChange(user, userDTO.getPassword());
+
+        String encoded = bCryptPasswordEncoder.encode(userDTO.getPassword());
+        user.setPassword(encoded);
+        boolean forceNext = principalId != user.getId()
+                && user.getLoginType() != PasswordPolicyService.LOGIN_TYPE_AD_ONLY
+                && Boolean.TRUE.equals(userDTO.getMustChangePassword());
+        user.setMustChangePassword(forceNext);
+        if (user.getLoginType() != PasswordPolicyService.LOGIN_TYPE_AD_ONLY) {
+            passwordPolicyService.recordPassword(user, encoded);
+        }
+
+        // Ending active browser sessions when an administrator resets another user's password
+        // guarantees a compromised session is terminated immediately and forces re-authentication
+        // (and ForcePasswordChangeFilter if mustChangePassword was set).
+        int endedSessions = principalId != user.getId()
+                ? activeUserSessions.endSessionsOf(user.getId(), user.getUsername()) : 0;
 
         // The new password is never logged, here or in the history row.
+        String detail = (forceNext ? "CHANGE PASSWORD (must change on next sign-in)" : "CHANGE PASSWORD")
+                + (endedSessions > 0 ? "; " + endedSessions + " session(s) ended" : "");
         actionHistoryService.saveActionHistory(EntityEnum.User, user.getId(), ActionEnum.UPDATE_VALUES, principalId,
-                "CHANGE PASSWORD", "CHANGE PASSWORD");
+                "CHANGE PASSWORD", detail);
+    }
+
+    /**
+     * Self-service password change by the account owner (roadmap 13.14): verifies the current password,
+     * enforces the local password policy and reuse history, updates the hash, and clears {@code mustChangePassword}.
+     */
+    @Transactional
+    public void changeOwnPassword(int principalId, String currentPassword, String newPassword) {
+        User user = getUser(principalId);
+        if (user.getLoginType() == PasswordPolicyService.LOGIN_TYPE_AD_ONLY) {
+            throw new InvalidDataException("Active Directory-only account cannot change a local password: user id="
+                    + principalId, "user.password.adOnly");
+        }
+        if (currentPassword == null || !bCryptPasswordEncoder.matches(currentPassword, user.getPassword())) {
+            throw new InvalidDataException("current password does not match: user id=" + principalId,
+                    "user.password.currentWrong");
+        }
+        passwordPolicyService.validateForChange(user, newPassword);
+
+        String encoded = bCryptPasswordEncoder.encode(newPassword);
+        user.setPassword(encoded);
+        user.setMustChangePassword(false);
+        passwordPolicyService.recordPassword(user, encoded);
+
+        actionHistoryService.saveActionHistory(EntityEnum.User, user.getId(), ActionEnum.UPDATE_VALUES, principalId,
+                "CHANGE OWN PASSWORD", "CHANGE OWN PASSWORD");
     }
 
     /**
@@ -320,6 +377,7 @@ public class UserService {
         userDetails.setEnabled(user.getEnabled());
         userDetails.setState(user.getState());
         userDetails.setLoginType(user.getLoginType());
+        userDetails.setMustChangePassword(user.isMustChangePassword());
         userDetails.setPermissions(authorities);
 
         return userDetails;

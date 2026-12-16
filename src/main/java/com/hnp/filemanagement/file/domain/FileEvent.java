@@ -59,5 +59,15 @@ public enum FileEvent {
      */
     FILE_PURGED,
     /** A revision was purged from the recycle bin; as {@link #FILE_PURGED}. */
-    REVISION_PURGED
+    REVISION_PURGED,
+    /** A user checked out (locked) the file for exclusive editing (roadmap 13.4). */
+    FILE_CHECKED_OUT,
+    /** The lock holder checked in (released) the file (roadmap 13.4). */
+    FILE_CHECKED_IN,
+    /** The lock holder extended the expiry of an active check-out (roadmap 13.4). */
+    FILE_LOCK_EXTENDED,
+    /** An authorized operator broke an active check-out lock (roadmap 13.4). */
+    FILE_FORCE_UNLOCKED,
+    /** A check-out lock expired automatically after its configured timeout (roadmap 13.4). */
+    FILE_LOCK_EXPIRED
 }

@@ -20,16 +20,16 @@
                 <p class="auth-subtitle" th:text="#{login.subtitle}">نام کاربری و رمز عبور خود را وارد کنید.</p>
             </div>
 
-            <div th:if="${param.locked}" class="alert alert-warning" role="alert" th:text="#{login.locked}">
+            <div th:if="${param.locked != null}" class="alert alert-danger" role="alert" id="login-locked" th:text="#{login.locked}">
                 تلاش‌های ناموفق زیاد بوده است. چند دقیقهٔ دیگر دوباره تلاش کنید.
             </div>
-            <div th:if="${param.error}" class="alert alert-warning" role="alert" th:text="#{login.error}">
+            <div th:if="${param.error != null}" class="alert alert-danger" role="alert" id="login-error" th:text="#{login.error}">
                 نام کاربری یا رمز عبور صحیح نیست.
             </div>
-            <div th:if="${param.logout}" class="alert alert-success" role="status" th:text="#{login.loggedOut}">
+            <div th:if="${param.logout != null}" class="alert alert-success" role="status" id="login-logout" th:text="#{login.loggedOut}">
                 با موفقیت از سامانه خارج شدید.
             </div>
-            <div th:if="${param.expired}" class="alert alert-warning" role="alert" id="session-ended" th:text="#{login.sessionEnded}">
+            <div th:if="${param.expired != null}" class="alert alert-warning" role="alert" id="session-ended" th:text="#{login.sessionEnded}">
                 نشست شما پایان یافته است؛ دوباره وارد شوید.
             </div>
 

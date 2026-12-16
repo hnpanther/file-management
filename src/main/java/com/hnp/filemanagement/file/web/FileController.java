@@ -7,6 +7,8 @@ import com.hnp.filemanagement.identity.security.UserDetailsImpl;
 import com.hnp.filemanagement.file.domain.FileDetailsDTO;
 import com.hnp.filemanagement.file.domain.FileDownloadDTO;
 import com.hnp.filemanagement.file.domain.FileInfoDTO;
+import com.hnp.filemanagement.file.domain.FileLockService;
+import com.hnp.filemanagement.file.domain.FileLockedException;
 import com.hnp.filemanagement.file.domain.FileUploadDTO;
 import com.hnp.filemanagement.file.domain.PublicFileDetailsDTO;
 import com.hnp.filemanagement.shared.web.PageResponse;
@@ -66,6 +68,7 @@ public class FileController {
     private final UiMessages messages;
     private final FileHistoryService fileHistoryService;
     private final ContentExtractionService contentExtractionService;
+    private final FileLockService fileLockService;
 
     private final int defaultPageSize;
 
@@ -73,7 +76,8 @@ public class FileController {
                           UploadPolicyService uploadPolicyService, FileManagementProperties properties,
                           UiMessages messages, FileHistoryService fileHistoryService,
                           FileDownloadService fileDownloadService, DownloadAudit downloadAudit,
-                          ContentExtractionService contentExtractionService) {
+                          ContentExtractionService contentExtractionService,
+                          FileLockService fileLockService) {
         this.globalGeneralLogging = globalGeneralLogging;
         this.fileService = fileService;
         this.uploadPolicyService = uploadPolicyService;
@@ -83,6 +87,7 @@ public class FileController {
         this.fileDownloadService = fileDownloadService;
         this.downloadAudit = downloadAudit;
         this.contentExtractionService = contentExtractionService;
+        this.fileLockService = fileLockService;
     }
 
     /** Whether this person holds the permission, ADMIN counting as every permission. */
@@ -326,6 +331,8 @@ public class FileController {
         FileService.FileRevisionsPage page = fileService.getFileInfoPage(fileInfoId, PageRequests.number(revPage), principalId);
         FileInfoDTO fileInfoDTO = page.file();
         model.addAttribute("file", fileInfoDTO);
+        model.addAttribute("lock", page.lock());
+        model.addAttribute("lockRules", fileLockService.rules());
         model.addAttribute("currentRevision", page.currentRevision());
         model.addAttribute("revisionsPage", page.revisions());
         model.addAttribute("totalRevisions", page.revisions().totalElements());
@@ -463,6 +470,7 @@ public class FileController {
 
 
         model.addAttribute("file", fileUploadDTO);
+        model.addAttribute("lock", fileLockService.statusOf(fileInfoId, principalId));
         model.addAttribute("lastVersion", fileUploadDTO.getVersion());
         model.addAttribute("pageType", type);
         model.addAttribute("showMessage", showMessage);
@@ -529,11 +537,18 @@ public class FileController {
                 fileUploadDTO.setVersion(fileUploadDTO.getVersion() -1);
                 globalGeneralLogging.detail("DuplicateResourceException:" + e.getMessage());
                 message = messages.get("fileDetails.duplicate");
+            } catch (FileLockedException e) {
+                fileUploadDTO.setVersion(fileUploadDTO.getVersion() - 1);
+                globalGeneralLogging.detail("FileLockedException:" + e.getMessage());
+                message = e.getMessageCode()
+                        .map(code -> messages.get(code, e.getMessageArguments()))
+                        .orElse(e.getMessage());
             }
 
         }
 
         model.addAttribute("file", fileUploadDTO);
+        model.addAttribute("lock", fileLockService.statusOf(fileUploadDTO.getFileId(), principalId));
         model.addAttribute("lastVersion", fileUploadDTO.getVersion());
         model.addAttribute("pageType", fileUploadDTO.getType());
         model.addAttribute("showMessage", showMessage);

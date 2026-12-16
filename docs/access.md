@@ -39,6 +39,7 @@ A few further gates sit beside these two and narrow, never widen:
 | **Quota** | how many bytes may be stored below a folder | `FolderQuotaService`, a folder's `quota_bytes` |
 | **A folder's class** | whether a folder takes files directly, and which subfolders may be made in it (roadmap Phase 14) | `FolderClassRules`, `FolderService.acceptsFiles` |
 | **An API key's own capabilities** | whether the key may create folders, delete files, delete folders | the key's page |
+| **File check-out lock** (roadmap 13.4) | blocks conflicting writes, moves, metadata edits, and deletes while another user holds an active check-out (409); downloads stay open; auto-expires after timeout | `FileLockService`, `file_info.checked_out_*` |
 | **Administrator only** | changing an administrator's account; ending an administrator's session; unlocking an administrator's sign-in | `UserService.requireAdministratorFor` and the like |
 
 ---
@@ -225,6 +226,10 @@ union.
 | Make a share link | `CREATE_SHARE_LINK` | `READ` on the revision's folder |
 | Define classes; edit roles, their grants and class grants; users; keys | the settings permissions | - (administration, not files) |
 | See, make, change, delete webhooks (2.19.0) | `WEBHOOKS_PAGE`, `SAVE_WEBHOOK`, `DELETE_WEBHOOK` | **none** - see "Webhooks" below |
+| Check out, extend, or check in a file (roadmap 13.4) | `CHECK_OUT_FILE` (included in `USER` via `FILE_WRITE`) | `WRITE` on the file's folder |
+| Force-unlock another user's checked-out file (roadmap 13.4) | `FORCE_UNLOCK_FILE` (`FILE_LOCK_ADMIN`, `ADMIN` by default) | `WRITE` on the file's folder |
+| Run an on-demand SHA-256 storage integrity check (roadmap 13.2) | `RUN_INTEGRITY_CHECK` (`SETTINGS_ADMIN`) | - (whole storage) |
+| Change one's own local password (roadmap 13.14) | any signed-in local user (`isAuthenticated()`, `/account/change-password`) | - (own account only; AD-only accounts excluded) |
 
 ---
 

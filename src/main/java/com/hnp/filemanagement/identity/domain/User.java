@@ -75,6 +75,14 @@ public class User extends AbstractEntity {
     @Column(name = "password", nullable = false)
     private String password;
 
+    /** When this account's local password was last set or changed (roadmap 13.14); null for older rows. */
+    @Column(name = "password_changed_at")
+    private Instant passwordChangedAt;
+
+    /** When true, a local user is redirected to change their password before using the application (roadmap 13.14). */
+    @Column(name = "must_change_password", nullable = false)
+    private boolean mustChangePassword;
+
     @Column(name = "first_name", nullable = false)
     private String firstName;
 

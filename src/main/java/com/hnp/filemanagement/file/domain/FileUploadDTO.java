@@ -45,4 +45,10 @@ public class FileUploadDTO {
      * as in S3.
      */
     private boolean inheritMetadata = true;
+
+    /**
+     * When the uploader currently holds a check-out lock on this file, automatically check it in
+     * (release the lock) once the new version or format is stored (roadmap 13.4).
+     */
+    private boolean releaseLock = true;
 }

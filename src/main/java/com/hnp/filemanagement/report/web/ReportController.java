@@ -8,6 +8,7 @@ import com.hnp.filemanagement.report.ReportView;
 import com.hnp.filemanagement.shared.exception.ResourceNotFoundException;
 import com.hnp.filemanagement.shared.web.GlobalGeneralLogging;
 import com.hnp.filemanagement.shared.web.UiMessages;
+import com.hnp.filemanagement.storage.StorageIntegrityService;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -18,8 +19,10 @@ import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -39,14 +42,17 @@ public class ReportController {
     private static final String VIEW = "reports/reports.html";
 
     private final ReportService reportService;
+    private final StorageIntegrityService integrityService;
     private final ReportFormat format;
     private final UiMessages messages;
     private final GlobalGeneralLogging globalGeneralLogging;
     private final Clock clock;
 
-    public ReportController(ReportService reportService, ReportFormat format, UiMessages messages,
+    public ReportController(ReportService reportService, StorageIntegrityService integrityService,
+                            ReportFormat format, UiMessages messages,
                             GlobalGeneralLogging globalGeneralLogging, Clock clock) {
         this.reportService = reportService;
+        this.integrityService = integrityService;
         this.format = format;
         this.messages = messages;
         this.globalGeneralLogging = globalGeneralLogging;
@@ -76,7 +82,40 @@ public class ReportController {
         model.addAttribute("monthChoices", ReportService.MONTHS);
         model.addAttribute("dayChoices", ReportService.COLD_DAYS);
         model.addAttribute("trail", reportService.trailOf(request.folder(), userDetails.getId()));
+        if (request.report() == Report.INTEGRITY) {
+            model.addAttribute("integrityScheduledEnabled", integrityService.isScheduledEnabled());
+            model.addAttribute("integrityRunning", integrityService.isRunning());
+        }
         return VIEW;
+    }
+
+    // RUN_INTEGRITY_CHECK
+    @PreAuthorize("hasAuthority('RUN_INTEGRITY_CHECK') || hasAuthority('ADMIN')")
+    @PostMapping("integrity/run")
+    public String runIntegrityCheck(@AuthenticationPrincipal UserDetailsImpl userDetails,
+                                    @RequestParam(value = "fullScan", defaultValue = "true") boolean fullScan,
+                                    RedirectAttributes redirectAttributes) {
+        globalGeneralLogging.detail("manual storage integrity check, fullScan=" + fullScan);
+        StorageIntegrityService.Summary summary = integrityService.runManual(userDetails.getId(), fullScan);
+        if (summary.alreadyRunning()) {
+            redirectAttributes.addFlashAttribute("integrityAlertKind", "warning");
+            redirectAttributes.addFlashAttribute("integrityAlertMessage",
+                    messages.get("report.integrity.alreadyRunning"));
+        } else if (summary.totalIssues() > 0) {
+            redirectAttributes.addFlashAttribute("integrityAlertKind", "danger");
+            redirectAttributes.addFlashAttribute("integrityAlertMessage",
+                    messages.get("report.integrity.runFinishedWithIssues",
+                            format.count(summary.checkedCount()),
+                            format.count(summary.missingCount()),
+                            format.count(summary.mismatchCount())));
+        } else {
+            redirectAttributes.addFlashAttribute("integrityAlertKind", "success");
+            redirectAttributes.addFlashAttribute("integrityAlertMessage",
+                    messages.get("report.integrity.runFinishedClean",
+                            format.count(summary.checkedCount()),
+                            format.count(summary.skippedCount())));
+        }
+        return "redirect:/reports/integrity";
     }
 
     // REPORTS_PAGE

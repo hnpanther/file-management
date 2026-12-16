@@ -8,6 +8,7 @@ import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 import lombok.ToString;
+import java.time.Instant;
 import org.hibernate.validator.constraints.Length;
 
 @Data
@@ -70,4 +71,10 @@ public class UserDTO {
      * reads its absence as false.
      */
     private Boolean createHome;
+
+    /** When the local password was last changed (read-only display on profile, roadmap 13.14). */
+    private Instant passwordChangedAt;
+
+    /** Whether the user must change their local password on next sign-in (roadmap 13.14). */
+    private Boolean mustChangePassword;
 }

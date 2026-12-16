@@ -14,10 +14,14 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestBuilders.formLogin;
 import static org.springframework.security.test.web.servlet.response.SecurityMockMvcResultMatchers.authenticated;
 import static org.springframework.security.test.web.servlet.response.SecurityMockMvcResultMatchers.unauthenticated;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * Signing in through the login form, the whole security chain: provider, password check, redirect.
@@ -65,11 +69,32 @@ class FormSignInTest extends DatabaseSupport {
     }
 
     @Test
-    @DisplayName("a wrong password is sent back to the form with an error")
+    @DisplayName("a wrong password is sent back to the form with an error and the error message is rendered")
     void aWrongPasswordIsRefused() throws Exception {
         mockMvc.perform(formLogin("/login").user(username).password("wrong"))
                 .andExpect(redirectedUrl("/login?error"))
                 .andExpect(unauthenticated());
+
+        mockMvc.perform(get("/login?error"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("id=\"login-error\"")))
+                .andExpect(content().string(containsString("نام کاربری یا رمز عبور صحیح نیست.")));
+    }
+
+    @Test
+    @DisplayName("login status pages (?locked, ?expired, ?logout) render their alerts without bouncing back to /login")
+    void statusFlagsRenderAlerts() throws Exception {
+        mockMvc.perform(get("/login?locked"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("id=\"login-locked\"")));
+
+        mockMvc.perform(get("/login?expired"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("id=\"session-ended\"")));
+
+        mockMvc.perform(get("/login?logout"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("id=\"login-logout\"")));
     }
 
     @Test

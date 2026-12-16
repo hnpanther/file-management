@@ -3450,6 +3450,45 @@ could be restored. Once a month, half an hour:
 
 ---
 
+## Local password policy, SHA-256 integrity scrubber, and file check-out locks
+
+### Local password policy (roadmap 13.14)
+
+Applies to local accounts (`login_type` `0` or `1`); Active Directory-only accounts (`login_type = 2`) follow the domain policy.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `FILEMANAGEMENT_AUTH_PASSWORD_POLICY_ENABLED` | `true` | Enforce password policy on local account creation and password changes |
+| `FILEMANAGEMENT_AUTH_PASSWORD_MIN_LENGTH` | `12` | Minimum password length (1–128) |
+| `FILEMANAGEMENT_AUTH_PASSWORD_HISTORY_SIZE` | `5` | Number of previous passwords remembered in `user_password_history` and blocked from reuse (`0` disables history) |
+| `FILEMANAGEMENT_AUTH_PASSWORD_REJECT_USERNAME` | `true` | Refuse passwords containing the account's username (case-insensitive) |
+| `FILEMANAGEMENT_AUTH_PASSWORD_REJECT_COMMON` | `true` | Refuse common/trivial passwords (offline built-in list, single-character repetitions, straight runs) |
+
+Administrators can flag **must change password on next sign-in** when creating an account or resetting its password; signed-in local users are redirected to `/account/change-password` until they set a compliant new password.
+
+### Periodic SHA-256 integrity verification (roadmap 13.2)
+
+Streams stored revisions through `BlobStore` (filesystem or S3) and verifies each blob's SHA-256 against `file_details.checksum_sha256`, recording runs in `storage_integrity_run` and defects (`MISSING`, `MISMATCH`, `READ_ERROR`) in `storage_integrity_finding`. Results and an on-demand trigger (`RUN_INTEGRITY_CHECK` or `ADMIN`) appear on `/reports/integrity`.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `FILEMANAGEMENT_STORAGE_INTEGRITY_CHECK_ENABLED` | **`false`** | Scheduled background scrubber is **off by default** so background storage I/O starts only when explicitly opted in |
+| `FILEMANAGEMENT_STORAGE_INTEGRITY_CHECK_CRON` | `0 0 2 * * *` | Cron schedule in `FILEMANAGEMENT_TIME_ZONE` |
+| `FILEMANAGEMENT_STORAGE_INTEGRITY_CHECK_BATCH_SIZE` | `100` | Revisions read per batch (1–1000) |
+| `FILEMANAGEMENT_STORAGE_INTEGRITY_CHECK_MAX_BATCHES_PER_RUN` | `50` | Maximum batches per scheduled run; resumes from `last_file_details_id` and wraps back to `0` at end |
+
+### File check-out / check-in locks (roadmap 13.4)
+
+Exclusive edit locks (`CHECK_OUT_FILE`, granted to `USER` and `ADMIN`) block conflicting writes, moves, metadata edits, and deletes (HTTP `409 Conflict`) while leaving downloads and previews open. Every lock carries an expiry so an abandoned lock (e.g., a user on leave) automatically releases both lazily on the next access and via a background sweeper (`FILE_LOCK_EXPIRED`). Holders of `FORCE_UNLOCK_FILE` or `ADMIN` can break an active lock early with an audit reason (`FILE_FORCE_UNLOCKED`).
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `FILEMANAGEMENT_LOCKS_DEFAULT_HOURS` | `24` | Default check-out duration in hours when none is specified |
+| `FILEMANAGEMENT_LOCKS_MAX_HOURS` | `168` | Maximum allowed check-out or extension duration in hours (7 days) |
+| `FILEMANAGEMENT_LOCKS_SWEEP_EVERY_MINUTES` | `15` | Background sweep interval for clearing expired locks |
+
+---
+
 ## When it will not start
 
 | Symptom | Cause |

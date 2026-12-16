@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -70,6 +71,7 @@ public interface FileInfoRepository extends JpaRepository<FileInfo, Integer> {
     @Query("""
             SELECT DISTINCT f FROM FileInfo f
             LEFT JOIN FETCH f.createdByApiKey
+            LEFT JOIN FETCH f.checkedOutBy
             LEFT JOIN FETCH f.fileDetailsList d
             LEFT JOIN FETCH d.createdByApiKey
             JOIN FETCH f.folder t
@@ -78,12 +80,13 @@ public interface FileInfoRepository extends JpaRepository<FileInfo, Integer> {
     Optional<FileInfo> findByIdAndFetchFileDetails(@Param("id") int id);
 
     /**
-     * One file with its folder, creator and API key, without loading its revisions collection - used by the
+     * One file with its folder, creator, lock holder and API key, without loading its revisions collection - used by the
      * paged file page (issue 127) so a file with hundreds of revisions loads only one page of them.
      */
     @Query("""
             SELECT f FROM FileInfo f
             LEFT JOIN FETCH f.createdByApiKey
+            LEFT JOIN FETCH f.checkedOutBy
             JOIN FETCH f.createdBy
             JOIN FETCH f.folder t
             WHERE f.id = :id
@@ -467,4 +470,37 @@ public interface FileInfoRepository extends JpaRepository<FileInfo, Integer> {
      */
     @Query("SELECT f.id FROM FileInfo f WHERE f.id IN :ids AND f.folder.path NOT LIKE '/0/%'")
     List<Integer> findExistingIds(@Param("ids") Collection<Integer> ids);
+
+    /** One file with its folder and current check-out holder fetched (roadmap 13.4). */
+    @Query("""
+            SELECT f FROM FileInfo f
+            JOIN FETCH f.folder
+            LEFT JOIN FETCH f.checkedOutBy
+            WHERE f.id = :id
+            """)
+    Optional<FileInfo> findByIdWithFolderAndLock(@Param("id") int id);
+
+    /** Files whose check-out lock has expired and should be swept (roadmap 13.4). */
+    @Query("""
+            SELECT f.id FROM FileInfo f
+            WHERE f.checkedOutBy IS NOT NULL
+              AND f.checkedOutExpiresAt IS NOT NULL
+              AND f.checkedOutExpiresAt <= :now
+            ORDER BY f.checkedOutExpiresAt ASC
+            """)
+    List<Integer> findExpiredLockIds(@Param("now") Instant now, Pageable pageable);
+
+    /** Any file under {@code pathPrefix} actively checked out by someone other than {@code principalId} (roadmap 13.4). */
+    @Query("""
+            SELECT f FROM FileInfo f
+            JOIN FETCH f.checkedOutBy u
+            WHERE f.folder.path LIKE CONCAT(:pathPrefix, '%')
+              AND f.checkedOutBy IS NOT NULL
+              AND u.id <> :principalId
+              AND (f.checkedOutExpiresAt IS NULL OR f.checkedOutExpiresAt > :now)
+            """)
+    List<FileInfo> findActivelyLockedByOtherUnder(@Param("pathPrefix") String pathPrefix,
+                                                  @Param("principalId") int principalId,
+                                                  @Param("now") Instant now,
+                                                  Pageable pageable);
 }
