@@ -138,7 +138,7 @@ public interface UserRepository extends JpaRepository<User, Integer> {
 
     /**
      * The accounts these ids belong to, each once, with whether it holds the named role - for the page of
-     * who is signed in (2.16.0): one statement for every session listed.
+     * who is signed in (2.16.0): one statement for the page's sessions.
      */
     @Query("""
             SELECT new com.hnp.filemanagement.identity.persistence.OnlineAccount(u.id, u.username, u.firstName, u.lastName,
@@ -147,4 +147,19 @@ public interface UserRepository extends JpaRepository<User, Integer> {
             WHERE u.id IN :ids
             """)
     List<OnlineAccount> findOnlineAccounts(@Param("ids") Collection<Integer> ids, @Param("roleName") String roleName);
+
+    /**
+     * Online accounts among {@code ids} whose username or full name contains {@code search} (issue 127).
+     */
+    @Query("""
+            SELECT new com.hnp.filemanagement.identity.persistence.OnlineAccount(u.id, u.username, u.firstName, u.lastName,
+                   u.enabled, r.id)
+            FROM User u LEFT JOIN u.roles r ON UPPER(r.roleName) = UPPER(:roleName)
+            WHERE u.id IN :ids
+              AND (UPPER(u.username) LIKE UPPER(CONCAT('%', :search, '%')) ESCAPE '\\'
+                   OR UPPER(CONCAT(COALESCE(u.firstName, ''), ' ', COALESCE(u.lastName, ''))) LIKE UPPER(CONCAT('%', :search, '%')) ESCAPE '\\')
+            """)
+    List<OnlineAccount> findOnlineAccountsMatching(@Param("ids") Collection<Integer> ids,
+                                                   @Param("search") String search,
+                                                   @Param("roleName") String roleName);
 }

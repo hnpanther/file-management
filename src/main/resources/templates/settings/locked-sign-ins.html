@@ -89,7 +89,7 @@
                             <form th:action="@{/settings/locked-sign-ins/unlock}" method="post" class="inline">
                                 <input type="hidden" name="username" th:value="${l.key()}">
                                 <button type="submit" class="btn btn-sm"
-                                        th:attr="onclick=|return confirm('${#messages.msg('lockedSignIns.confirm')}')|"
+                                        th:attr="data-confirm=#{lockedSignIns.confirm}" onclick="return confirm(this.dataset.confirm)"
                                         th:classappend="${l.locked()} ? 'btn-danger' : 'btn-outline-secondary'">
                                     <i class="bi bi-unlock" aria-hidden="true"></i>
                                     <span th:text="${l.locked()} ? #{lockedSignIns.unlock} : #{lockedSignIns.forget}">باز کردن قفل</span>

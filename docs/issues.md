@@ -2394,9 +2394,10 @@ API key is not: `ApiKeyAuthenticationFilter` and `S3AuthenticationFilter` leave 
 chain answers 401, with no row - so a key tried after its revocation, or a stream of made-up keys, shows nowhere but
 the access log. OWASP's guidance (and ASVS V7) asks for every authentication decision.
 
-**To do, when keys are next worked on**: record a refusal from each filter - the key's id (never its secret), the
-channel (`KEY`, `S3`), the address and why (unknown, revoked, expired, a bad signature) - through `SignInAudit`, with
-`sign_in_event.channel` widened by a migration. A success stays unrecorded: every call is one.
+**Fixed** (`V3.22__Sign_in_event_api_key_channels.sql`): `sign_in_event.channel` widened to include `KEY` and `S3`,
+`SignInEvent.Reason` adds `UNKNOWN_KEY`, `REVOKED`, `EXPIRED`, `BAD_SIGNATURE` and `MALFORMED`, and both
+`ApiKeyAuthenticationFilter` and `S3AuthenticationFilter` record every refusal through `SignInAudit.keyRefused` with
+the key id (never the secret) and `user_id = NULL`, leaving successes unrecorded. `ApiKeySignInAuditTest`.
 
 ### 127. Two pages list everything they hold, with no pager: the online users, and a file's revisions — **S3**
 
@@ -2413,9 +2414,11 @@ file page's latest events and downloads; a class's preview and failures; the rea
   a card. A file that an integration uploads again and again - the ERP's same contract document, a daily export -
   reaches hundreds of versions, and the page draws them all, with their metadata and readings.
 
-**To do**: the online users paged (a page of accounts, newest request first, the counts above unchanged) with a
-search by name; a file's revisions the newest 20 with "older revisions" paged below, the current one always shown.
-Each with a case in `ListQueryCountTest` or its own size test.
+**Fixed**: `OnlineUserService.page` pages accounts (default 30 per page, newest request first, keeping global totals
+unchanged) with a name/username search (`OnlineUserController`, `online-users.html`, `OnlineUsersPageTest`); and
+`FileService.getFileInfoPage` pages a file's revisions newest 20 per page with older revisions below while always
+keeping the current (newest) revision and its metadata shown (`FileController`, `file-info-page.html`,
+`FileRevisionsPageTest`). Both verified for fixed query count in `ListQueryCountTest`.
 
 ## Found while fixing the tests after 2.18.0 (2026-10-22)
 
@@ -2429,10 +2432,9 @@ outer `path NOT LIKE '/0/%'`, so the answer is right; the work is not. Seen in `
 holders whose names matched the term made the search's count run for more than eight minutes (the test now names its
 holders so they do not match).
 
-In production a holder is named by a UUID, so a term matches the bin only through deleted folders' own names - few,
-for now. Fix, when the bin or the tree is large: `a.path NOT LIKE '/0/%'` in the folder-name branch (the bin is never
-a place to search), and a test in `SearchIndexTest` that the branch stays on its index with many matching folders.
-Not changed while fixing the tests: it is a change to the search, and each search has a plan test to keep.
+**Fixed**: `a.path NOT LIKE '/0/%'` added to the folder-name branch of `FileInfoRepository.search`,
+`FileInfoRepository.searchReadable`, and `FileDetailsRepository.searchPublicFiles`, and verified in `SearchIndexTest`
+to stay on the folder trigram indexes.
 
 ### 129. A file found by its id is sorted among the files whose names hold its digits, and can fall off the page — **S3**
 
@@ -2448,6 +2450,7 @@ Seen while fixing the tests (2026-10-31): `FileTreeSearchTest.findsByExactId` ex
 `scale-<n>` files that `WebhookScaleTest` leaves in the fork's database were a second one. The test now picks its
 hit out by id; the behaviour is unchanged.
 
-**Fix**: the exact-id row first (`ORDER BY (f.id = :id) DESC, f.fileName, f.id`, or the id looked up on its own
-and put ahead of the page), with a case in `FolderContentServiceTest` and `FileTreeSearchTest` of an id whose
-digits are in more names than a page holds, and the search's plan test (`SearchIndexTest`) kept on its index.
+**Fixed**: `FileInfoRepository.searchForTree`, `searchFilesUnder` and `searchFilesUnderReadable` now order by
+`CASE WHEN :id IS NOT NULL AND f.id = :id THEN 0 ELSE 1 END ASC, f.fileName ASC, f.id ASC`, putting an exact-id hit
+first ahead of name matches. Covered by `FolderContentServiceTest.exactIdMatchIsFirstOnPageZero`,
+`FileTreeSearchTest.exactIdSortsFirstAheadOfManyNameMatches`, and `SearchIndexTest`.

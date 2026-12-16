@@ -3,6 +3,8 @@ package com.hnp.filemanagement.identity.security;
 import com.hnp.filemanagement.identity.domain.ApiKey;
 import com.hnp.filemanagement.identity.domain.PermissionEnum;
 import com.hnp.filemanagement.identity.domain.ApiKeyService;
+import com.hnp.filemanagement.identity.signin.SignInAudit;
+import com.hnp.filemanagement.identity.signin.SignInEvent;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -40,9 +42,15 @@ public class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
     private static final String SCHEME = "Bearer ";
 
     private final ApiKeyService apiKeyService;
+    private final SignInAudit signInAudit;
 
     public ApiKeyAuthenticationFilter(ApiKeyService apiKeyService) {
+        this(apiKeyService, null);
+    }
+
+    public ApiKeyAuthenticationFilter(ApiKeyService apiKeyService, SignInAudit signInAudit) {
         this.apiKeyService = apiKeyService;
+        this.signInAudit = signInAudit;
     }
 
     @Override
@@ -50,14 +58,33 @@ public class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
                                     FilterChain filterChain) throws ServletException, IOException {
 
         if (SecurityContextHolder.getContext().getAuthentication() == null) {
-            presentedCredential(request)
-                    .flatMap(apiKeyService::authenticate)
-                    .map(ApiKeyAuthenticationFilter::authenticationFor)
-                    .ifPresent(authentication ->
-                            SecurityContextHolder.getContext().setAuthentication(authentication));
+            Optional<String> presented = presentedCredential(request);
+            if (presented.isPresent()) {
+                ApiKeyService.KeyAuthResult result = apiKeyService.authenticateDetailed(presented.get());
+                if (result.apiKey().isPresent()) {
+                    SecurityContextHolder.getContext().setAuthentication(authenticationFor(result.apiKey().get()));
+                } else if (signInAudit != null) {
+                    signInAudit.keyRefused(request, SignInEvent.Channel.KEY, result.keyId(), reasonOf(result.refusal()));
+                }
+            }
         }
 
         filterChain.doFilter(request, response);
+    }
+
+    private static SignInEvent.Reason reasonOf(ApiKeyService.KeyRefusalReason refusal) {
+        if (refusal == null) {
+            return SignInEvent.Reason.OTHER;
+        }
+        return switch (refusal) {
+            case MALFORMED -> SignInEvent.Reason.MALFORMED;
+            case UNKNOWN_KEY -> SignInEvent.Reason.UNKNOWN_KEY;
+            case BAD_CREDENTIALS -> SignInEvent.Reason.BAD_CREDENTIALS;
+            case REVOKED -> SignInEvent.Reason.REVOKED;
+            case DISABLED -> SignInEvent.Reason.DISABLED;
+            case EXPIRED -> SignInEvent.Reason.EXPIRED;
+            case UNAVAILABLE -> SignInEvent.Reason.UNAVAILABLE;
+        };
     }
 
     private static Optional<String> presentedCredential(HttpServletRequest request) {

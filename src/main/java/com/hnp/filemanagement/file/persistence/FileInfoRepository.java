@@ -77,6 +77,19 @@ public interface FileInfoRepository extends JpaRepository<FileInfo, Integer> {
             """)
     Optional<FileInfo> findByIdAndFetchFileDetails(@Param("id") int id);
 
+    /**
+     * One file with its folder, creator and API key, without loading its revisions collection - used by the
+     * paged file page (issue 127) so a file with hundreds of revisions loads only one page of them.
+     */
+    @Query("""
+            SELECT f FROM FileInfo f
+            LEFT JOIN FETCH f.createdByApiKey
+            JOIN FETCH f.createdBy
+            JOIN FETCH f.folder t
+            WHERE f.id = :id
+            """)
+    Optional<FileInfo> findByIdWithFolderAndCreator(@Param("id") int id);
+
     /** The file with this name in this folder, with its revisions; the name compared without case. */
     @Query("""
             SELECT DISTINCT f FROM FileInfo f
@@ -127,7 +140,7 @@ public interface FileInfoRepository extends JpaRepository<FileInfo, Integer> {
                            UNION
                            SELECT g.id FROM FileInfo g
                            WHERE g.folder.id IN (SELECT d.id FROM Folder d, Folder a
-                                                 WHERE a.depth > 0 AND d.path LIKE CONCAT(a.path, '%')
+                                                 WHERE a.depth > 0 AND a.path NOT LIKE '/0/%' AND d.path LIKE CONCAT(a.path, '%')
                                                    AND (REPLACE(a.searchName, ' ', '') LIKE CONCAT('%', :search, '%') ESCAPE '\\'
                                                         OR REPLACE(a.searchDisplayName, ' ', '') LIKE CONCAT('%', :search, '%') ESCAPE '\\')))
             """,
@@ -142,7 +155,7 @@ public interface FileInfoRepository extends JpaRepository<FileInfo, Integer> {
                            UNION
                            SELECT g.id FROM FileInfo g
                            WHERE g.folder.id IN (SELECT d.id FROM Folder d, Folder a
-                                                 WHERE a.depth > 0 AND d.path LIKE CONCAT(a.path, '%')
+                                                 WHERE a.depth > 0 AND a.path NOT LIKE '/0/%' AND d.path LIKE CONCAT(a.path, '%')
                                                    AND (REPLACE(a.searchName, ' ', '') LIKE CONCAT('%', :search, '%') ESCAPE '\\'
                                                         OR REPLACE(a.searchDisplayName, ' ', '') LIKE CONCAT('%', :search, '%') ESCAPE '\\')))
             """)
@@ -172,7 +185,7 @@ public interface FileInfoRepository extends JpaRepository<FileInfo, Integer> {
                            UNION
                            SELECT g.id FROM FileInfo g
                            WHERE g.folder.id IN (SELECT d.id FROM Folder d, Folder a
-                                                 WHERE a.depth > 0 AND d.path LIKE CONCAT(a.path, '%')
+                                                 WHERE a.depth > 0 AND a.path NOT LIKE '/0/%' AND d.path LIKE CONCAT(a.path, '%')
                                                    AND (REPLACE(a.searchName, ' ', '') LIKE CONCAT('%', :search, '%') ESCAPE '\\'
                                                         OR REPLACE(a.searchDisplayName, ' ', '') LIKE CONCAT('%', :search, '%') ESCAPE '\\')))
             """,
@@ -189,7 +202,7 @@ public interface FileInfoRepository extends JpaRepository<FileInfo, Integer> {
                            UNION
                            SELECT g.id FROM FileInfo g
                            WHERE g.folder.id IN (SELECT d.id FROM Folder d, Folder a
-                                                 WHERE a.depth > 0 AND d.path LIKE CONCAT(a.path, '%')
+                                                 WHERE a.depth > 0 AND a.path NOT LIKE '/0/%' AND d.path LIKE CONCAT(a.path, '%')
                                                    AND (REPLACE(a.searchName, ' ', '') LIKE CONCAT('%', :search, '%') ESCAPE '\\'
                                                         OR REPLACE(a.searchDisplayName, ' ', '') LIKE CONCAT('%', :search, '%') ESCAPE '\\')))
             """)
@@ -225,7 +238,7 @@ public interface FileInfoRepository extends JpaRepository<FileInfo, Integer> {
               AND ((:id IS NOT NULL AND f.id = :id)
                OR REPLACE(f.searchName, ' ', '') LIKE CONCAT('%', :term, '%') ESCAPE '\\'
                OR REPLACE(f.searchDescription, ' ', '') LIKE CONCAT('%', :term, '%') ESCAPE '\\')
-            ORDER BY f.fileName ASC, f.id ASC
+            ORDER BY CASE WHEN :id IS NOT NULL AND f.id = :id THEN 0 ELSE 1 END ASC, f.fileName ASC, f.id ASC
             """)
     List<FileInfo> searchForTree(@Param("id") Integer id, @Param("term") String term, Pageable pageable);
 
@@ -353,11 +366,20 @@ public interface FileInfoRepository extends JpaRepository<FileInfo, Integer> {
 
     /**
      * The explorer's search, by id or by a fragment of the name or description, inside one subtree
-     * - the root's own path covers everything.
+     * - the root's own path covers everything. An exact id match always sorts first (issue 129).
      */
-    @Query("""
+    @Query(value = """
             SELECT f FROM FileInfo f
             JOIN FETCH f.folder d
+            WHERE d.path LIKE CONCAT(:pathPrefix, '%')
+              AND ((:id IS NOT NULL AND f.id = :id)
+               OR REPLACE(f.searchName, ' ', '') LIKE CONCAT('%', :term, '%') ESCAPE '\\'
+               OR REPLACE(f.searchDescription, ' ', '') LIKE CONCAT('%', :term, '%') ESCAPE '\\')
+            ORDER BY CASE WHEN :id IS NOT NULL AND f.id = :id THEN 0 ELSE 1 END ASC, f.fileName ASC, f.id ASC
+            """,
+            countQuery = """
+            SELECT COUNT(f) FROM FileInfo f
+            JOIN f.folder d
             WHERE d.path LIKE CONCAT(:pathPrefix, '%')
               AND ((:id IS NOT NULL AND f.id = :id)
                OR REPLACE(f.searchName, ' ', '') LIKE CONCAT('%', :term, '%') ESCAPE '\\'
@@ -367,9 +389,20 @@ public interface FileInfoRepository extends JpaRepository<FileInfo, Integer> {
                                     @Param("pathPrefix") String pathPrefix, Pageable pageable);
 
     /** The same search, also restricted to what one person or one key may read ({@link #searchReadable}). */
-    @Query("""
+    @Query(value = """
             SELECT f FROM FileInfo f
             JOIN FETCH f.folder d
+            WHERE d.path LIKE CONCAT(:pathPrefix, '%')
+              AND EXISTS (SELECT 1 FROM GrantedFolderPath gr
+                          WHERE gr.userId = :userId AND gr.apiKeyId = :apiKeyId AND d.path LIKE CONCAT(gr.path, '%') AND LOCATE(gr.classKey, d.classPath) > 0)
+              AND ((:id IS NOT NULL AND f.id = :id)
+               OR REPLACE(f.searchName, ' ', '') LIKE CONCAT('%', :term, '%') ESCAPE '\\'
+               OR REPLACE(f.searchDescription, ' ', '') LIKE CONCAT('%', :term, '%') ESCAPE '\\')
+            ORDER BY CASE WHEN :id IS NOT NULL AND f.id = :id THEN 0 ELSE 1 END ASC, f.fileName ASC, f.id ASC
+            """,
+            countQuery = """
+            SELECT COUNT(f) FROM FileInfo f
+            JOIN f.folder d
             WHERE d.path LIKE CONCAT(:pathPrefix, '%')
               AND EXISTS (SELECT 1 FROM GrantedFolderPath gr
                           WHERE gr.userId = :userId AND gr.apiKeyId = :apiKeyId AND d.path LIKE CONCAT(gr.path, '%') AND LOCATE(gr.classKey, d.classPath) > 0)

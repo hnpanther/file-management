@@ -337,14 +337,14 @@ public class SecurityConfig {
     @Bean
     @Order(0)
     public SecurityFilterChain s3SecurityFilterChain(HttpSecurity httpSecurity, ApiKeyService apiKeyService,
-                                                     java.time.Clock clock) throws Exception {
+                                                     java.time.Clock clock, SignInAudit signInAudit) throws Exception {
         return httpSecurity
                 .securityMatcher(com.hnp.filemanagement.s3api.S3Controller.MOUNT + "/**")
                 .csrf(csrf -> csrf.disable())
                 .cors(AbstractHttpConfigurer::disable)
                 .authorizeHttpRequests(auth -> auth.anyRequest().authenticated())
                 .addFilterBefore(new com.hnp.filemanagement.s3api.S3AuthenticationFilter(apiKeyService, clock,
-                        com.hnp.filemanagement.s3api.S3Controller.MOUNT), BasicAuthenticationFilter.class)
+                        com.hnp.filemanagement.s3api.S3Controller.MOUNT, signInAudit), BasicAuthenticationFilter.class)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .exceptionHandling(exception -> exception
                         .authenticationEntryPoint((request, response, e) -> com.hnp.filemanagement.s3api.S3Errors.write(
@@ -357,7 +357,7 @@ public class SecurityConfig {
     @Bean
     @Order(1)
     public SecurityFilterChain apiSecurityFilterChain(HttpSecurity httpSecurity, AuthenticationManager authenticationManager,
-                                                      ApiKeyService apiKeyService) throws Exception {
+                                                      ApiKeyService apiKeyService, SignInAudit signInAudit) throws Exception {
         return httpSecurity
                 .securityMatcher("/api/**")
                 .csrf(csrf -> csrf.disable())
@@ -369,7 +369,7 @@ public class SecurityConfig {
                 // and one carrying neither reaches it exactly as it did before. The key filter
                 // refuses nothing itself - it either authenticates or steps aside - so a bad key
                 // and a bad password produce the same 401 from the same entry point below.
-                .addFilterBefore(new ApiKeyAuthenticationFilter(apiKeyService),
+                .addFilterBefore(new ApiKeyAuthenticationFilter(apiKeyService, signInAudit),
                         BasicAuthenticationFilter.class)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 // Both, and they cover different failures. BasicAuthenticationFilter keeps its own

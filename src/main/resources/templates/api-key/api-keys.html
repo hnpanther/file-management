@@ -157,7 +157,7 @@
                                       th:if="${k.revokedAt == null}"
                                       th:action="@{'/api-keys/' + ${k.id} + '/revoke'}" method="post">
                                     <button type="submit" class="btn btn-danger btn-sm"
-                                            th:attr="onclick=|return confirm('${#messages.msg('apiKey.action.revokeConfirm')}')|"
+                                            th:attr="data-confirm=#{apiKey.action.revokeConfirm}" onclick="return confirm(this.dataset.confirm)"
                                             th:text="#{apiKey.action.revoke}">ابطال</button>
                                 </form>
 
@@ -182,7 +182,7 @@
                                       th:if="${k.revokedAt != null and k.replacedById == null}"
                                       th:action="@{'/api-keys/' + ${k.id} + '/reissue'}" method="post">
                                     <button type="submit" class="btn btn-secondary btn-sm"
-                                            th:attr="onclick=|return confirm('${#messages.msg('apiKey.action.reissueConfirm')}')|"
+                                            th:attr="data-confirm=#{apiKey.action.reissueConfirm}" onclick="return confirm(this.dataset.confirm)"
                                             th:text="#{apiKey.action.reissue}">کلید جایگزین</button>
                                 </form>
                             </div>

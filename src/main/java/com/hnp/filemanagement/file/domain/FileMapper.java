@@ -105,6 +105,23 @@ public final class FileMapper {
         return dto;
     }
 
+    public static FileDetailsDTO toDtoWithApiKey(FileDetails revision) {
+        FileDetailsDTO dto = toDto(revision);
+        dto.setCreatedByApiKey(titleOf(revision.getCreatedByApiKey()));
+        return dto;
+    }
+
+    /**
+     * One file's own fields, creator, API key title and folder trail - without touching {@code fileDetailsList}
+     * so the paged file page can attach one page of revisions (issue 127).
+     */
+    public static FileInfoDTO toFileOnlyDto(FileInfo file, List<Folder> ancestry) {
+        FileInfoDTO dto = toListDto(file, ancestry);
+        dto.setCreatedBy(file.getCreatedBy().getUsername());
+        dto.setCreatedByApiKey(titleOf(file.getCreatedByApiKey()));
+        return dto;
+    }
+
     /**
      * The file page's "created by" for what an API key created: the key's title as it is now, on
      * the file and on each revision (2.3.0). Kept out of {@link #toDto(FileInfo, List)}, which the

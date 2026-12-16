@@ -103,7 +103,9 @@ public class SignInRecorder implements SmartLifecycle {
                 statement.setString(2, event.event().name());
                 statement.setString(3, event.channel().name());
                 statement.setString(4, username);
-                statement.setString(5, username == null ? "" : username);
+                // Key channels carry a key id in username, never a person's username - do not link to app_user.
+                boolean keyChannel = event.channel() == SignInEvent.Channel.KEY || event.channel() == SignInEvent.Channel.S3;
+                statement.setString(5, keyChannel || username == null ? null : username);
                 statement.setString(6, truncate(event.address(), 45));
                 statement.setString(7, truncate(event.userAgent(), 300));
                 statement.setString(8, event.reason() == null ? null : event.reason().name());

@@ -101,7 +101,12 @@ class SearchIndexTest extends DatabaseSupport {
         fileInfoRepository.search(TERM, PageRequest.of(0, 20, NEWEST_FIRST));
         fileInfoRepository.search(TERM, PageRequest.of(5, 1, NEWEST_FIRST));
 
-        assertEveryStatementUses(2, FILE_NAME, FILE_DESCRIPTION, FOLDER_NAME, FOLDER_LABEL);
+        List<String> plans = plansOfRecordedSearches(2);
+        for (String plan : plans) {
+            assertThat(plan).contains(FILE_NAME, FILE_DESCRIPTION, FOLDER_NAME, FOLDER_LABEL)
+                    .as("issue 128: the folder-name branch excludes the recycle bin (/0/%)")
+                    .contains("/0/%");
+        }
     }
 
     @Test
@@ -125,8 +130,8 @@ class SearchIndexTest extends DatabaseSupport {
     @Test
     @DisplayName("the explorer's and the tree's file searches use the file indexes")
     void theExplorerAndTreeFileSearches() {
-        fileInfoRepository.searchFilesUnder(null, TERM, "/", BY_NAME);
-        fileInfoRepository.searchFilesUnder(null, TERM, "/", PAST_THE_END_BY_NAME);
+        fileInfoRepository.searchFilesUnder(null, TERM, "/", PageRequest.of(0, 25));
+        fileInfoRepository.searchFilesUnder(null, TERM, "/", PageRequest.of(5, 1));
         fileInfoRepository.searchForTree(null, TERM, PageRequest.of(0, 20));
 
         assertEveryStatementUses(3, FILE_NAME, FILE_DESCRIPTION);
@@ -141,8 +146,8 @@ class SearchIndexTest extends DatabaseSupport {
     @Test
     @DisplayName("the explorer's search within a reader's folders never reads the files whole")
     void theExplorerSearchWithinFolders() {
-        fileInfoRepository.searchFilesUnderReadable(null, TERM, "/", 1, 0, BY_NAME);
-        fileInfoRepository.searchFilesUnderReadable(null, TERM, "/", 1, 0, PAST_THE_END_BY_NAME);
+        fileInfoRepository.searchFilesUnderReadable(null, TERM, "/", 1, 0, PageRequest.of(0, 25));
+        fileInfoRepository.searchFilesUnderReadable(null, TERM, "/", 1, 0, PageRequest.of(5, 1));
 
         for (String plan : plansOfRecordedSearches(2)) {
             assertThat(plan).doesNotContain("Seq Scan on file_info")

@@ -57,6 +57,12 @@ public class ContentSearchController {
                                     @RequestParam(value = "type", required = false) List<String> types,
                                     @RequestParam(value = "from", required = false) String from,
                                     @RequestParam(value = "to", required = false) String to,
+                                    @RequestParam(value = "period", required = false) String period,
+                                    @RequestParam(value = "uploader", required = false) String uploader,
+                                    @RequestParam(value = "minSizeKb", required = false) Long minSizeKb,
+                                    @RequestParam(value = "maxSizeKb", required = false) Long maxSizeKb,
+                                    @RequestParam(value = "visibility", required = false) String visibility,
+                                    @RequestParam(value = "source", required = false) String source,
                                     @RequestParam(value = "all", required = false) String all,
                                     @RequestParam(value = "sort", required = false) String sort,
                                     @RequestParam(value = "page", required = false) Integer page,
@@ -64,6 +70,10 @@ public class ContentSearchController {
         contentSearchService.requireEnabled();
         boolean allVersions = "1".equals(all);
         String kinds = types == null ? "" : String.join(", ", types);
+        String chosenPeriod = period == null ? "" : period.trim();
+        String chosenUploader = uploader == null ? "" : uploader.trim();
+        String chosenVisibility = visibility == null ? "" : visibility.trim();
+        String chosenSource = source == null ? "" : source.trim();
         model.addAttribute("q", q == null ? "" : q);
         model.addAttribute("name", name == null ? "" : name);
         model.addAttribute("folder", contentSearchService.folderChoice(folder, userDetails.getId()).orElse(null));
@@ -72,6 +82,12 @@ public class ContentSearchController {
         model.addAttribute("types", kinds);
         model.addAttribute("from", from == null ? "" : from);
         model.addAttribute("to", to == null ? "" : to);
+        model.addAttribute("period", chosenPeriod);
+        model.addAttribute("uploader", chosenUploader);
+        model.addAttribute("minSizeKb", minSizeKb);
+        model.addAttribute("maxSizeKb", maxSizeKb);
+        model.addAttribute("visibility", chosenVisibility);
+        model.addAttribute("source", chosenSource);
         model.addAttribute("all", allVersions);
         model.addAttribute("sort", sort == null ? "relevance" : sort);
         // Every part asked, for the pager's links - the page number alone added to them. Encoded by hand:
@@ -79,7 +95,10 @@ public class ContentSearchController {
         StringBuilder link = new StringBuilder("?sort=").append(encoded(sort == null ? "relevance" : sort));
         String[][] parts = {{"q", q}, {"name", name}, {"metadata", metadata}, {"folderMetadata", folderMetadata},
                 {"type", kinds}, {"from", from}, {"to", to}, {"folder", folder == null ? null : String.valueOf(folder)},
-                {"all", allVersions ? "1" : null}};
+                {"all", allVersions ? "1" : null}, {"period", chosenPeriod}, {"uploader", chosenUploader},
+                {"minSizeKb", minSizeKb == null ? null : String.valueOf(minSizeKb)},
+                {"maxSizeKb", maxSizeKb == null ? null : String.valueOf(maxSizeKb)},
+                {"visibility", chosenVisibility}, {"source", chosenSource}};
         for (String[] part : parts) {
             if (part[1] != null && !part[1].isBlank()) {
                 link.append('&').append(part[0]).append('=').append(encoded(part[1]));
@@ -87,12 +106,13 @@ public class ContentSearchController {
         }
         model.addAttribute("pageQuery", link.toString());
 
-        // The advanced part of the form is open when any of it was used.
-        boolean advanced = folder != null || !kinds.isBlank()
-                || Stream.of(name, metadata, folderMetadata, from, to).anyMatch(value -> value != null && !value.isBlank());
+        // The advanced part of the form is open when any of its fields was used.
+        boolean advanced = folder != null || !kinds.isBlank() || minSizeKb != null || maxSizeKb != null
+                || Stream.of(name, metadata, folderMetadata, from, to, chosenUploader, chosenVisibility, chosenSource)
+                .anyMatch(value -> value != null && !value.isBlank());
         model.addAttribute("advanced", advanced);
 
-        boolean asked = (q != null && !q.isBlank()) || advanced;
+        boolean asked = (q != null && !q.isBlank()) || !chosenPeriod.isBlank() || advanced;
         if (!asked) {
             globalGeneralLogging.detail("search page, no search");
             return VIEW;
@@ -101,7 +121,9 @@ public class ContentSearchController {
                 + (allVersions ? " (every version)" : ""));
         try {
             model.addAttribute("results", contentSearchService.search(new ContentSearchService.SearchRequest(
-                    q, name, folder, metadata, folderMetadata, types, from, to, allVersions, sort), page, null, userDetails.getId()));
+                    q, name, folder, metadata, folderMetadata, types, from, to, allVersions, sort,
+                    chosenPeriod, chosenUploader, minSizeKb, maxSizeKb, chosenVisibility, chosenSource),
+                    page, null, userDetails.getId()));
         } catch (InvalidDataException e) {
             globalGeneralLogging.detail("InvalidDataException:" + e.getMessage());
             model.addAttribute("message", messages.get(e.getMessageCode().orElse("contentSearch.empty"), e.getMessageArguments()));

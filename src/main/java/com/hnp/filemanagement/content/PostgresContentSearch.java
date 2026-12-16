@@ -66,13 +66,23 @@ public class PostgresContentSearch implements ContentSearch {
      * The matching pages of the revision {@code c.id}, each ranked: through the page key, behind a
      * fence so that it stays a lookup per revision and is never turned into a join over every page.
      */
-    private static final String PAGES_OF_ONE = """
-            SELECT p.file_details_id, p.page_number,
-                   ts_rank(p.search_vector, to_tsquery('simple', :query)) AS rank
-            FROM file_content_page p
-            WHERE p.file_details_id = c.id
-              AND p.search_vector @@ to_tsquery('simple', :query)
-            OFFSET 0""";
+    private static String pagesOfOne(SearchCriteria criteria) {
+        return """
+                SELECT p.file_details_id, p.page_number,
+                       ts_rank(p.search_vector, to_tsquery('simple', :query)) AS rank
+                FROM file_content_page p
+                WHERE p.file_details_id = c.id
+                  AND p.search_vector @@ to_tsquery('simple', :query)%s
+                OFFSET 0""".formatted(sourceCondition(criteria, "p"));
+    }
+
+    private static String sourceCondition(SearchCriteria criteria, String alias) {
+        return switch (criteria.source()) {
+            case ANY -> "";
+            case TEXT -> "\n  AND " + alias + ".source IN ('TEXT', 'TEXT_REVERSED')";
+            case OCR -> "\n  AND " + alias + ".source IN ('OCR', 'BOTH')";
+        };
+    }
 
     /** Which way a search is answered - chosen by {@link #pathOf}. */
     enum Path { WORDS_FIRST, FILES_FIRST, NEWEST_PAGES, FILES_ONLY }
@@ -86,12 +96,16 @@ public class PostgresContentSearch implements ContentSearch {
                 .addValue("cap", MOST_PAGES_RANKED)
                 .addValue("limit", size + 1)
                 .addValue("offset", (long) page * size);
-        return jdbc.query(searchSql(criteria, scope, pathOf(criteria, scope)), parameters, (rs, n) -> new Hit(
-                rs.getInt("file_details_id"), rs.getString("file_details_external_id"), rs.getInt("version"),
-                rs.getString("file_extension"), rs.getInt("file_id"), rs.getString("file_external_id"),
-                rs.getString("file_name"), rs.getInt("last_version"), rs.getInt("folder_id"), rs.getString("folder_name"),
-                rs.getString("folder_path"), rs.getDouble("rank"), rs.getInt("pages"), rs.getBoolean("limited"),
-                rs.getString("metadata")));
+        return jdbc.query(searchSql(criteria, scope, pathOf(criteria, scope)), parameters, (rs, n) -> {
+            Timestamp ts = rs.getTimestamp("created_at");
+            return new Hit(
+                    rs.getInt("file_details_id"), rs.getString("file_details_external_id"), rs.getInt("version"),
+                    rs.getString("file_extension"), rs.getInt("file_id"), rs.getString("file_external_id"),
+                    rs.getString("file_name"), rs.getInt("last_version"), rs.getInt("folder_id"), rs.getString("folder_name"),
+                    rs.getString("folder_path"), rs.getDouble("rank"), rs.getInt("pages"), rs.getBoolean("limited"),
+                    rs.getString("metadata"), ts == null ? null : ts.toInstant(), rs.getLong("file_size"),
+                    rs.getString("created_by"), rs.getBoolean("public_visible"));
+        });
     }
 
     /** The way this search is answered: two cheap probes, each stopped at its bound. */
@@ -142,19 +156,22 @@ public class PostgresContentSearch implements ContentSearch {
                 SELECT d.id AS file_details_id, d.external_id AS file_details_external_id, d.version, d.file_extension,
                        fi.id AS file_id, fi.external_id AS file_external_id, fi.file_name, fi.last_version,
                        fo.id AS folder_id, fo.display_name AS folder_name, fo.path AS folder_path,
-                       %s, %s AS metadata
+                       %s, %s AS metadata,
+                       d.created_at, d.file_size, u.username AS created_by,
+                       (d.state = 0 AND fi.state = 0) AS public_visible
                 """;
         if (path == Path.FILES_ONLY) {
             return with(scope, "") + select.formatted("0.0 AS rank, 0 AS pages, FALSE AS limited", metadataColumn) + """
                     FROM file_details d
                     JOIN file_info fi ON fi.id = d.file_info_id
                     JOIN folder fo ON fo.id = fi.folder_id
+                    LEFT JOIN app_user u ON u.id = d.created_by
                     WHERE %s
                     ORDER BY %s
-                    LIMIT :limit OFFSET :offset""".formatted(conditions, criteria.sort() == SearchCriteria.Sort.OLDEST
-                    ? "d.id ASC" : "d.id DESC");
+                    LIMIT :limit OFFSET :offset""".formatted(conditions, orderOf(criteria.sort(), false));
         }
 
+        String pagesSql = pagesOfOne(criteria);
         String matched = switch (path) {
             // Each matching page ranked as it is read, and only its id, its page and its rank go on,
             // never its tsvector (100,000 matching pages grouped with theirs sorted 90 MB on disk).
@@ -166,12 +183,12 @@ public class PostgresContentSearch implements ContentSearch {
                         SELECT h.file_details_id, h.page_number, h.rank
                         FROM (SELECT p.file_details_id, p.page_number, ts_rank(p.search_vector, q.query) AS rank
                               FROM file_content_page p CROSS JOIN to_tsquery('simple', :query) AS q(query)
-                              WHERE p.search_vector @@ q.query
+                              WHERE p.search_vector @@ q.query%s
                               OFFSET 0) h
                         JOIN file_details d ON d.id = h.file_details_id
                         JOIN file_info fi ON fi.id = d.file_info_id
                         JOIN folder fo ON fo.id = fi.folder_id
-                        WHERE %s)""".formatted(conditions);
+                        WHERE %s)""".formatted(sourceCondition(criteria, "p"), conditions);
             // A broad word kept to a few revisions: those first, then the pages of each through the key.
             // The pages behind a fence (OFFSET 0), so that they are read revision by revision: joined
             // as a set, the planner scanned all 100,000 pages to keep 10,000 (1 s, 100 ms so).
@@ -184,7 +201,7 @@ public class PostgresContentSearch implements ContentSearch {
                     matched AS MATERIALIZED (
                         SELECT h.file_details_id, h.page_number, h.rank
                         FROM candidates c
-                        CROSS JOIN LATERAL (%s) h)""".formatted(conditions, PAGES_OF_ONE);
+                        CROSS JOIN LATERAL (%s) h)""".formatted(conditions, pagesSql);
             // A broad word over the rest: the newest revisions first, the pages of each through the key,
             // until enough are found - the words' index would hand over every one of them. Walked from
             // the revisions, not the pages, so that only the pages taken are ranked, however the
@@ -199,14 +216,10 @@ public class PostgresContentSearch implements ContentSearch {
                               ORDER BY d.id DESC) c
                         CROSS JOIN LATERAL (%s) h
                         ORDER BY c.id DESC
-                        LIMIT :cap)""".formatted(conditions, PAGES_OF_ONE);
+                        LIMIT :cap)""".formatted(conditions, pagesSql);
             case FILES_ONLY -> throw new IllegalStateException("answered above");
         };
-        String order = switch (criteria.sort()) {
-            case RELEVANCE -> "r.rank DESC, d.id DESC";
-            case NEWEST -> "d.id DESC";
-            case OLDEST -> "d.id ASC";
-        };
+        String order = orderOf(criteria.sort(), true);
         return with(scope, matched) + """
                 ,
                 revisions AS (
@@ -219,8 +232,21 @@ public class PostgresContentSearch implements ContentSearch {
                 JOIN file_details d ON d.id = r.file_details_id
                 JOIN file_info fi ON fi.id = d.file_info_id
                 JOIN folder fo ON fo.id = fi.folder_id
+                LEFT JOIN app_user u ON u.id = d.created_by
                 ORDER BY %s
                 LIMIT :limit OFFSET :offset""".formatted(order);
+    }
+
+    private static String orderOf(SearchCriteria.Sort sort, boolean withRank) {
+        return switch (sort) {
+            case RELEVANCE -> withRank ? "r.rank DESC, d.created_at DESC, d.id DESC" : "d.created_at DESC, d.id DESC";
+            case NEWEST -> "d.created_at DESC, d.id DESC";
+            case OLDEST -> "d.created_at ASC, d.id ASC";
+            case LARGEST -> "d.file_size DESC, d.id DESC";
+            case SMALLEST -> "d.file_size ASC, d.id ASC";
+            case NAME_ASC -> "fi.search_name ASC, d.id DESC";
+            case NAME_DESC -> "fi.search_name DESC, d.id DESC";
+        };
     }
 
     /** {@code WITH granted ..., <more>} - the reader's grants read once, then the statement's own CTEs. */
@@ -271,6 +297,28 @@ public class PostgresContentSearch implements ContentSearch {
         if (criteria.until() != null) {
             conditions.add("d.created_at < :until");
         }
+        if (criteria.uploaderPattern() != null) {
+            conditions.add("""
+                    d.created_by IN (
+                        SELECT u.id FROM app_user u
+                        WHERE upper(u.username) LIKE :uploaderPattern ESCAPE '\\'
+                           OR upper(coalesce(u.first_name, '') || ' ' || coalesce(u.last_name, '')) LIKE :uploaderPattern ESCAPE '\\')""");
+        }
+        if (criteria.minSizeBytes() != null) {
+            conditions.add("d.file_size >= :minSize");
+        }
+        if (criteria.maxSizeBytes() != null) {
+            conditions.add("d.file_size <= :maxSize");
+        }
+        if (criteria.visibility() == SearchCriteria.Visibility.PUBLIC) {
+            conditions.add("d.state = 0 AND fi.state = 0");
+        } else if (criteria.visibility() == SearchCriteria.Visibility.PRIVATE) {
+            conditions.add("NOT (d.state = 0 AND fi.state = 0)");
+        }
+        if (!criteria.hasText() && criteria.source() != SearchCriteria.TextSource.ANY) {
+            conditions.add("EXISTS (SELECT 1 FROM file_content_page sp WHERE sp.file_details_id = d.id"
+                    + sourceCondition(criteria, "sp") + ")");
+        }
         return String.join("\n  AND ", conditions);
     }
 
@@ -315,6 +363,15 @@ public class PostgresContentSearch implements ContentSearch {
         }
         if (criteria.until() != null) {
             parameters.addValue("until", Timestamp.from(criteria.until()));
+        }
+        if (criteria.uploaderPattern() != null) {
+            parameters.addValue("uploaderPattern", "%" + criteria.uploaderPattern() + "%");
+        }
+        if (criteria.minSizeBytes() != null) {
+            parameters.addValue("minSize", criteria.minSizeBytes());
+        }
+        if (criteria.maxSizeBytes() != null) {
+            parameters.addValue("maxSize", criteria.maxSizeBytes());
         }
         return parameters;
     }

@@ -17,12 +17,13 @@ public record SignInEvent(Instant occurredAt, Kind event, Channel channel, Strin
         SIGNED_IN, SIGN_IN_FAILED, SIGNED_OUT, SESSION_ENDED, SESSION_EXPIRED
     }
 
-    /** The sign-in form, or the v1 API's password (HTTP Basic). */
+    /** The sign-in form, the v1 API's password (HTTP Basic), a V1 API key, or an S3 access key. */
     public enum Channel {
-        WEB, API
+        WEB, API, KEY, S3
     }
 
     public enum Reason {
-        BAD_CREDENTIALS, LOCKED, LOCKED_NOW, DISABLED, UNAVAILABLE, OTHER
+        BAD_CREDENTIALS, LOCKED, LOCKED_NOW, DISABLED, UNAVAILABLE,
+        UNKNOWN_KEY, REVOKED, EXPIRED, BAD_SIGNATURE, MALFORMED, OTHER
     }
 }

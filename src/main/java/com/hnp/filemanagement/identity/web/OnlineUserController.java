@@ -4,6 +4,7 @@ import com.hnp.filemanagement.identity.domain.OnlineUserService;
 import com.hnp.filemanagement.identity.security.UserDetailsImpl;
 import com.hnp.filemanagement.shared.exception.InvalidDataException;
 import com.hnp.filemanagement.shared.web.GlobalGeneralLogging;
+import com.hnp.filemanagement.shared.web.PageRequests;
 import com.hnp.filemanagement.shared.web.UiMessages;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
@@ -42,9 +43,12 @@ public class OnlineUserController {
     @PreAuthorize("hasAuthority('ONLINE_USERS_PAGE') || hasAuthority('ADMIN')")
     @GetMapping
     public String onlineUsersPage(@AuthenticationPrincipal UserDetailsImpl userDetails, HttpServletRequest request,
+                                  @RequestParam(value = "search", required = false) String search,
+                                  @RequestParam(value = "page", required = false) Integer page,
+                                  @RequestParam(value = "size", required = false) Integer size,
                                   Model model) {
-        globalGeneralLogging.detail("online users page");
-        fill(model, request, false, false, "");
+        globalGeneralLogging.detail("online users page, page=" + page);
+        fill(model, request, search, page, size, false, false, "");
         return VIEW;
     }
 
@@ -52,14 +56,17 @@ public class OnlineUserController {
     @PreAuthorize("hasAuthority('END_USER_SESSION') || hasAuthority('ADMIN')")
     @PostMapping("/end")
     public String endSession(@AuthenticationPrincipal UserDetailsImpl userDetails, HttpServletRequest request,
-                             @RequestParam(value = "session", required = false) String handle, Model model) {
+                             @RequestParam(value = "session", required = false) String handle,
+                             @RequestParam(value = "search", required = false) String search,
+                             @RequestParam(value = "page", required = false) Integer page,
+                             Model model) {
         globalGeneralLogging.detail("end a session, handle=" + handle);
         try {
             String username = onlineUserService.endSession(handle, userDetails.getId(), currentSessionId(request));
-            fill(model, request, true, true, messages.get("onlineUsers.ended", username));
+            fill(model, request, search, page, null, true, true, messages.get("onlineUsers.ended", username));
         } catch (InvalidDataException e) {
             globalGeneralLogging.detail("InvalidDataException:" + e.getMessage());
-            fill(model, request, true, false, messages.get(e.getMessageCode().orElse("onlineUsers.gone")));
+            fill(model, request, search, page, null, true, false, messages.get(e.getMessageCode().orElse("onlineUsers.gone")));
         }
         return VIEW;
     }
@@ -68,21 +75,27 @@ public class OnlineUserController {
     @PreAuthorize("hasAuthority('END_USER_SESSION') || hasAuthority('ADMIN')")
     @PostMapping("/end-all")
     public String endSessionsOf(@AuthenticationPrincipal UserDetailsImpl userDetails, HttpServletRequest request,
-                                @RequestParam("userId") int userId, Model model) {
+                                @RequestParam("userId") int userId,
+                                @RequestParam(value = "search", required = false) String search,
+                                @RequestParam(value = "page", required = false) Integer page,
+                                Model model) {
         globalGeneralLogging.detail("end every session of user id=" + userId);
         try {
             int ended = onlineUserService.endSessionsOf(userId, userDetails.getId(), currentSessionId(request));
-            fill(model, request, true, ended > 0,
+            fill(model, request, search, page, null, true, ended > 0,
                     ended > 0 ? messages.get("onlineUsers.endedAll", ended) : messages.get("onlineUsers.noneToEnd"));
         } catch (InvalidDataException e) {
             globalGeneralLogging.detail("InvalidDataException:" + e.getMessage());
-            fill(model, request, true, false, messages.get(e.getMessageCode().orElse("onlineUsers.gone")));
+            fill(model, request, search, page, null, true, false, messages.get(e.getMessageCode().orElse("onlineUsers.gone")));
         }
         return VIEW;
     }
 
-    private void fill(Model model, HttpServletRequest request, boolean showMessage, boolean valid, String message) {
-        model.addAttribute("online", onlineUserService.page(currentSessionId(request)));
+    private void fill(Model model, HttpServletRequest request, String search, Integer page, Integer size,
+                      boolean showMessage, boolean valid, String message) {
+        int pageSize = PageRequests.size(size, OnlineUserService.DEFAULT_PAGE_SIZE);
+        int pageNumber = PageRequests.number(page);
+        model.addAttribute("online", onlineUserService.page(currentSessionId(request), search, pageNumber, pageSize));
         model.addAttribute("showMessage", showMessage);
         model.addAttribute("valid", valid);
         model.addAttribute("message", message);

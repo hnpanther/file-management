@@ -376,6 +376,33 @@ public class ApiKeyService {
 
     // ------------------------------------------------------------------ authenticating
 
+    /** Why a presented API key or S3 key was refused, for audit recording (issue 126) - never sent to the caller. */
+    public enum KeyRefusalReason {
+        MALFORMED, UNKNOWN_KEY, BAD_CREDENTIALS, REVOKED, DISABLED, EXPIRED, UNAVAILABLE
+    }
+
+    /** Outcome of authenticating a V1 bearer key: either the key, or the key id (never the secret) and why it failed. */
+    public record KeyAuthResult(Optional<ApiKey> apiKey, String keyId, KeyRefusalReason refusal) {
+        static KeyAuthResult accepted(ApiKey apiKey) {
+            return new KeyAuthResult(Optional.of(apiKey), apiKey.getKeyId(), null);
+        }
+
+        static KeyAuthResult refused(String keyId, KeyRefusalReason reason) {
+            return new KeyAuthResult(Optional.empty(), keyId, reason);
+        }
+    }
+
+    /** Outcome of resolving an S3 key: either its credential, or the access key id and why it failed. */
+    public record S3CredentialResult(Optional<S3Credential> credential, String keyId, KeyRefusalReason refusal) {
+        static S3CredentialResult accepted(S3Credential credential) {
+            return new S3CredentialResult(Optional.of(credential), credential.apiKey().getKeyId(), null);
+        }
+
+        static S3CredentialResult refused(String keyId, KeyRefusalReason reason) {
+            return new S3CredentialResult(Optional.empty(), keyId, reason);
+        }
+    }
+
     /**
      * Resolves a presented credential, or empty if it is not one this application would accept.
      *
@@ -390,33 +417,45 @@ public class ApiKeyService {
      */
     @Transactional
     public Optional<ApiKey> authenticate(String presented) {
+        return authenticateDetailed(presented).apiKey();
+    }
+
+    /**
+     * {@link #authenticate(String)} with the internal refusal reason and key id (never the secret), so
+     * {@code ApiKeyAuthenticationFilter} can record the authentication decision (issue 126) while still
+     * answering the caller the same opaque 401.
+     */
+    @Transactional
+    public KeyAuthResult authenticateDetailed(String presented) {
         if (presented == null || !presented.startsWith(PREFIX)) {
-            return Optional.empty();
+            return KeyAuthResult.refused(null, KeyRefusalReason.MALFORMED);
         }
         String[] parts = presented.substring(PREFIX.length()).split("_", 2);
         if (parts.length != 2 || parts[0].isBlank() || parts[1].isBlank()) {
-            return Optional.empty();
+            return KeyAuthResult.refused(null, KeyRefusalReason.MALFORMED);
         }
+        String keyId = parts[0];
 
-        Optional<ApiKey> found = apiKeyRepository.findByKeyId(parts[0]);
+        Optional<ApiKey> found = apiKeyRepository.findByKeyId(keyId);
         // An S3 key is never a bearer: it is accepted on the S3 surface only (roadmap 9.11).
         if (found.isEmpty() || found.get().getKind() != ApiKeyKind.V1) {
-            return Optional.empty();
+            return KeyAuthResult.refused(keyId, KeyRefusalReason.UNKNOWN_KEY);
         }
         ApiKey apiKey = found.get();
 
         if (!MessageDigest.isEqual(apiKey.getSecretHash().getBytes(StandardCharsets.UTF_8),
                 sha256(parts[1]).getBytes(StandardCharsets.UTF_8))) {
-            return Optional.empty();
+            return KeyAuthResult.refused(keyId, KeyRefusalReason.BAD_CREDENTIALS);
         }
 
         Instant now = Instant.now(clock);
-        if (!apiKey.isUsableAt(now)) {
-            return Optional.empty();
+        KeyRefusalReason unusable = unusableReason(apiKey, now);
+        if (unusable != null) {
+            return KeyAuthResult.refused(keyId, unusable);
         }
 
         stampLastUsed(apiKey, now);
-        return Optional.of(apiKey);
+        return KeyAuthResult.accepted(apiKey);
     }
 
     /**
@@ -426,26 +465,51 @@ public class ApiKeyService {
      */
     @Transactional
     public Optional<S3Credential> s3Credential(String accessKeyId) {
-        if (accessKeyId == null || accessKeyId.isBlank() || !s3SecretCipher.configured()) {
-            return Optional.empty();
+        return s3CredentialDetailed(accessKeyId).credential();
+    }
+
+    /**
+     * {@link #s3Credential(String)} with the internal refusal reason for audit recording (issue 126).
+     */
+    @Transactional
+    public S3CredentialResult s3CredentialDetailed(String accessKeyId) {
+        if (accessKeyId == null || accessKeyId.isBlank()) {
+            return S3CredentialResult.refused(null, KeyRefusalReason.MALFORMED);
+        }
+        if (!s3SecretCipher.configured()) {
+            return S3CredentialResult.refused(accessKeyId, KeyRefusalReason.UNAVAILABLE);
         }
         Optional<ApiKey> found = apiKeyRepository.findByKeyId(accessKeyId);
         if (found.isEmpty() || found.get().getKind() != ApiKeyKind.S3) {
-            return Optional.empty();
+            return S3CredentialResult.refused(accessKeyId, KeyRefusalReason.UNKNOWN_KEY);
         }
         ApiKey apiKey = found.get();
         Instant now = Instant.now(clock);
-        if (!apiKey.isUsableAt(now)) {
-            return Optional.empty();
+        KeyRefusalReason unusable = unusableReason(apiKey, now);
+        if (unusable != null) {
+            return S3CredentialResult.refused(accessKeyId, unusable);
         }
         String secret;
         try {
             secret = s3SecretCipher.decrypt(apiKey.getSecretEncrypted(), apiKey.getKeyId());
         } catch (IllegalStateException e) {
-            return Optional.empty();
+            return S3CredentialResult.refused(accessKeyId, KeyRefusalReason.UNAVAILABLE);
         }
         stampLastUsed(apiKey, now);
-        return Optional.of(new S3Credential(apiKey, secret));
+        return S3CredentialResult.accepted(new S3Credential(apiKey, secret));
+    }
+
+    private static KeyRefusalReason unusableReason(ApiKey apiKey, Instant now) {
+        if (apiKey.getRevokedAt() != null) {
+            return KeyRefusalReason.REVOKED;
+        }
+        if (apiKey.getEnabled() == null || apiKey.getEnabled() != 1) {
+            return KeyRefusalReason.DISABLED;
+        }
+        if (apiKey.getExpiresAt() != null && !apiKey.getExpiresAt().isAfter(now)) {
+            return KeyRefusalReason.EXPIRED;
+        }
+        return null;
     }
 
     /**

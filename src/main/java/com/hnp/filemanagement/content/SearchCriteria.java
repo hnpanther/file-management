@@ -23,16 +23,36 @@ import java.util.List;
  */
 public record SearchCriteria(ContentQuery text, String nameKey, String folderPath, List<List<String>> metadata,
                              List<List<String>> folderMetadata, List<String> askedKeys, List<String> extensions,
-                             Instant from, Instant until, boolean allVersions, Sort sort) {
+                             Instant from, Instant until, boolean allVersions, Sort sort,
+                             String uploaderPattern, Long minSizeBytes, Long maxSizeBytes,
+                             Visibility visibility, TextSource source) {
 
     /** The order of the results. */
     public enum Sort {
         /** The best match first - with words; without them, the newest. */
         RELEVANCE,
-        /** The newest revision first. */
+        /** The newest revision first (by upload time, then id). */
         NEWEST,
-        /** The oldest revision first. */
-        OLDEST
+        /** The oldest revision first (by upload time, then id). */
+        OLDEST,
+        /** Largest file size first. */
+        LARGEST,
+        /** Smallest file size first. */
+        SMALLEST,
+        /** File name A-Z / Alif-Ya. */
+        NAME_ASC,
+        /** File name Z-A / Ya-Alif. */
+        NAME_DESC
+    }
+
+    /** Visibility filter on file and revision state. */
+    public enum Visibility {
+        ANY, PUBLIC, PRIVATE
+    }
+
+    /** Extraction source filter on indexed pages. */
+    public enum TextSource {
+        ANY, TEXT, OCR
     }
 
     public SearchCriteria {
@@ -41,6 +61,16 @@ public record SearchCriteria(ContentQuery text, String nameKey, String folderPat
         askedKeys = askedKeys == null ? List.of() : List.copyOf(askedKeys);
         extensions = extensions == null ? List.of() : List.copyOf(extensions);
         sort = sort == null ? Sort.RELEVANCE : sort;
+        visibility = visibility == null ? Visibility.ANY : visibility;
+        source = source == null ? TextSource.ANY : source;
+    }
+
+    /** Compatibility constructor for searches without uploader, size, visibility or source filters. */
+    public SearchCriteria(ContentQuery text, String nameKey, String folderPath, List<List<String>> metadata,
+                          List<List<String>> folderMetadata, List<String> askedKeys, List<String> extensions,
+                          Instant from, Instant until, boolean allVersions, Sort sort) {
+        this(text, nameKey, folderPath, metadata, folderMetadata, askedKeys, extensions, from, until, allVersions,
+                sort, null, null, null, Visibility.ANY, TextSource.ANY);
     }
 
     /** Words only, in every folder, the latest versions - the search of 2.15.0. */
@@ -56,7 +86,9 @@ public record SearchCriteria(ContentQuery text, String nameKey, String folderPat
     /** Whether anything narrows the files, besides the words, the versions and the reader's scope. */
     public boolean hasFileFilters() {
         return nameKey != null || folderPath != null || !metadata.isEmpty() || !folderMetadata.isEmpty()
-                || !extensions.isEmpty() || from != null || until != null;
+                || !extensions.isEmpty() || from != null || until != null
+                || uploaderPattern != null || minSizeBytes != null || maxSizeBytes != null
+                || visibility != Visibility.ANY || source != TextSource.ANY;
     }
 
     /** Whether anything at all is asked. */
@@ -66,10 +98,11 @@ public record SearchCriteria(ContentQuery text, String nameKey, String folderPat
 
     @Override
     public String toString() {
-        // Never the words, the name or the documents - any may be personal.
+        // Never the words, the name, the uploader or the documents - any may be personal.
         return "SearchCriteria[text=" + hasText() + ", name=" + (nameKey != null) + ", folder=" + (folderPath != null)
                 + ", metadata=" + metadata.size() + ", folderMetadata=" + folderMetadata.size() + ", kinds="
-                + extensions.size() + ", dates=" + (from != null || until != null) + ", allVersions=" + allVersions
-                + ", sort=" + sort + "]";
+                + extensions.size() + ", dates=" + (from != null || until != null) + ", uploader=" + (uploaderPattern != null)
+                + ", size=" + (minSizeBytes != null || maxSizeBytes != null) + ", visibility=" + visibility
+                + ", source=" + source + ", allVersions=" + allVersions + ", sort=" + sort + "]";
     }
 }

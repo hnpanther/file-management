@@ -275,7 +275,7 @@
                                 <form sec:authorize="hasAuthority('SAVE_WEBHOOK') || hasAuthority('ADMIN')"
                                       th:action="@{/settings/webhooks/{id}/rotate-secret(id=${w.id()})}" method="post" class="inline">
                                     <button type="submit" class="btn btn-outline-secondary btn-sm"
-                                            th:attr="onclick=|return confirm('${#messages.msg('webhook.rotateConfirm')}')|">
+                                            th:attr="data-confirm=#{webhook.rotateConfirm}" onclick="return confirm(this.dataset.confirm)">
                                         <i class="bi bi-key" aria-hidden="true"></i>
                                         <span th:text="#{webhook.action.rotate}">رمز تازه</span>
                                     </button>
@@ -283,7 +283,7 @@
                                 <form sec:authorize="hasAuthority('DELETE_WEBHOOK') || hasAuthority('ADMIN')"
                                       th:action="@{/settings/webhooks/{id}/delete(id=${w.id()})}" method="post" class="inline">
                                     <button type="submit" class="btn btn-danger btn-sm"
-                                            th:attr="onclick=|return confirm('${#messages.msg('webhook.deleteConfirm')}')|">
+                                            th:attr="data-confirm=#{webhook.deleteConfirm}" onclick="return confirm(this.dataset.confirm)">
                                         <i class="bi bi-trash" aria-hidden="true"></i>
                                         <span th:text="#{action.delete}">حذف</span>
                                     </button>

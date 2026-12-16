@@ -291,7 +291,7 @@ class AdvancedSearchTest extends DatabaseSupport {
         assertThat(ids(new SearchRequest(q, name, null, document, null, List.of("txt"), from, null, false, "newest")))
                 .as("no folder, no folder metadata").containsExactly(otherFolder, wanted);
         assertThat(ids(new SearchRequest(q, name, folderA.getId(), document, owner, List.of("txt"), null, null, false, "newest")))
-                .as("no day").containsExactly(otherDay, wanted);
+                .as("no day: newest by upload timestamp puts today's file ahead of 2024's").containsExactly(wanted, otherDay);
         assertThat(ids(new SearchRequest(q, name, folderA.getId(), document, owner, List.of("pdf"), from, null, false, "newest")))
                 .as("another kind").isEmpty();
     }
@@ -379,6 +379,139 @@ class AdvancedSearchTest extends DatabaseSupport {
                 PostgresContentSearch.Path.FILES_ONLY), PostgresContentSearch.parameters(inAFolder, restricted)
                 .addValue("limit", 21).addValue("offset", 0L), String.class));
         assertThat(folderPlan).contains("ix_folder_path");
+    }
+
+    @Test
+    @DisplayName("extended sorting: newest/oldest by upload timestamp, largest/smallest by size, name asc/desc")
+    void extendedSorting() {
+        int smallOld = uploadSized("beta-file", folderA, 500, adminId, FileService.PRIVATE);
+        int largeMid = uploadSized("alpha-file", folderA, 8_000, adminId, FileService.PRIVATE);
+        int medNew = uploadSized("gamma-file", folderA, 3_000, adminId, FileService.PRIVATE);
+        jdbc.update("UPDATE file_details SET created_at = '2024-03-01 10:00:00+00' WHERE id = ?", smallOld);
+        jdbc.update("UPDATE file_details SET created_at = '2025-06-01 10:00:00+00' WHERE id = ?", largeMid);
+        jdbc.update("UPDATE file_details SET created_at = '2026-09-01 10:00:00+00' WHERE id = ?", medNew);
+        read(smallOld, run + " مرتب");
+        read(largeMid, run + " مرتب");
+        read(medNew, run + " مرتب");
+
+        // With text query
+        assertThat(ids(new SearchRequest(run + " مرتب", null, folderA.getId(), null, null, List.of(), null, null, false, "newest")))
+                .containsExactly(medNew, largeMid, smallOld);
+        assertThat(ids(new SearchRequest(run + " مرتب", null, folderA.getId(), null, null, List.of(), null, null, false, "oldest")))
+                .containsExactly(smallOld, largeMid, medNew);
+        assertThat(ids(new SearchRequest(run + " مرتب", null, folderA.getId(), null, null, List.of(), null, null, false, "largest")))
+                .containsExactly(largeMid, medNew, smallOld);
+        assertThat(ids(new SearchRequest(run + " مرتب", null, folderA.getId(), null, null, List.of(), null, null, false, "smallest")))
+                .containsExactly(smallOld, medNew, largeMid);
+        assertThat(ids(new SearchRequest(run + " مرتب", null, folderA.getId(), null, null, List.of(), null, null, false, "name_asc")))
+                .containsExactly(largeMid, smallOld, medNew);
+        assertThat(ids(new SearchRequest(run + " مرتب", null, folderA.getId(), null, null, List.of(), null, null, false, "name_desc")))
+                .containsExactly(medNew, smallOld, largeMid);
+
+        // Without text query (FILES_ONLY)
+        assertThat(ids(new SearchRequest(null, null, folderA.getId(), null, null, List.of(), null, null, false, "largest")))
+                .containsExactly(largeMid, medNew, smallOld);
+        assertThat(ids(new SearchRequest(null, null, folderA.getId(), null, null, List.of(), null, null, false, "oldest")))
+                .containsExactly(smallOld, largeMid, medNew);
+    }
+
+    @Test
+    @DisplayName("extended filters: upload period, uploader, file size range, visibility, and OCR/text source")
+    void extendedFilters() {
+        User alice = TestData.user();
+        alice.setUsername("alice" + TestData.nextSequence());
+        alice.setFirstName("آلیس");
+        alice.setLastName("کریمی");
+        alice = userRepository.save(alice);
+        alice.replaceFolderGrants(new ArrayList<>(List.of(
+                new UserFolderGrant(alice, folderA, FolderPermission.WRITE))));
+        userRepository.save(alice);
+        flushAndClear();
+
+        int pubBigOcr = uploadSized("pub-scan", folderA, 6_144, alice.getId(), FileService.PUBLIC); // 6 KB
+        int privSmallText = uploadSized("priv-doc", folderA, 1_024, adminId, FileService.PRIVATE); // 1 KB
+        int oldDoc = uploadSized("old-doc", folderA, 2_048, adminId, FileService.PRIVATE); // 2 KB
+        jdbc.update("UPDATE file_details SET created_at = now() - interval '45 days' WHERE id = ?", oldDoc);
+
+        readWithSource(pubBigOcr, run + " قرارداد", "OCR");
+        readWithSource(privSmallText, run + " قرارداد", "TEXT");
+        readWithSource(oldDoc, run + " قرارداد", "TEXT");
+
+        // Period: 30d includes pubBigOcr and privSmallText, excludes 45-day-old file
+        assertThat(ids(new SearchRequest(run + " قرارداد", null, folderA.getId(), null, null, List.of(), null, null, false,
+                "newest", "30d", null, null, null, null, null)))
+                .containsExactlyInAnyOrder(pubBigOcr, privSmallText);
+
+        // Uploader: by username and by Persian full name
+        assertThat(ids(new SearchRequest(null, null, folderA.getId(), null, null, List.of(), null, null, false,
+                "newest", null, alice.getUsername(), null, null, null, null)))
+                .containsExactly(pubBigOcr);
+        assertThat(ids(new SearchRequest(null, null, folderA.getId(), null, null, List.of(), null, null, false,
+                "newest", null, "کریمی", null, null, null, null)))
+                .containsExactly(pubBigOcr);
+
+        // Size range in KB: 2 KB .. 10 KB matches pubBigOcr (6 KB) and oldDoc (2 KB), not privSmallText (1 KB)
+        assertThat(ids(new SearchRequest(null, null, folderA.getId(), null, null, List.of(), null, null, false,
+                "largest", null, null, 2L, 10L, null, null)))
+                .containsExactly(pubBigOcr, oldDoc);
+
+        // Visibility: public vs private
+        assertThat(ids(new SearchRequest(null, null, folderA.getId(), null, null, List.of(), null, null, false,
+                "newest", null, null, null, null, "public", null)))
+                .containsExactly(pubBigOcr);
+        assertThat(ids(new SearchRequest(null, null, folderA.getId(), null, null, List.of(), null, null, false,
+                "newest", null, null, null, null, "private", null)))
+                .containsExactlyInAnyOrder(privSmallText, oldDoc);
+
+        // Extraction source: OCR vs TEXT (both with text query and without)
+        assertThat(ids(new SearchRequest(run + " قرارداد", null, folderA.getId(), null, null, List.of(), null, null, false,
+                "newest", null, null, null, null, null, "ocr")))
+                .containsExactly(pubBigOcr);
+        assertThat(ids(new SearchRequest(null, null, folderA.getId(), null, null, List.of(), null, null, false,
+                "newest", null, null, null, null, null, "ocr")))
+                .containsExactly(pubBigOcr);
+        assertThat(ids(new SearchRequest(run + " قرارداد", null, folderA.getId(), null, null, List.of(), null, null, false,
+                "newest", null, null, null, null, null, "text")))
+                .containsExactlyInAnyOrder(privSmallText, oldDoc);
+
+        // Hit carries upload timestamp, file size, uploader username, and visibility flag
+        ContentSearch.Hit hit = search(new SearchRequest(null, null, folderA.getId(), null, null, List.of(), null, null, false,
+                "newest", null, alice.getUsername(), null, null, "public", null)).items().getFirst().hit();
+        assertThat(hit.createdAt()).isNotNull();
+        assertThat(hit.fileSize()).isEqualTo(6_144L);
+        assertThat(hit.createdBy()).isEqualTo(alice.getUsername());
+        assertThat(hit.publicVisible()).isTrue();
+
+        // Validation errors: invalid period, negative size, inverted size range
+        assertThatThrownBy(() -> search(new SearchRequest(null, null, folderA.getId(), null, null, List.of(), null, null,
+                false, null, "bogus", null, null, null, null, null))).isInstanceOf(InvalidDataException.class);
+        assertThatThrownBy(() -> search(new SearchRequest(null, null, folderA.getId(), null, null, List.of(), null, null,
+                false, null, null, null, -1L, null, null, null))).isInstanceOf(InvalidDataException.class);
+        assertThatThrownBy(() -> search(new SearchRequest(null, null, folderA.getId(), null, null, List.of(), null, null,
+                false, null, null, null, 100L, 50L, null, null))).isInstanceOf(InvalidDataException.class);
+    }
+
+    private void readWithSource(int fileDetailsId, String text, String source) {
+        entityManager.flush();
+        jdbc.update("UPDATE file_content SET state = 'READING', lease_until = now() + interval '1 hour' WHERE file_details_id = ?",
+                fileDetailsId);
+        assertThat(repository.finish(fileDetailsId, new FileContentRepository.Outcome("DONE", source, "text/plain", null, false,
+                        null, null, text.length()),
+                List.of(new FileContentRepository.PageRow(1, 0, "PAGE", null, source, null, text, ContentFolding.fold(text))),
+                Instant.now())).isTrue();
+    }
+
+    private int uploadSized(String name, Folder folder, int bytes, int uploaderId, int visibility) {
+        FileInfoDTO request = new FileInfoDTO();
+        request.setDescription(name);
+        request.setFileNameDescription(name);
+        request.setFolderId(folder.getId());
+        String unique = name + "-" + TestData.nextSequence() + ".txt";
+        byte[] content = "a".repeat(bytes).getBytes(StandardCharsets.UTF_8);
+        request.setMultipartFile(new MockMultipartFile("file", unique, "text/plain", content));
+        FileDetailsDTO uploaded = fileService.createNewFile(request, uploaderId, visibility);
+        entityManager.flush();
+        return uploaded.getId();
     }
 
     // ================================================================ helpers

@@ -60,6 +60,16 @@ public class SignInAudit {
                 request == null ? null : browserOf(request), lockedNow ? Reason.LOCKED_NOW : reasonOf(refusal), null);
     }
 
+    /**
+     * An API key or S3 key presented and refused (issue 126): records the key id (never its secret), the channel
+     * ({@code KEY} or {@code S3}), the client address, user agent, and why it was refused. Successful calls remain
+     * unrecorded.
+     */
+    public void keyRefused(HttpServletRequest request, Channel channel, String keyId, Reason reason) {
+        recorder.record(Kind.SIGN_IN_FAILED, channel, keyId, request == null ? null : request.getRemoteAddr(),
+                request == null ? null : browserOf(request), reason == null ? Reason.OTHER : reason, null);
+    }
+
     /** A person signed out - asked before the session goes. */
     public void signedOut(HttpServletRequest request, Authentication authentication) {
         if (authentication == null) {

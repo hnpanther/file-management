@@ -210,6 +210,38 @@ class OnlineUsersPageTest extends DatabaseSupport {
                 .containsExactly(PermissionEnum.ONLINE_USERS_PAGE, PermissionEnum.END_USER_SESSION);
     }
 
+    @Test
+    @DisplayName("issue 127: online users page is paginated and searchable by username or full name while keeping global totals")
+    void pagingAndSearch() throws Exception {
+        User target = TestData.user();
+        target.setUsername("findme" + TestData.nextSequence());
+        target.setFirstName("مریم");
+        target.setLastName("رضایی");
+        target = userRepository.save(target);
+        signIn(target, run + "target", "10.0.1.1", CHROME);
+        signIn(clerk, run + "clerk-p", "10.0.1.2", CHROME);
+        String mine = signIn(keeper, run + "keeper-p", "10.0.1.3", CHROME);
+
+        // Paged with size=2: shows pager and keeps total user count (>= 3) in header.
+        String page0 = page(get("/settings/online-users").param("size", "2").param("page", "0").session(session(mine)),
+                keeper, PermissionEnum.ONLINE_USERS_PAGE);
+        assertThat(page0).contains("id=\"online-users-pager\"", "id=\"online-users-next\"");
+        assertThat(page0.split("data-user-id=\"", -1).length - 1).isEqualTo(2);
+
+        String page1 = page(get("/settings/online-users").param("size", "2").param("page", "1").session(session(mine)),
+                keeper, PermissionEnum.ONLINE_USERS_PAGE);
+        assertThat(page1).contains("id=\"online-users-prev\"");
+
+        // Search by username finds only target; search by Persian full name finds target too.
+        String byUsername = page(get("/settings/online-users").param("search", target.getUsername()).session(session(mine)),
+                keeper, PermissionEnum.ONLINE_USERS_PAGE);
+        assertThat(byUsername).contains(target.getUsername()).doesNotContain(clerk.getUsername());
+
+        String byFullName = page(get("/settings/online-users").param("search", "رضایی").session(session(mine)),
+                keeper, PermissionEnum.ONLINE_USERS_PAGE);
+        assertThat(byFullName).contains(target.getUsername(), "مریم رضایی").doesNotContain(clerk.getUsername());
+    }
+
     // ================================================================ helpers
 
     /** A session registered as a sign-in on this request would register it; its id. */

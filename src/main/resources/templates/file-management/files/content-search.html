@@ -41,6 +41,21 @@
                             <option value="relevance" th:selected="${sort == 'relevance'}" th:text="#{contentSearch.sort.relevance}">مرتبط‌ترین</option>
                             <option value="newest" th:selected="${sort == 'newest'}" th:text="#{contentSearch.sort.newest}">جدیدترین</option>
                             <option value="oldest" th:selected="${sort == 'oldest'}" th:text="#{contentSearch.sort.oldest}">قدیمی‌ترین</option>
+                            <option value="largest" th:selected="${sort == 'largest'}" th:text="#{contentSearch.sort.largest}">بزرگ‌ترین</option>
+                            <option value="smallest" th:selected="${sort == 'smallest'}" th:text="#{contentSearch.sort.smallest}">کوچک‌ترین</option>
+                            <option value="name_asc" th:selected="${sort == 'name_asc'}" th:text="#{contentSearch.sort.nameAsc}">نام (الف تا ی)</option>
+                            <option value="name_desc" th:selected="${sort == 'name_desc'}" th:text="#{contentSearch.sort.nameDesc}">نام (ی تا الف)</option>
+                        </select>
+                    </div>
+                    <div class="history-filter">
+                        <label for="content-search-period" th:text="#{contentSearch.period}">زمان بارگذاری</label>
+                        <select id="content-search-period" class="form-control" name="period">
+                            <option value="" th:selected="${#strings.isEmpty(period)}" th:text="#{contentSearch.period.any}">همه زمان‌ها</option>
+                            <option value="today" th:selected="${period == 'today'}" th:text="#{contentSearch.period.today}">امروز</option>
+                            <option value="7d" th:selected="${period == '7d'}" th:text="#{contentSearch.period.7d}">۷ روز گذشته</option>
+                            <option value="30d" th:selected="${period == '30d'}" th:text="#{contentSearch.period.30d}">۳۰ روز گذشته</option>
+                            <option value="90d" th:selected="${period == '90d'}" th:text="#{contentSearch.period.90d}">۹۰ روز گذشته</option>
+                            <option value="365d" th:selected="${period == '365d'}" th:text="#{contentSearch.period.365d}">۱ سال گذشته</option>
                         </select>
                     </div>
                     <div class="history-filter">
@@ -95,6 +110,13 @@
                             <label for="content-search-type" th:text="#{contentSearch.type}">نوع فایل</label>
                             <input id="content-search-type" class="form-control" type="text" name="type" th:value="${types}"
                                    dir="ltr" maxlength="200" placeholder="pdf, docx" autocomplete="off">
+                            <div class="flex flex-wrap gap-1 mt-1">
+                                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="document.getElementById('content-search-type').value='pdf'">PDF</button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="document.getElementById('content-search-type').value='doc, docx'">Word</button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="document.getElementById('content-search-type').value='xls, xlsx, csv'">Excel</button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="document.getElementById('content-search-type').value='ppt, pptx'">PowerPoint</button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="document.getElementById('content-search-type').value='jpg, jpeg, png, gif'" th:text="#{contentSearch.type.images}">تصویر</button>
+                            </div>
                         </div>
                         <div class="history-filter">
                             <label for="content-search-from" th:text="#{contentSearch.from}">بارگذاری از</label>
@@ -103,6 +125,37 @@
                         <div class="history-filter">
                             <label for="content-search-to" th:text="#{contentSearch.to}">تا</label>
                             <input id="content-search-to" class="form-control" type="date" name="to" th:value="${to}" dir="ltr">
+                        </div>
+                        <div class="history-filter">
+                            <label for="content-search-uploader" th:text="#{contentSearch.uploader}">بارگذاری‌کننده</label>
+                            <input id="content-search-uploader" class="form-control" type="search" name="uploader" th:value="${uploader}"
+                                   maxlength="150" th:placeholder="#{contentSearch.uploader.placeholder}" autocomplete="off">
+                        </div>
+                        <div class="history-filter">
+                            <label for="content-search-min-size" th:text="#{contentSearch.minSizeKb}">حداقل حجم (KB)</label>
+                            <input id="content-search-min-size" class="form-control" type="number" min="0" name="minSizeKb"
+                                   th:value="${minSizeKb}" dir="ltr" placeholder="0">
+                        </div>
+                        <div class="history-filter">
+                            <label for="content-search-max-size" th:text="#{contentSearch.maxSizeKb}">حداکثر حجم (KB)</label>
+                            <input id="content-search-max-size" class="form-control" type="number" min="0" name="maxSizeKb"
+                                   th:value="${maxSizeKb}" dir="ltr" placeholder="10240">
+                        </div>
+                        <div class="history-filter">
+                            <label for="content-search-visibility" th:text="#{contentSearch.visibility}">وضعیت انتشار</label>
+                            <select id="content-search-visibility" class="form-control" name="visibility">
+                                <option value="" th:selected="${#strings.isEmpty(visibility)}" th:text="#{contentSearch.visibility.any}">همه</option>
+                                <option value="public" th:selected="${visibility == 'public'}" th:text="#{state.public}">عمومی</option>
+                                <option value="private" th:selected="${visibility == 'private'}" th:text="#{state.private}">خصوصی</option>
+                            </select>
+                        </div>
+                        <div class="history-filter">
+                            <label for="content-search-source" th:text="#{contentSearch.source}">منبع متن</label>
+                            <select id="content-search-source" class="form-control" name="source">
+                                <option value="" th:selected="${#strings.isEmpty(source)}" th:text="#{contentSearch.source.any}">همه</option>
+                                <option value="text" th:selected="${source == 'text'}" th:text="#{contentSearch.source.text}">متن اصلی فایل</option>
+                                <option value="ocr" th:selected="${source == 'ocr'}" th:text="#{contentSearch.source.ocr}">OCR (تصویر و اسکن)</option>
+                            </select>
                         </div>
                     </div>
                     <div class="content-search-metadata">
@@ -147,6 +200,22 @@
                             <span class="content-result-folder field-hint">
                                 <i class="bi bi-folder" aria-hidden="true"></i>
                                 <span dir="auto" th:text="${#strings.listJoin(r.trail(), ' / ')}">پوشه</span>
+                            </span>
+                            <span th:if="${r.hit().publicVisible()}" class="badge badge-success" th:text="#{state.public}">عمومی</span>
+                        </div>
+                        <div class="flex flex-wrap gap-3 mt-1 text-xs text-ink-500 content-result-facts">
+                            <span th:if="${r.hit().createdAt() != null}">
+                                <i class="bi bi-calendar3" aria-hidden="true"></i>
+                                <span class="technical" dir="ltr" th:text="${@jalali.format(r.hit().createdAt())}">۱۴۰۵/۰۹/۲۵</span>
+                            </span>
+                            <span>
+                                <i class="bi bi-hdd" aria-hidden="true"></i>
+                                <span class="technical" dir="ltr"
+                                      th:text="${r.hit().fileSize() >= 1048576 ? #numbers.formatDecimal(r.hit().fileSize() / 1048576.0, 1, 1) + ' MB' : (r.hit().fileSize() >= 1024 ? (r.hit().fileSize() / 1024) + ' KB' : r.hit().fileSize() + ' B')}">120 KB</span>
+                            </span>
+                            <span th:if="${r.hit().createdBy() != null}">
+                                <i class="bi bi-person" aria-hidden="true"></i>
+                                <span class="technical" dir="ltr" th:text="${r.hit().createdBy()}">user</span>
                             </span>
                         </div>
                         <dl th:unless="${#lists.isEmpty(r.metadata())}" class="content-result-metadata">

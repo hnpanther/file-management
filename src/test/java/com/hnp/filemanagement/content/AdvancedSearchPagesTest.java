@@ -188,11 +188,40 @@ class AdvancedSearchPagesTest extends DatabaseSupport {
     }
 
     @Test
-    @DisplayName("nothing typed is logged: the name, the documents and the words masked wherever they are")
+    @DisplayName("nothing typed is logged: the name, uploader, documents and words masked wherever they are")
     void nothingTypedIsLogged() {
-        assertThat(GlobalGeneralLogging.maskSecrets("/files/content-search?sort=newest&name=0012345678&metadata=%7B%22a%22%7D"
+        assertThat(GlobalGeneralLogging.maskSecrets("/files/content-search?sort=newest&name=0012345678&uploader=ali&metadata=%7B%22a%22%7D"
                 + "&folderMetadata=%7B%22b%22%7D&folder=7&q=x"))
-                .isEqualTo("/files/content-search?sort=newest&name=***&metadata=***&folderMetadata=***&folder=7&q=***");
+                .isEqualTo("/files/content-search?sort=newest&name=***&uploader=***&metadata=***&folderMetadata=***&folder=7&q=***");
+    }
+
+    @Test
+    @DisplayName("extended filters and sorts work on both the web page and API v1, showing date, size and uploader")
+    void extendedFiltersOnPageAndApi() throws Exception {
+        FileDetailsDTO file = upload("report", folder, null);
+
+        String page = page(mockMvc.perform(get("/files/content-search")
+                .param("folder", String.valueOf(folder.getId()))
+                .param("period", "30d")
+                .param("sort", "largest")
+                .param("minSizeKb", "0")
+                .param("visibility", "private")
+                .with(user(person(PermissionEnum.SEARCH_FILE_CONTENTS)))), 200);
+        assertThat(page).contains("id=\"content-search-results\"", "/files/file-info/" + file.getFileInfoId(),
+                        "content-result-facts")
+                .containsPattern("<option value=\"largest\"[^>]*selected")
+                .containsPattern("<option value=\"30d\"[^>]*selected")
+                .containsPattern("<option value=\"private\"[^>]*selected");
+
+        String json = page(mockMvc.perform(get("/api/v1/files/content-search")
+                .param("folderId", String.valueOf(folder.getId()))
+                .param("period", "30d")
+                .param("sort", "largest")
+                .param("minSizeKb", "0")
+                .param("visibility", "private")
+                .with(user(person(PermissionEnum.API_SEARCH_FILE_CONTENTS)))), 200);
+        assertThat(json).contains("\"fileDetailsNumber\":" + file.getId(), "\"createdAt\":", "\"fileSize\":",
+                "\"createdBy\":", "\"publicVisible\":false");
     }
 
     // ================================================================ helpers

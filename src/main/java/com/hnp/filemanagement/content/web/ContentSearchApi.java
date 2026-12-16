@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -35,7 +36,8 @@ public class ContentSearchApi {
      */
     public record Hit(String fileId, int fileNumber, String fileName, String fileDetailsId, int fileDetailsNumber,
                       int version, boolean latestVersion, String extension, int folderId, String folderName,
-                      List<String> folderTrail, int matchedPages, List<PageHit> pages, Map<String, String> metadata) {
+                      List<String> folderTrail, int matchedPages, List<PageHit> pages, Map<String, String> metadata,
+                      Instant createdAt, long fileSize, String createdBy, boolean publicVisible) {
     }
 
     /**
@@ -73,6 +75,12 @@ public class ContentSearchApi {
                        @RequestParam(value = "type", required = false) List<String> types,
                        @RequestParam(value = "from", required = false) String from,
                        @RequestParam(value = "to", required = false) String to,
+                       @RequestParam(value = "period", required = false) String period,
+                       @RequestParam(value = "uploader", required = false) String uploader,
+                       @RequestParam(value = "minSizeKb", required = false) Long minSizeKb,
+                       @RequestParam(value = "maxSizeKb", required = false) Long maxSizeKb,
+                       @RequestParam(value = "visibility", required = false) String visibility,
+                       @RequestParam(value = "source", required = false) String source,
                        @RequestParam(value = "allVersions", required = false) Boolean allVersions,
                        @RequestParam(value = "sort", required = false) String sort,
                        @RequestParam(value = "page", required = false) Integer page,
@@ -81,7 +89,8 @@ public class ContentSearchApi {
         globalGeneralLogging.detail("api content search page=" + page + (folderId == null ? "" : " folder=" + folderId)
                 + (every ? " (every version)" : ""));
         ContentSearchService.Results results = contentSearchService.search(new ContentSearchService.SearchRequest(
-                q, name, folderId, metadata, folderMetadata, types, from, to, every, sort), page, size, userDetails.getId());
+                q, name, folderId, metadata, folderMetadata, types, from, to, every, sort,
+                period, uploader, minSizeKb, maxSizeKb, visibility, source), page, size, userDetails.getId());
         List<Hit> hits = new ArrayList<>(results.items().size());
         for (ContentSearchService.Result result : results.items()) {
             ContentSearch.Hit hit = result.hit();
@@ -90,7 +99,8 @@ public class ContentSearchApi {
             result.metadata().forEach(value -> values.put(value.key(), value.value()));
             hits.add(new Hit(hit.fileExternalId(), hit.fileId(), hit.fileName(), hit.fileDetailsExternalId(),
                     hit.fileDetailsId(), hit.version(), hit.version() == hit.lastVersion(), hit.fileExtension(),
-                    hit.folderId(), hit.folderName(), result.trail(), hit.pages(), pages, values));
+                    hit.folderId(), hit.folderName(), result.trail(), hit.pages(), pages, values,
+                    hit.createdAt(), hit.fileSize(), hit.createdBy(), hit.publicVisible()));
         }
         return new Page(hits, results.page(), results.size(), results.hasNext(), results.limited());
     }

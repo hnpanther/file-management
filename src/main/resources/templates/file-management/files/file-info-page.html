@@ -136,13 +136,47 @@
                     <h2 id="revisions-title" th:text="#{file.versionsAndFormats}"></h2>
                     <p th:text="#{ui.file.revisionsHint}"></p>
                 </div>
-                <span class="badge ms-auto" th:text="${file.getFileDetailsDTOS().size()}"></span>
+                <span class="badge ms-auto" id="revisions-total" th:text="${totalRevisions != null ? totalRevisions : file.getFileDetailsDTOS().size()}"></span>
             </div>
             <div x-data="shareLinkPanel(SHARE_LINK)" @share-link.window="start($event.detail.id, $event.detail.label)" sec:authorize="hasAuthority('CREATE_SHARE_LINK') || hasAuthority('ADMIN')">
                 <div th:replace="~{fragments.html :: share-link-panel}"></div>
             </div>
-            <div class="revision-list">
-                <article class="revision-card" th:each="fd: ${file.getFileDetailsDTOS()}">
+            <div th:if="${revisionsPage != null and revisionsPage.page() > 0 and currentRevision != null}"
+                 class="mb-4 pb-4 border-b border-ink-100" id="current-revision-pinned">
+                <div class="flex items-center justify-between gap-2 mb-2">
+                    <span class="badge badge-success" th:text="#{file.revisions.current}">نسخهٔ فعلی</span>
+                    <a class="btn btn-sm btn-outline-secondary" th:href="@{/files/file-info/{id}(id=${file.getId()})} + '#revisions-title'"
+                       th:text="#{file.revisions.newestPage}">بازگشت به جدیدترین نسخه‌ها</a>
+                </div>
+                <div class="revision-list">
+                    <th:block th:replace="~{:: revision-card(${currentRevision})}"></th:block>
+                </div>
+            </div>
+            <div class="revision-list" id="revisions-list">
+                <th:block th:each="fd : ${file.getFileDetailsDTOS()}">
+                    <th:block th:replace="~{:: revision-card(${fd})}"></th:block>
+                </th:block>
+            </div>
+            <nav th:if="${revisionsPage != null and revisionsPage.totalPages() > 1}" class="mt-4" id="revisions-pager"
+                 th:aria-label="#{file.versionsAndFormats}">
+                <ul class="pagination mb-0">
+                    <li th:if="${revisionsPage.page() > 0}" class="page-item">
+                        <a class="page-link" id="revisions-newer"
+                           th:href="@{/files/file-info/{id}(id=${file.getId()},revPage=${revisionsPage.page() - 1})} + '#revisions-title'"
+                           th:text="#{file.revisions.newer}">نسخه‌های جدیدتر</a>
+                    </li>
+                    <li class="page-item active" aria-current="page">
+                        <span class="page-link" th:text="${(revisionsPage.page() + 1) + ' / ' + revisionsPage.totalPages()}">1 / 2</span>
+                    </li>
+                    <li th:if="${revisionsPage.page() + 1 < revisionsPage.totalPages()}" class="page-item">
+                        <a class="page-link" id="revisions-older"
+                           th:href="@{/files/file-info/{id}(id=${file.getId()},revPage=${revisionsPage.page() + 1})} + '#revisions-title'"
+                           th:text="#{file.revisions.older}">نسخه‌های قدیمی‌تر</a>
+                    </li>
+                </ul>
+            </nav>
+            <th:block th:if="false">
+                <article class="revision-card" th:fragment="revision-card(fd)" th:attr="data-revision-id=${fd.getId()}">
                     <div class="revision-heading">
                         <span class="format-mark technical" dir="ltr" th:text="${fd.getFileExtension()}"></span>
                         <div class="min-w-0">
@@ -272,7 +306,7 @@
                             <a sec:authorize="hasAuthority('DOWNLOAD_FILE') || hasAuthority('ADMIN')" th:if="${fd.isPreviewable()}"
                                 th:href="@{'/files/file-info/' + ${file.getId()} + '/file-details/' + ${fd.getId()} + '/download?inline=1'}" target="_blank" rel="noopener"
                                 class="btn btn-sm btn-outline-secondary" type="button" th:text="#{action.preview}">پیش‌نمایش</a>
-                            <button sec:authorize="hasAuthority('REST_DELETE_FILE_DETAILS') || hasAuthority('ADMIN')" th:onclick="deleteFileDetails(/*[[${fd.getId()}]]*/, /*[[${file.getFileDetailsDTOS().size()}]]*/)"
+                            <button sec:authorize="hasAuthority('REST_DELETE_FILE_DETAILS') || hasAuthority('ADMIN')" th:onclick="deleteFileDetails(/*[[${fd.getId()}]]*/, /*[[${totalRevisions != null ? totalRevisions : file.getFileDetailsDTOS().size()}]]*/)"
                                 class="btn btn-sm btn-danger-outline" type="button" th:text="#{action.delete}">حذف</button>
                             <a sec:authorize="hasAuthority('SAVE_NEW_FILE_DETAILS_PAGE') || hasAuthority('ADMIN')" th:href="@{'/files/file-info/' + ${file.getId()} + '/file-details/create?type=format&id=' + ${fd.getId()} + '&version-number=' + ${fd.getVersion()}}"
                                 class="btn btn-sm btn-outline-secondary" type="button" th:text="#{file.newFormat}">فرمت جدید</a>
@@ -291,7 +325,7 @@
                         </div>
                     </div>
                 </article>
-            </div>
+            </th:block>
         </div>
     </section>
     <section class="card mt-5" aria-labelledby="file-history-title" th:if="${history != null}"

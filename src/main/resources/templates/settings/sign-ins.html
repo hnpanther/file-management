@@ -87,14 +87,14 @@
                         <td>
                             <span class="badge" th:classappend="${e.event() == 'SIGN_IN_FAILED'} ? 'history-gone' : (${e.event() == 'SIGNED_IN'} ? 'badge-success' : '')"
                                   th:text="#{'signIns.event.' + ${e.event()}}">ورود</span>
-                            <span th:if="${e.channel() == 'API'}" class="badge" th:text="#{signIns.channel.API}">API</span>
+                            <span th:if="${e.channel() != 'WEB'}" class="badge" th:text="#{'signIns.channel.' + ${e.channel()}}">API</span>
                             <div th:if="${e.reason() != null}" class="field-hint" th:text="#{'signIns.reason.' + ${e.reason()}}">رمز اشتباه</div>
                         </td>
                         <td>
                             <a th:if="${e.userId() != null}" th:href="@{/settings/sign-ins(user=${e.userId()},days=${days})}"
                                class="technical" dir="ltr" th:text="${e.username()}">user</a>
-                            <span th:if="${e.userId() == null}" class="technical" dir="ltr" th:text="${e.username()}">user</span>
-                            <span th:if="${e.userId() == null and e.event() == 'SIGN_IN_FAILED'}" class="badge history-gone"
+                            <span th:if="${e.userId() == null}" class="technical" dir="ltr" th:text="${e.username() ?: '—'}">user</span>
+                            <span th:if="${e.userId() == null and e.event() == 'SIGN_IN_FAILED' and e.channel() != 'KEY' and e.channel() != 'S3'}" class="badge history-gone"
                                   th:text="#{signIns.noAccount}">حسابی با این نام نیست</span>
                         </td>
                         <td class="technical" dir="ltr" th:text="${e.address() ?: '—'}">10.0.0.5</td>

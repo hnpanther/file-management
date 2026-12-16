@@ -69,7 +69,16 @@ public class ContentSearchService {
      * @param sort           {@code relevance}, {@code newest} or {@code oldest}
      */
     public record SearchRequest(String q, String name, Integer folderId, String metadata, String folderMetadata,
-                                List<String> types, String from, String to, boolean allVersions, String sort) {
+                                List<String> types, String from, String to, boolean allVersions, String sort,
+                                String period, String uploader, Long minSizeKb, Long maxSizeKb,
+                                String visibility, String source) {
+
+        /** Compatibility constructor for searches without period, uploader, size, visibility or source. */
+        public SearchRequest(String q, String name, Integer folderId, String metadata, String folderMetadata,
+                             List<String> types, String from, String to, boolean allVersions, String sort) {
+            this(q, name, folderId, metadata, folderMetadata, types, from, to, allVersions, sort,
+                    null, null, null, null, null, null);
+        }
 
         /** Words only - the search of 2.15.0. */
         public static SearchRequest ofText(String q, boolean allVersions) {
@@ -78,8 +87,9 @@ public class ContentSearchService {
 
         @Override
         public String toString() {
-            // Never what was typed: a name, a word or a value may be personal.
-            return "SearchRequest[folder=" + folderId + ", allVersions=" + allVersions + ", sort=" + sort + "]";
+            // Never what was typed: a name, a word, an uploader or a value may be personal.
+            return "SearchRequest[folder=" + folderId + ", allVersions=" + allVersions + ", sort=" + sort
+                    + ", period=" + period + ", visibility=" + visibility + ", source=" + source + "]";
         }
     }
 
@@ -235,12 +245,28 @@ public class ContentSearchService {
         List<String> extensions = extensionsOf(request.types());
         Instant from = dayOf(request.from(), false);
         Instant until = dayOf(request.to(), true);
+        if (from == null) {
+            from = periodStartOf(request.period());
+        }
         if (from != null && until != null && !from.isBefore(until)) {
             throw new InvalidDataException("the first day is after the last", "contentSearch.invalid.dates");
         }
 
+        String uploaderPattern = null;
+        String uploader = SearchTerms.blankToNull(request.uploader());
+        if (uploader != null) {
+            String trimmed = uploader.length() > 150 ? uploader.substring(0, 150) : uploader;
+            uploaderPattern = SearchTerms.escapeLike(trimmed.toUpperCase(Locale.ROOT));
+        }
+        Long minSizeBytes = sizeBytesOf(request.minSizeKb());
+        Long maxSizeBytes = sizeBytesOf(request.maxSizeKb());
+        if (minSizeBytes != null && maxSizeBytes != null && minSizeBytes > maxSizeBytes) {
+            throw new InvalidDataException("minimum size exceeds maximum size", "contentSearch.invalid.sizeRange");
+        }
+
         SearchCriteria criteria = new SearchCriteria(text, nameKey, folderPath, metadata, folderMetadata, askedKeys,
-                extensions, from, until, request.allVersions(), sortOf(request.sort()));
+                extensions, from, until, request.allVersions(), sortOf(request.sort()),
+                uploaderPattern, minSizeBytes, maxSizeBytes, visibilityOf(request.visibility()), sourceOf(request.source()));
         if (!criteria.asksAnything()) {
             throw new InvalidDataException("a search asks for something to find", "contentSearch.empty");
         }
@@ -359,6 +385,54 @@ public class ContentSearchService {
         return (last ? day.plusDays(1) : day).atStartOfDay(clock.getZone()).toInstant();
     }
 
+    private Instant periodStartOf(String period) {
+        if (period == null || period.isBlank()) {
+            return null;
+        }
+        LocalDate today = LocalDate.now(clock);
+        LocalDate start = switch (period.trim().toLowerCase(Locale.ROOT)) {
+            case "today", "1d" -> today;
+            case "7d" -> today.minusDays(6);
+            case "30d" -> today.minusDays(29);
+            case "90d" -> today.minusDays(89);
+            case "365d", "1y" -> today.minusDays(364);
+            default -> throw new InvalidDataException("unknown date period: " + period, "contentSearch.invalid.period");
+        };
+        return start.atStartOfDay(clock.getZone()).toInstant();
+    }
+
+    private static Long sizeBytesOf(Long sizeKb) {
+        if (sizeKb == null) {
+            return null;
+        }
+        if (sizeKb < 0 || sizeKb > Long.MAX_VALUE / 1024L) {
+            throw new InvalidDataException("invalid size in KB: " + sizeKb, "contentSearch.invalid.size");
+        }
+        return sizeKb * 1024L;
+    }
+
+    private static SearchCriteria.Visibility visibilityOf(String value) {
+        if (value == null || value.isBlank()) {
+            return SearchCriteria.Visibility.ANY;
+        }
+        return switch (value.trim().toLowerCase(Locale.ROOT)) {
+            case "public" -> SearchCriteria.Visibility.PUBLIC;
+            case "private" -> SearchCriteria.Visibility.PRIVATE;
+            default -> SearchCriteria.Visibility.ANY;
+        };
+    }
+
+    private static SearchCriteria.TextSource sourceOf(String value) {
+        if (value == null || value.isBlank()) {
+            return SearchCriteria.TextSource.ANY;
+        }
+        return switch (value.trim().toLowerCase(Locale.ROOT)) {
+            case "text" -> SearchCriteria.TextSource.TEXT;
+            case "ocr" -> SearchCriteria.TextSource.OCR;
+            default -> SearchCriteria.TextSource.ANY;
+        };
+    }
+
     private static SearchCriteria.Sort sortOf(String sort) {
         if (sort == null) {
             return SearchCriteria.Sort.RELEVANCE;
@@ -366,6 +440,10 @@ public class ContentSearchService {
         return switch (sort.trim().toLowerCase(Locale.ROOT)) {
             case "newest" -> SearchCriteria.Sort.NEWEST;
             case "oldest" -> SearchCriteria.Sort.OLDEST;
+            case "largest" -> SearchCriteria.Sort.LARGEST;
+            case "smallest" -> SearchCriteria.Sort.SMALLEST;
+            case "name_asc" -> SearchCriteria.Sort.NAME_ASC;
+            case "name_desc" -> SearchCriteria.Sort.NAME_DESC;
             default -> SearchCriteria.Sort.RELEVANCE;
         };
     }

@@ -9,6 +9,7 @@ import com.hnp.filemanagement.folder.domain.TagMirrorService;
 import com.hnp.filemanagement.storage.StorageLayout;
 import com.hnp.filemanagement.folder.domain.FolderAccess;
 import com.hnp.filemanagement.shared.web.ExternalId;
+import com.hnp.filemanagement.shared.web.PageRequests;
 import com.hnp.filemanagement.shared.web.PageResponse;
 import java.io.IOException;
 import com.hnp.filemanagement.storage.BlobStore;
@@ -963,6 +964,47 @@ public class FileService {
     /** A new external id: a random (version 4) UUID, lower case, as every stored one is. */
     static String newExternalId() {
         return UUID.randomUUID().toString();
+    }
+
+    /** Revisions shown per page on the file page (issue 127). */
+    public static final int REVISIONS_PAGE_SIZE = 20;
+
+    /** One file with a page of its revisions, newest first, and the current (newest) revision always present. */
+    public record FileRevisionsPage(FileInfoDTO file, FileDetailsDTO currentRevision,
+                                    PageResponse<FileDetailsDTO> revisions) {
+    }
+
+    /**
+     * One file with its revisions paged, newest 20 per page, the current revision always supplied
+     * (issue 127) - refused when it is outside the caller's folders.
+     */
+    public FileRevisionsPage getFileInfoPage(int id, int revisionPage, int principalId) {
+        FileInfo fileInfo = fileInfoRepository.findByIdWithFolderAndCreator(id).orElseThrow(
+                () -> new ResourceNotFoundException("file info not exists, id=" + id));
+        folderAccessService.requireReadAccess(folderAccessService.accessFor(principalId), fileInfo);
+
+        int pageNumber = PageRequests.number(revisionPage);
+        Page<FileDetails> page = fileDetailsRepository.findPageByFileInfoId(id,
+                PageRequest.of(pageNumber, REVISIONS_PAGE_SIZE));
+        if (pageNumber > 0 && page.getTotalPages() > 0 && pageNumber >= page.getTotalPages()) {
+            pageNumber = page.getTotalPages() - 1;
+            page = fileDetailsRepository.findPageByFileInfoId(id, PageRequest.of(pageNumber, REVISIONS_PAGE_SIZE));
+        }
+
+        List<FileDetailsDTO> items = page.getContent().stream().map(FileMapper::toDtoWithApiKey).toList();
+        FileDetailsDTO currentRevision;
+        if (pageNumber == 0) {
+            currentRevision = items.isEmpty() ? null : items.getFirst();
+        } else {
+            Page<FileDetails> newest = fileDetailsRepository.findPageByFileInfoId(id, PageRequest.of(0, 1));
+            currentRevision = newest.getContent().isEmpty() ? null
+                    : FileMapper.toDtoWithApiKey(newest.getContent().getFirst());
+        }
+
+        FileInfoDTO dto = FileMapper.toFileOnlyDto(fileInfo, folderService.ancestryOf(fileInfo.getFolder()));
+        dto.setFileDetailsDTOS(items);
+        PageResponse<FileDetailsDTO> revisions = PageResponse.of(page, items);
+        return new FileRevisionsPage(dto, currentRevision, revisions);
     }
 
     /** One file with its versions, for the file page — refused when it is outside the caller's folders. */

@@ -4,6 +4,8 @@ import com.hnp.filemanagement.identity.domain.ApiKey;
 import com.hnp.filemanagement.identity.domain.ApiKeyService;
 import com.hnp.filemanagement.identity.domain.PermissionEnum;
 import com.hnp.filemanagement.identity.security.UserDetailsImpl;
+import com.hnp.filemanagement.identity.signin.SignInAudit;
+import com.hnp.filemanagement.identity.signin.SignInEvent;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -65,11 +67,17 @@ public class S3AuthenticationFilter extends OncePerRequestFilter {
     private final ApiKeyService apiKeyService;
     private final Clock clock;
     private final String mountPrefix;
+    private final SignInAudit signInAudit;
 
     public S3AuthenticationFilter(ApiKeyService apiKeyService, Clock clock, String mountPrefix) {
+        this(apiKeyService, clock, mountPrefix, null);
+    }
+
+    public S3AuthenticationFilter(ApiKeyService apiKeyService, Clock clock, String mountPrefix, SignInAudit signInAudit) {
         this.apiKeyService = apiKeyService;
         this.clock = clock;
         this.mountPrefix = mountPrefix;
+        this.signInAudit = signInAudit;
     }
 
     @Override
@@ -83,6 +91,9 @@ public class S3AuthenticationFilter extends OncePerRequestFilter {
         }
         Outcome outcome = presigned ? presigned(request) : signed(request, header);
         if (outcome.error() != null) {
+            if (signInAudit != null) {
+                signInAudit.keyRefused(request, SignInEvent.Channel.S3, outcome.keyId(), outcome.reason());
+            }
             S3Errors.write(response, outcome.error(), request.getRequestURI());
             return;
         }
@@ -91,37 +102,44 @@ public class S3AuthenticationFilter extends OncePerRequestFilter {
         chain.doFilter(request, response);
     }
 
-    private record Outcome(S3RequestContext context, S3Errors.Error error) {
-        static Outcome refused(S3Errors.Error error) {
-            return new Outcome(null, error);
+    private record Outcome(S3RequestContext context, S3Errors.Error error, String keyId, SignInEvent.Reason reason) {
+        static Outcome accepted(S3RequestContext context) {
+            return new Outcome(context, null, null, null);
+        }
+
+        static Outcome refused(S3Errors.Error error, String keyId, SignInEvent.Reason reason) {
+            return new Outcome(null, error, keyId, reason);
         }
     }
 
     private Outcome signed(HttpServletRequest request, String header) {
         Optional<SigV4.Authorization> parsed = SigV4.parse(header);
         if (parsed.isEmpty()) {
-            return Outcome.refused(S3Errors.Error.AUTHORIZATION_HEADER_MALFORMED);
+            return Outcome.refused(S3Errors.Error.AUTHORIZATION_HEADER_MALFORMED, null, SignInEvent.Reason.MALFORMED);
         }
         SigV4.Authorization authorization = parsed.get();
         String amzDate = request.getHeader("x-amz-date");
         Instant signedAt = parseAmzDate(amzDate);
         if (signedAt == null || !amzDate.startsWith(authorization.date())) {
-            return Outcome.refused(S3Errors.Error.AUTHORIZATION_HEADER_MALFORMED);
+            return Outcome.refused(S3Errors.Error.AUTHORIZATION_HEADER_MALFORMED, authorization.accessKeyId(),
+                    SignInEvent.Reason.MALFORMED);
         }
         if (Duration.between(signedAt, Instant.now(clock)).abs().compareTo(ALLOWED_SKEW) > 0) {
-            return Outcome.refused(S3Errors.Error.REQUEST_TIME_TOO_SKEWED);
+            return Outcome.refused(S3Errors.Error.REQUEST_TIME_TOO_SKEWED, authorization.accessKeyId(),
+                    SignInEvent.Reason.OTHER);
         }
         String payloadHash = request.getHeader("x-amz-content-sha256");
         if (payloadHash == null || !authorization.signedHeaders().contains("host")
                 || !authorization.signedHeaders().contains("x-amz-content-sha256")) {
-            return Outcome.refused(S3Errors.Error.AUTHORIZATION_HEADER_MALFORMED);
+            return Outcome.refused(S3Errors.Error.AUTHORIZATION_HEADER_MALFORMED, authorization.accessKeyId(),
+                    SignInEvent.Reason.MALFORMED);
         }
         return verify(request, authorization, amzDate, payloadHash, null);
     }
 
     private Outcome presigned(HttpServletRequest request) {
         if (!SigV4.ALGORITHM.equals(request.getParameter("X-Amz-Algorithm"))) {
-            return Outcome.refused(S3Errors.Error.AUTHORIZATION_QUERY_MALFORMED);
+            return Outcome.refused(S3Errors.Error.AUTHORIZATION_QUERY_MALFORMED, null, SignInEvent.Reason.MALFORMED);
         }
         Optional<SigV4.Authorization> parsed = SigV4.credential(request.getParameter("X-Amz-Credential"),
                 request.getParameter("X-Amz-SignedHeaders"), request.getParameter("X-Amz-Signature"));
@@ -133,25 +151,27 @@ public class S3AuthenticationFilter extends OncePerRequestFilter {
         } catch (NumberFormatException e) {
             expires = -1;
         }
+        String keyId = parsed.map(SigV4.Authorization::accessKeyId).orElse(null);
         if (parsed.isEmpty() || signedAt == null || !amzDate.startsWith(parsed.get().date())
                 || expires < 1 || expires > MAX_PRESIGNED_SECONDS) {
-            return Outcome.refused(S3Errors.Error.AUTHORIZATION_QUERY_MALFORMED);
+            return Outcome.refused(S3Errors.Error.AUTHORIZATION_QUERY_MALFORMED, keyId, SignInEvent.Reason.MALFORMED);
         }
         Instant now = Instant.now(clock);
         if (now.isAfter(signedAt.plusSeconds(expires)) || now.isBefore(signedAt.minus(ALLOWED_SKEW))) {
-            return Outcome.refused(S3Errors.Error.REQUEST_EXPIRED);
+            return Outcome.refused(S3Errors.Error.REQUEST_EXPIRED, keyId, SignInEvent.Reason.EXPIRED);
         }
         return verify(request, parsed.get(), amzDate, SigV4.UNSIGNED_PAYLOAD, "X-Amz-Signature");
     }
 
     private Outcome verify(HttpServletRequest request, SigV4.Authorization authorization, String amzDate,
                            String payloadHash, String excludedQueryParameter) {
-        Optional<ApiKeyService.S3Credential> credential = apiKeyService.s3Credential(authorization.accessKeyId());
-        if (credential.isEmpty()) {
+        ApiKeyService.S3CredentialResult resolved = apiKeyService.s3CredentialDetailed(authorization.accessKeyId());
+        if (resolved.credential().isEmpty()) {
             logger.info("S3 request refused: unknown or unusable access key id {}", authorization.accessKeyId());
-            return Outcome.refused(S3Errors.Error.INVALID_ACCESS_KEY_ID);
+            return Outcome.refused(S3Errors.Error.INVALID_ACCESS_KEY_ID, resolved.keyId(), reasonOf(resolved.refusal()));
         }
-        byte[] signingKey = SigV4.signingKey(credential.get().secret(), authorization.date(), authorization.region(),
+        ApiKeyService.S3Credential credential = resolved.credential().get();
+        byte[] signingKey = SigV4.signingKey(credential.secret(), authorization.date(), authorization.region(),
                 authorization.service());
         Map<String, List<String>> headers = headersOf(request);
         for (String path : candidatePaths(request.getRequestURI())) {
@@ -159,12 +179,28 @@ public class S3AuthenticationFilter extends OncePerRequestFilter {
                     authorization.signedHeaders(), payloadHash, excludedQueryParameter);
             String expected = SigV4.signature(signingKey, SigV4.stringToSign(amzDate, authorization.scope(), canonical));
             if (SigV4.equal(expected, authorization.signature())) {
-                return new Outcome(new S3RequestContext(credential.get().apiKey(), signingKey, amzDate,
-                        authorization.scope(), authorization.signature(), payloadHash), null);
+                return Outcome.accepted(new S3RequestContext(credential.apiKey(), signingKey, amzDate,
+                        authorization.scope(), authorization.signature(), payloadHash));
             }
         }
         logger.info("S3 request refused: signature does not match for access key id {}", authorization.accessKeyId());
-        return Outcome.refused(S3Errors.Error.SIGNATURE_DOES_NOT_MATCH);
+        return Outcome.refused(S3Errors.Error.SIGNATURE_DOES_NOT_MATCH, authorization.accessKeyId(),
+                SignInEvent.Reason.BAD_SIGNATURE);
+    }
+
+    private static SignInEvent.Reason reasonOf(ApiKeyService.KeyRefusalReason refusal) {
+        if (refusal == null) {
+            return SignInEvent.Reason.OTHER;
+        }
+        return switch (refusal) {
+            case MALFORMED -> SignInEvent.Reason.MALFORMED;
+            case UNKNOWN_KEY -> SignInEvent.Reason.UNKNOWN_KEY;
+            case BAD_CREDENTIALS -> SignInEvent.Reason.BAD_CREDENTIALS;
+            case REVOKED -> SignInEvent.Reason.REVOKED;
+            case DISABLED -> SignInEvent.Reason.DISABLED;
+            case EXPIRED -> SignInEvent.Reason.EXPIRED;
+            case UNAVAILABLE -> SignInEvent.Reason.UNAVAILABLE;
+        };
     }
 
     private List<String> candidatePaths(String received) {

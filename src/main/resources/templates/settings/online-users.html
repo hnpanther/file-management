@@ -21,7 +21,7 @@
         <div class="page-kicker" th:text="#{uploadPolicy.kicker}">تنظیمات</div>
         <h1 th:text="#{onlineUsers.heading}">کاربران آنلاین</h1>
         <p class="page-description"
-           th:text="#{onlineUsers.description(${online.users().size()}, ${online.sessions()}, ${online.activeUsers()}, ${online.activeMinutes()})}">
+           th:text="#{onlineUsers.description(${online.totalUsers()}, ${online.sessions()}, ${online.activeUsers()}, ${online.activeMinutes()})}">
             ۳ نفر با ۴ نشست وارد سامانه‌اند.
         </p>
     </header>
@@ -39,8 +39,29 @@
                 <span th:text="#{onlineUsers.memoryHint}">این فهرست از حافظهٔ همین سرور خوانده می‌شود.</span>
             </p>
 
-            <div th:if="${#lists.isEmpty(online.users())}" class="empty-state empty-state-panel" role="status">
+            <form method="get" th:action="@{/settings/online-users}" class="history-filters mb-4" id="online-users-filter"
+                  th:if="${online.totalUsers() > 0 or !#strings.isEmpty(online.search())}">
+                <div class="history-filter">
+                    <label for="online-users-search" th:text="#{onlineUsers.search.label}">جستجو بر اساس نام</label>
+                    <input id="online-users-search" name="search" type="search" class="form-control" maxlength="100"
+                           th:value="${online.search()}" th:placeholder="#{onlineUsers.search.placeholder}" autocomplete="off">
+                </div>
+                <div class="history-filter-actions">
+                    <button type="submit" class="btn btn-outline-secondary">
+                        <i class="bi bi-search" aria-hidden="true"></i>
+                        <span th:text="#{action.search}">جستجو</span>
+                    </button>
+                    <a th:unless="${#strings.isEmpty(online.search())}" th:href="@{/settings/online-users}"
+                       class="btn btn-outline-secondary" th:text="#{contentSearch.clear}">پاک کردن</a>
+                </div>
+            </form>
+
+            <div th:if="${online.totalUsers() == 0}" class="empty-state empty-state-panel" role="status">
                 <strong th:text="#{onlineUsers.empty}">کسی وارد سامانه نیست.</strong>
+            </div>
+
+            <div th:if="${online.totalUsers() > 0 and #lists.isEmpty(online.users())}" class="empty-state empty-state-panel" role="status">
+                <strong th:text="#{onlineUsers.search.empty}">کاربر آنلاینی با این نام پیدا نشد.</strong>
             </div>
 
             <div th:unless="${#lists.isEmpty(online.users())}" class="table-responsive">
@@ -78,8 +99,10 @@
                                   th:if="${u.sessions().size() > 1 or !u.holdsCurrent()}"
                                   th:action="@{/settings/online-users/end-all}" method="post" class="mt-2">
                                 <input type="hidden" name="userId" th:value="${u.userId()}">
+                                <input type="hidden" name="search" th:if="${!#strings.isEmpty(online.search())}" th:value="${online.search()}">
+                                <input type="hidden" name="page" th:if="${online.page() > 0}" th:value="${online.page()}">
                                 <button type="submit" class="btn btn-sm btn-danger-outline"
-                                        th:attr="onclick=|return confirm('${#messages.msg('onlineUsers.confirmAll')}')|">
+                                        th:attr="data-confirm=#{onlineUsers.confirmAll}" onclick="return confirm(this.dataset.confirm)">
                                     <i class="bi bi-box-arrow-left" aria-hidden="true"></i>
                                     <span th:text="${u.holdsCurrent()} ? #{onlineUsers.endOthers} : #{onlineUsers.endAll}">خروج از همهٔ نشست‌ها</span>
                                 </button>
@@ -100,8 +123,10 @@
                         <td sec:authorize="hasAuthority('END_USER_SESSION') || hasAuthority('ADMIN')">
                             <form th:unless="${s.current()}" th:action="@{/settings/online-users/end}" method="post" class="inline">
                                 <input type="hidden" name="session" th:value="${s.handle()}">
+                                <input type="hidden" name="search" th:if="${!#strings.isEmpty(online.search())}" th:value="${online.search()}">
+                                <input type="hidden" name="page" th:if="${online.page() > 0}" th:value="${online.page()}">
                                 <button type="submit" class="btn btn-sm btn-danger-outline"
-                                        th:attr="onclick=|return confirm('${#messages.msg('onlineUsers.confirm')}')|">
+                                        th:attr="data-confirm=#{onlineUsers.confirm}" onclick="return confirm(this.dataset.confirm)">
                                     <i class="bi bi-box-arrow-left" aria-hidden="true"></i>
                                     <span th:text="#{onlineUsers.end}">پایان نشست</span>
                                 </button>
@@ -111,6 +136,24 @@
                     </tbody>
                 </table>
             </div>
+
+            <nav th:if="${online.totalPages() > 1}" class="mt-3" id="online-users-pager" th:aria-label="#{onlineUsers.heading}">
+                <ul class="pagination mb-0">
+                    <li th:if="${online.page() > 0}" class="page-item">
+                        <a class="page-link" id="online-users-prev"
+                           th:href="@{/settings/online-users(page=${online.page() - 1},search=${#strings.isEmpty(online.search()) ? null : online.search()})}"
+                           th:text="#{action.previous}">قبلی</a>
+                    </li>
+                    <li class="page-item active" aria-current="page">
+                        <span class="page-link" th:text="${(online.page() + 1) + ' / ' + online.totalPages()}">1 / 2</span>
+                    </li>
+                    <li th:if="${online.page() + 1 < online.totalPages()}" class="page-item">
+                        <a class="page-link" id="online-users-next"
+                           th:href="@{/settings/online-users(page=${online.page() + 1},search=${#strings.isEmpty(online.search()) ? null : online.search()})}"
+                           th:text="#{action.next}">بعدی</a>
+                    </li>
+                </ul>
+            </nav>
         </div>
     </section>
 </main>

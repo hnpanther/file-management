@@ -339,15 +339,17 @@ public class FolderContentService {
     private Page<FileInfo> matches(Integer id, String key, String pathPrefix, FolderReadScope readScope,
                                    PageRequest pageRequest) {
         String term = nothingIfEmpty(key);
+        // The queries define the exact order (exact-id match first, then fileName ASC, id ASC - issue 129).
+        PageRequest unsorted = PageRequest.of(pageRequest.getPageNumber(), pageRequest.getPageSize());
         if (readScope.unrestricted()) {
-            return fileInfoRepository.searchFilesUnder(id, term, pathPrefix, pageRequest);
+            return fileInfoRepository.searchFilesUnder(id, term, pathPrefix, unsorted);
         }
         if (readScope.nothing()) {
             // The answer is already known.
-            return Page.empty(pageRequest);
+            return Page.empty(unsorted);
         }
         return fileInfoRepository.searchFilesUnderReadable(id, term, pathPrefix, readScope.userId(),
-                readScope.apiKeyId(), pageRequest);
+                readScope.apiKeyId(), unsorted);
     }
 
     /**

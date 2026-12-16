@@ -431,6 +431,28 @@ class FolderContentServiceTest extends DatabaseSupport {
     }
 
     @Test
+    @DisplayName("issue 129: an exact-id match is first on page 0 even when more than a page of files hold its digits")
+    void exactIdMatchIsFirstOnPageZero() {
+        User creator = userRepository.save(TestData.user());
+        Folder tagFolder = folderRepository.findById(tagId).orElseThrow();
+        FileInfo target = fileInfoRepository.save(TestData.fileInfo(creator, tagFolder, "zzz-target-" + TestData.nextSequence()));
+        int targetId = target.getId();
+        for (int i = 0; i < 30; i++) {
+            fileInfoRepository.save(TestData.fileInfo(creator, tagFolder,
+                    String.format("aaa-%02d-%d-noise", i, targetId)));
+        }
+
+        FolderSearchDTO found = folderContentService.search(String.valueOf(targetId), tagId, 0, 10, adminId);
+        assertThat(found.hits()).hasSize(10);
+        assertThat(found.hits().getFirst().file().id()).isEqualTo(targetId);
+
+        // Restricted reader with grant on tagId gets the same exact-id-first order.
+        grantDirectly(restrictedId, tagId);
+        FolderSearchDTO restrictedFound = folderContentService.search(String.valueOf(targetId), tagId, 0, 10, restrictedId);
+        assertThat(restrictedFound.hits().getFirst().file().id()).isEqualTo(targetId);
+    }
+
+    @Test
     @DisplayName("a scope folder outside every grant is refused rather than quietly emptied")
     void aScopeOutsideEveryGrantIsRefused() {
         assertThatThrownBy(() -> folderContentService.search(

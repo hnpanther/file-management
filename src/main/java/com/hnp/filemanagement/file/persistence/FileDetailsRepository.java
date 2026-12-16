@@ -98,7 +98,7 @@ public interface FileDetailsRepository extends JpaRepository<FileDetails, Intege
                             UNION
                             SELECT e.id FROM FileDetails e
                             WHERE e.fileInfo.folder.id IN (SELECT d.id FROM Folder d, Folder a
-                                                           WHERE a.depth > 0 AND d.path LIKE CONCAT(a.path, '%')
+                                                           WHERE a.depth > 0 AND a.path NOT LIKE '/0/%' AND d.path LIKE CONCAT(a.path, '%')
                                                              AND REPLACE(a.searchDisplayName, ' ', '') LIKE CONCAT('%', :search, '%') ESCAPE '\\'))
             """,
             countQuery = """
@@ -112,7 +112,7 @@ public interface FileDetailsRepository extends JpaRepository<FileDetails, Intege
                             UNION
                             SELECT e.id FROM FileDetails e
                             WHERE e.fileInfo.folder.id IN (SELECT d.id FROM Folder d, Folder a
-                                                           WHERE a.depth > 0 AND d.path LIKE CONCAT(a.path, '%')
+                                                           WHERE a.depth > 0 AND a.path NOT LIKE '/0/%' AND d.path LIKE CONCAT(a.path, '%')
                                                              AND REPLACE(a.searchDisplayName, ' ', '') LIKE CONCAT('%', :search, '%') ESCAPE '\\'))
             """)
     Page<FileDetails> searchPublicFiles(@Param("search") String search, Pageable pageable);
@@ -225,6 +225,21 @@ public interface FileDetailsRepository extends JpaRepository<FileDetails, Intege
      */
     @Query("SELECT fd FROM FileDetails fd WHERE fd.fileInfo.id IN :fileInfoIds")
     List<FileDetails> findByFileInfoIdIn(@Param("fileInfoIds") Collection<Integer> fileInfoIds);
+
+    /**
+     * One page of a file's revisions, newest first (version DESC, id DESC) with creator and API key fetched
+     * in one statement (issue 127). Every fetched association is {@code @ManyToOne}, so SQL pagination applies.
+     */
+    @Query(value = """
+            SELECT fd FROM FileDetails fd
+            JOIN FETCH fd.fileInfo
+            JOIN FETCH fd.createdBy
+            LEFT JOIN FETCH fd.createdByApiKey
+            WHERE fd.fileInfo.id = :fileInfoId
+            ORDER BY fd.version DESC, fd.id DESC
+            """,
+            countQuery = "SELECT COUNT(fd) FROM FileDetails fd WHERE fd.fileInfo.id = :fileInfoId")
+    Page<FileDetails> findPageByFileInfoId(@Param("fileInfoId") int fileInfoId, Pageable pageable);
 
     /**
      * Whether any revision claims this storage key - what the sweeper asks before deleting the

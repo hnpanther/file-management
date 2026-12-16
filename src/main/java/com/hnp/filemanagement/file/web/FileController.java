@@ -315,17 +315,22 @@ public class FileController {
     //FILE_INFO_PAGE
     @PreAuthorize("hasAuthority('FILE_INFO_PAGE') || hasAuthority('ADMIN')")
     @GetMapping("file-info/{id}")
-    public String getFileInfoPage(@AuthenticationPrincipal UserDetailsImpl userDetails, @PathVariable("id") int fileInfoId, Model model) {
+    public String getFileInfoPage(@AuthenticationPrincipal UserDetailsImpl userDetails,
+                                  @PathVariable("id") int fileInfoId,
+                                  @RequestParam(value = "revPage", required = false) Integer revPage,
+                                  Model model) {
 
         int principalId = userDetails.getId();
-        globalGeneralLogging.detail("fileInfo Page with id=" + fileInfoId);
+        globalGeneralLogging.detail("fileInfo Page with id=" + fileInfoId + (revPage == null ? "" : " revPage=" + revPage));
 
-        FileInfoDTO fileInfoDTO = fileService.getFileInfoDtoWithFileDetails(fileInfoId, principalId);
+        FileService.FileRevisionsPage page = fileService.getFileInfoPage(fileInfoId, PageRequests.number(revPage), principalId);
+        FileInfoDTO fileInfoDTO = page.file();
         model.addAttribute("file", fileInfoDTO);
-        // The file's metadata is its newest revision's (roadmap 12.2) - the highest version, the last made.
-        model.addAttribute("currentMetadata", fileInfoDTO.getFileDetailsDTOS().stream()
-                .max(java.util.Comparator.comparing(FileDetailsDTO::getVersion).thenComparing(FileDetailsDTO::getId))
-                .map(FileDetailsDTO::getMetadata).orElse(null));
+        model.addAttribute("currentRevision", page.currentRevision());
+        model.addAttribute("revisionsPage", page.revisions());
+        model.addAttribute("totalRevisions", page.revisions().totalElements());
+        // The file's metadata is its newest revision's (roadmap 12.2) - always the current revision, whatever page is open.
+        model.addAttribute("currentMetadata", page.currentRevision() == null ? null : page.currentRevision().getMetadata());
         // The file's own history, for whoever may read the history at all - asked only then.
         if (holds(userDetails, "FILE_HISTORY_PAGE")) {
             model.addAttribute("history", fileHistoryService.ofFile(fileInfoDTO.getExternalId()));
@@ -334,11 +339,15 @@ public class FileController {
         if (holds(userDetails, "FILE_DOWNLOADS_PAGE")) {
             model.addAttribute("downloads", fileDownloadService.ofFile(fileInfoId, principalId));
         }
-        // How each revision's contents were read (2.16.0) - for whoever looks after the reading, as the
-        // status page is; one statement for every revision, asked only then.
+        // How each shown revision's contents were read (2.16.0) - for whoever looks after the reading, as the
+        // status page is; one statement for the page's revisions, asked only then.
         if (holds(userDetails, "CONTENT_EXTRACTION_PAGE")) {
-            model.addAttribute("readings", contentExtractionService.readingsOf(
-                    fileInfoDTO.getFileDetailsDTOS().stream().map(FileDetailsDTO::getId).toList()));
+            java.util.LinkedHashSet<Integer> shownIds = new java.util.LinkedHashSet<>();
+            if (page.currentRevision() != null) {
+                shownIds.add(page.currentRevision().getId());
+            }
+            fileInfoDTO.getFileDetailsDTOS().forEach(fd -> shownIds.add(fd.getId()));
+            model.addAttribute("readings", contentExtractionService.readingsOf(java.util.List.copyOf(shownIds)));
             model.addAttribute("contentSearchEnabled", contentExtractionService.searchEnabled());
         }
         return "file-management/files/file-info-page.html";

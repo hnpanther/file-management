@@ -180,7 +180,7 @@
                                 <form th:if="${c.folders() == 0}" sec:authorize="hasAuthority('DELETE_FOLDER_CLASS') || hasAuthority('ADMIN')"
                                       th:action="@{/settings/folder-classes/{id}/delete(id=${c.id()})}" method="post" class="inline">
                                     <button type="submit" class="btn btn-danger btn-sm"
-                                            th:attr="onclick=|return confirm('${#messages.msg('folderClass.deleteConfirm')}')|">
+                                            th:attr="data-confirm=#{folderClass.deleteConfirm}" onclick="return confirm(this.dataset.confirm)">
                                         <i class="bi bi-trash" aria-hidden="true"></i>
                                         <span th:text="#{action.delete}">حذف</span>
                                     </button>

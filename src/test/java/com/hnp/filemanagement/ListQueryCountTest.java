@@ -1,5 +1,10 @@
 package com.hnp.filemanagement;
 
+import com.hnp.filemanagement.file.domain.FileDetailsDTO;
+import com.hnp.filemanagement.file.domain.FileInfoDTO;
+import com.hnp.filemanagement.file.domain.FileService;
+import com.hnp.filemanagement.file.domain.FileUploadDTO;
+import com.hnp.filemanagement.folder.domain.Folder;
 import com.hnp.filemanagement.folder.domain.TagGroupService;
 import com.hnp.filemanagement.identity.domain.ApiKeyService;
 import com.hnp.filemanagement.identity.domain.OnlineUserService;
@@ -71,6 +76,8 @@ class ListQueryCountTest extends DatabaseSupport {
     private OnlineUserService onlineUserService;
     @Autowired
     private SessionRegistry sessionRegistry;
+    @Autowired
+    private FileService fileService;
 
     private Statistics statistics;
 
@@ -166,9 +173,50 @@ class ListQueryCountTest extends DatabaseSupport {
             OnlineUserService.OnlinePage page = statements(1, () -> onlineUserService.page(null));
             assertThat(page.sessions()).isGreaterThanOrEqualTo(ROWS * 2);
             assertThat(page.users()).filteredOn(OnlineUserService.OnlineUser::known).hasSizeGreaterThanOrEqualTo(ROWS);
+            // Issue 127: a smaller page fetches only that page's accounts, still in one query.
+            OnlineUserService.OnlinePage slice = statements(1, () -> onlineUserService.page(null, "", 0, 2));
+            assertThat(slice.users()).hasSize(2);
+            assertThat(slice.totalUsers()).isGreaterThanOrEqualTo(ROWS);
         } finally {
             sessions.forEach(sessionRegistry::removeSessionInformation);
         }
+    }
+
+    @Test
+    @DisplayName("issue 127: the paged file page costs a fixed number of statements regardless of revision count")
+    void theFileRevisionsPage() {
+        User admin = TestData.user();
+        admin.getRoles().add(roleRepository.findByRoleNameIgnoreCase("ADMIN").orElseThrow());
+        admin = userRepository.save(admin);
+        Folder folder = FolderFixture.chain(folderRepository, tagGroupRepository, admin).tag();
+
+        String baseName = "qc-revs-" + TestData.nextSequence();
+        FileInfoDTO first = new FileInfoDTO();
+        first.setDescription("qc");
+        first.setFileNameDescription(baseName);
+        first.setFolderId(folder.getId());
+        first.setMultipartFile(new org.springframework.mock.web.MockMultipartFile("file", baseName + ".txt",
+                "text/plain", "v1".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        FileDetailsDTO created = fileService.createNewFile(first, admin.getId(), FileService.PRIVATE);
+        for (int v = 2; v <= 22; v++) {
+            FileUploadDTO next = new FileUploadDTO();
+            next.setFileId(created.getFileInfoId());
+            next.setFileName(baseName);
+            next.setFileNameWithoutExtension(baseName);
+            next.setVersion(v);
+            next.setType("version");
+            next.setFileDetailsDescription("v" + v);
+            next.setMultipartFile(new org.springframework.mock.web.MockMultipartFile("file", baseName + ".txt",
+                    "text/plain", ("v" + v).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+            fileService.createNewFileDetails(next, admin.getId());
+        }
+
+        int adminId = admin.getId();
+        // Fixed statements: file+folder+creator, role/access check, revisions page, count (no N+1 per revision).
+        FileService.FileRevisionsPage page0 = statements(4, () -> fileService.getFileInfoPage(created.getFileInfoId(), 0, adminId));
+        assertThat(page0.revisions().content()).hasSize(20);
+        assertThat(page0.revisions().totalElements()).isEqualTo(22);
+        assertThat(page0.currentRevision().getVersion()).isEqualTo(22);
     }
 
     /** Runs {@code call} on an empty persistence context and asserts how many statements it prepared. */

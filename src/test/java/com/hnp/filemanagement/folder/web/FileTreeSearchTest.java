@@ -137,6 +137,27 @@ class FileTreeSearchTest extends DatabaseSupport {
     }
 
     @Test
+    @DisplayName("issue 129: an exact-id match sorts first even when more than a page of files hold its digits")
+    void exactIdSortsFirstAheadOfManyNameMatches() throws Exception {
+        User creator = userRepository.save(TestData.user());
+        FileInfo target = fileInfoRepository.save(TestData.fileInfo(creator, chain.tag(), "zzz-target-" + TestData.nextSequence()));
+        int targetId = target.getId();
+        // Create 25 files whose names sort alphabetically before "zzz-target" and all contain targetId's digits.
+        for (int i = 0; i < 25; i++) {
+            fileInfoRepository.save(TestData.fileInfo(creator, chain.tag(),
+                    String.format("aaa-%02d-%d-noise", i, targetId)));
+        }
+
+        mockMvc.perform(get("/resource/files/tree/search")
+                        .param("query", String.valueOf(targetId))
+                        .with(user(principal(PermissionEnum.REST_SEARCH_FILE_TREE)))
+                        .header("X-Requested-With", "XMLHttpRequest")
+                        .accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].fileId").value(targetId));
+    }
+
+    @Test
     @DisplayName("the endpoint refuses someone without the permission")
     void refusesSomeoneWithoutThePermission() throws Exception {
         mockMvc.perform(get("/resource/files/tree/search")

@@ -83,7 +83,8 @@ public class GlobalGeneralLogging {
      * as often a national code or a person's name as a word; and the fragment of a file's name the
      * advanced search takes (12.8), for the same reason.
      */
-    private static final java.util.Set<String> MASKED_PARAMETERS = java.util.Set.of("metadata", "folderMetadata", "q", "name");
+    private static final java.util.Set<String> MASKED_PARAMETERS = java.util.Set.of(
+            "metadata", "folderMetadata", "q", "name", "uploader");
 
     /**
      * A path as it may be written down. A share link's token is the whole access to a file

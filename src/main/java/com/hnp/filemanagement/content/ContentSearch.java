@@ -2,6 +2,7 @@ package com.hnp.filemanagement.content;
 
 import com.hnp.filemanagement.folder.domain.FolderReadScope;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
@@ -19,13 +20,14 @@ import java.util.Map;
 public interface ContentSearch {
 
     /**
-     * A revision found: its file, its folder, how well it matched and on how many of its pages -
-     * {@code limited} when the query matched more pages than are ranked, and the answer comes from
-     * the newest of them.
+     * A revision found: its file, its folder, upload time, size, uploader, visibility, how well it matched
+     * and on how many of its pages - {@code limited} when the query matched more pages than are ranked, and
+     * the answer comes from the newest of them.
      */
     record Hit(int fileDetailsId, String fileDetailsExternalId, int version, String fileExtension, int fileId,
                String fileExternalId, String fileName, int lastVersion, int folderId, String folderName, String folderPath,
-               double rank, int pages, boolean limited, String metadata) {
+               double rank, int pages, boolean limited, String metadata,
+               Instant createdAt, long fileSize, String createdBy, boolean publicVisible) {
 
         @Override
         public String toString() {

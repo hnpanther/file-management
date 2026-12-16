@@ -8,6 +8,8 @@ import com.hnp.filemanagement.identity.persistence.UserRepository;
 import com.hnp.filemanagement.identity.security.ActiveUserSessions;
 import com.hnp.filemanagement.identity.security.ActiveUserSessions.SignedInSession;
 import com.hnp.filemanagement.shared.exception.InvalidDataException;
+import com.hnp.filemanagement.shared.util.SearchTerms;
+import com.hnp.filemanagement.shared.web.PageRequests;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -20,6 +22,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
@@ -50,6 +53,9 @@ public class OnlineUserService {
     /** A session whose last request is this recent is in use now. */
     public static final Duration ACTIVE = Duration.ofMinutes(5);
 
+    /** Accounts shown per page of online users (issue 127). */
+    public static final int DEFAULT_PAGE_SIZE = 30;
+
     /** One session as the page shows it; {@code current} the one this page was asked from. */
     public record OnlineSession(String handle, Instant signedInAt, Instant lastRequest, String address, String browser,
                                 String userAgent, boolean current, boolean active) {
@@ -71,8 +77,13 @@ public class OnlineUserService {
         }
     }
 
-    /** Everyone signed in, the latest used first, with the totals above the list. */
-    public record OnlinePage(List<OnlineUser> users, int sessions, long activeUsers, long activeMinutes) {
+    /**
+     * One page of signed-in accounts, newest request first, with the global totals above the list
+     * unchanged across pages or searches (issue 127).
+     */
+    public record OnlinePage(List<OnlineUser> users, int totalUsers, int filteredUsers, int sessions,
+                             long activeUsers, long activeMinutes, int page, int pageSize, int totalPages,
+                             String search) {
     }
 
     private final ActiveUserSessions activeUserSessions;
@@ -90,38 +101,104 @@ public class OnlineUserService {
         this.clock = clock;
     }
 
-    /** Everyone signed in now, with their accounts in one statement (none when nobody is). */
+    /** First page of everyone signed in now, with their accounts in one statement (none when nobody is). */
     public OnlinePage page(String currentSessionId) {
+        return page(currentSessionId, "", 0, DEFAULT_PAGE_SIZE);
+    }
+
+    /**
+     * One page of signed-in accounts, newest request first, optionally filtered by username or full name
+     * (issue 127). Totals reflect everyone signed in on this instance regardless of page or search.
+     */
+    public OnlinePage page(String currentSessionId, String search, int requestedPage, int requestedSize) {
         List<SignedInSession> sessions = activeUserSessions.signedIn();
         String current = ActiveUserSessions.handleOf(currentSessionId);
         Instant activeSince = Instant.now(clock).minus(ACTIVE);
+        String term = search == null ? "" : search.strip();
+        int pageSize = PageRequests.size(requestedSize, DEFAULT_PAGE_SIZE);
+        int pageNumber = PageRequests.number(requestedPage);
 
         Map<Integer, List<SignedInSession>> byUser = sessions.stream()
                 .collect(Collectors.groupingBy(SignedInSession::userId, LinkedHashMap::new, Collectors.toList()));
-        Map<Integer, OnlineAccount> accounts = byUser.isEmpty() ? Map.of()
-                : userRepository.findOnlineAccounts(byUser.keySet(), FixedRole.ADMIN.roleName()).stream()
-                .collect(Collectors.toMap(OnlineAccount::id, Function.identity(), (a, b) -> a));
+        int totalUsers = byUser.size();
+        if (totalUsers == 0) {
+            return new OnlinePage(List.of(), 0, 0, 0, 0, ACTIVE.toMinutes(), 0, pageSize, 0, term);
+        }
 
-        List<OnlineUser> users = new ArrayList<>();
-        byUser.forEach((userId, theirs) -> {
-            List<OnlineSession> rows = theirs.stream()
+        List<UserBucket> buckets = new ArrayList<>(totalUsers);
+        long activeUsers = 0;
+        for (Map.Entry<Integer, List<SignedInSession>> entry : byUser.entrySet()) {
+            List<SignedInSession> sorted = entry.getValue().stream()
                     .sorted(Comparator.comparing(SignedInSession::lastRequest).reversed())
+                    .toList();
+            Instant lastRequest = sorted.getFirst().lastRequest();
+            boolean active = sorted.stream().anyMatch(s -> !s.lastRequest().isBefore(activeSince));
+            if (active) {
+                activeUsers++;
+            }
+            buckets.add(new UserBucket(entry.getKey(), sorted.getFirst().username(), lastRequest, active, sorted));
+        }
+        buckets.sort(Comparator.comparing(UserBucket::lastRequest).reversed()
+                .thenComparing(UserBucket::sessionUsername, String.CASE_INSENSITIVE_ORDER));
+
+        Map<Integer, OnlineAccount> accounts;
+        List<UserBucket> matched;
+        if (term.isEmpty()) {
+            matched = buckets;
+            int totalPages = (matched.size() + pageSize - 1) / pageSize;
+            int clampedPage = Math.min(pageNumber, Math.max(0, totalPages - 1));
+            int from = clampedPage * pageSize;
+            int to = Math.min(from + pageSize, matched.size());
+            List<UserBucket> slice = matched.subList(from, to);
+            List<Integer> pageIds = slice.stream().map(UserBucket::userId).toList();
+            accounts = pageIds.isEmpty() ? Map.of()
+                    : userRepository.findOnlineAccounts(pageIds, FixedRole.ADMIN.roleName()).stream()
+                    .collect(Collectors.toMap(OnlineAccount::id, Function.identity(), (a, b) -> a));
+            return new OnlinePage(toUsers(slice, accounts, current, activeSince), totalUsers, matched.size(),
+                    sessions.size(), activeUsers, ACTIVE.toMinutes(), clampedPage, pageSize, totalPages, term);
+        }
+
+        String escaped = SearchTerms.escapeLike(term);
+        String upperTerm = term.toUpperCase(Locale.ROOT);
+        accounts = userRepository.findOnlineAccountsMatching(byUser.keySet(), escaped, FixedRole.ADMIN.roleName())
+                .stream().collect(Collectors.toMap(OnlineAccount::id, Function.identity(), (a, b) -> a));
+        matched = buckets.stream()
+                .filter(b -> accounts.containsKey(b.userId())
+                        || (b.sessionUsername() != null && b.sessionUsername().toUpperCase(Locale.ROOT).contains(upperTerm)))
+                .toList();
+        int totalPages = matched.isEmpty() ? 0 : (matched.size() + pageSize - 1) / pageSize;
+        int clampedPage = totalPages == 0 ? 0 : Math.min(pageNumber, totalPages - 1);
+        int from = clampedPage * pageSize;
+        int to = Math.min(from + pageSize, matched.size());
+        List<UserBucket> slice = from < to ? matched.subList(from, to) : List.of();
+        return new OnlinePage(toUsers(slice, accounts, current, activeSince), totalUsers, matched.size(),
+                sessions.size(), activeUsers, ACTIVE.toMinutes(), clampedPage, pageSize, totalPages, term);
+    }
+
+    private record UserBucket(int userId, String sessionUsername, Instant lastRequest, boolean active,
+                              List<SignedInSession> theirs) {
+    }
+
+    private static List<OnlineUser> toUsers(List<UserBucket> buckets, Map<Integer, OnlineAccount> accounts,
+                                            String current, Instant activeSince) {
+        List<OnlineUser> users = new ArrayList<>(buckets.size());
+        for (UserBucket bucket : buckets) {
+            List<OnlineSession> rows = bucket.theirs().stream()
                     .map(session -> new OnlineSession(session.handle(), session.signedInAt(), session.lastRequest(),
                             session.address(), BrowserNames.describe(session.userAgent()), session.userAgent(),
                             session.handle().equals(current), !session.lastRequest().isBefore(activeSince)))
                     .toList();
-            OnlineAccount account = accounts.get(userId);
-            users.add(new OnlineUser(userId,
-                    account == null ? theirs.getFirst().username() : account.username(),
+            OnlineAccount account = accounts.get(bucket.userId());
+            users.add(new OnlineUser(bucket.userId(),
+                    account == null ? bucket.sessionUsername() : account.username(),
                     account == null ? null : fullNameOf(account),
                     account != null,
                     account != null && account.administrator(),
                     account != null && account.enabled() == 1,
-                    rows.getFirst().lastRequest(),
+                    bucket.lastRequest(),
                     rows));
-        });
-        users.sort(Comparator.comparing(OnlineUser::lastRequest).reversed().thenComparing(OnlineUser::username));
-        return new OnlinePage(users, sessions.size(), users.stream().filter(OnlineUser::active).count(), ACTIVE.toMinutes());
+        }
+        return users;
     }
 
     /**
