@@ -1,0 +1,39 @@
+# PostgreSQL 18.7 for file-management.
+#
+#   cp .env.example .env            # set POSTGRES_PASSWORD and data path - never committed
+#   docker compose up -d
+#
+# The database is initialized with UTF-8 and ICU's root locale (und) so upper() folds all of
+# Unicode and names sort consistently; migration V3.0 refuses a database whose upper() folds only
+# ASCII.
+
+name: file-management-db
+
+services:
+  postgres:
+    image: postgres:18.7
+    container_name: file-management-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-file_management}
+      POSTGRES_USER: ${POSTGRES_USER:-file_management}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      # UTF-8 + ICU root locale: required by V3.0 for Unicode case-folding and sorting.
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale-provider=icu --icu-locale=und --locale=en_US.utf8"
+      TZ: ${TZ:-Asia/Tehran}
+    ports:
+      # Loopback by default; set POSTGRES_BIND in .env when the application runs on another host.
+      - "${POSTGRES_BIND:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      # PostgreSQL 18 keeps its data directory under /var/lib/postgresql/18/docker.
+      - ${POSTGRES_DATA_DIR:-./data}:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "5"

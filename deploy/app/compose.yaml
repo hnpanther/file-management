@@ -1,0 +1,51 @@
+# file-management application container.
+#
+#   cp .env.example .env            # database URL, passwords, storage directories - never committed
+#   docker compose build
+#   docker compose up -d
+#
+# Expects PostgreSQL (deploy/db) to be reachable at FILEMANAGEMENT_DB_URL. On Linux hosts where
+# PostgreSQL runs on the same machine, host.docker.internal is mapped via extra_hosts below.
+
+name: file-management
+
+services:
+  app:
+    build:
+      context: ../..
+      dockerfile: deploy/app/Dockerfile
+    image: file-management/app:${APP_IMAGE_TAG:-latest}
+    container_name: file-management-app
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      JAVA_OPTS: ${JAVA_OPTS:--Xms256m -Xmx1g -Dfile.encoding=UTF-8}
+      FILEMANAGEMENT_PORT: ${FILEMANAGEMENT_PORT:-8122}
+      FILEMANAGEMENT_DB_URL: ${FILEMANAGEMENT_DB_URL:?set FILEMANAGEMENT_DB_URL in .env}
+      FILEMANAGEMENT_DB_USERNAME: ${FILEMANAGEMENT_DB_USERNAME:-file_management}
+      FILEMANAGEMENT_DB_PASSWORD: ${FILEMANAGEMENT_DB_PASSWORD:?set FILEMANAGEMENT_DB_PASSWORD in .env}
+      FILEMANAGEMENT_BASE_DIR: /opt/file-management/files/
+      FILEMANAGEMENT_LOG_PATH: /opt/file-management/logs
+      FILEMANAGEMENT_UPLOAD_TEMP_DIR: /opt/file-management/upload-tmp
+      FILEMANAGEMENT_TIME_ZONE: ${FILEMANAGEMENT_TIME_ZONE:-Asia/Tehran}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "${APP_BIND:-0.0.0.0}:${FILEMANAGEMENT_PORT:-8122}:${FILEMANAGEMENT_PORT:-8122}"
+    volumes:
+      - ${FILES_DIR:-./data/files}:/opt/file-management/files
+      - ${LOGS_DIR:-./data/logs}:/opt/file-management/logs
+      - ${UPLOAD_TEMP_DIR:-./data/upload-tmp}:/opt/file-management/upload-tmp
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:$${FILEMANAGEMENT_PORT:-8122}/actuator/health/readiness | grep -q UP"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "5"

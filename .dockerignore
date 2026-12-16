@@ -1,0 +1,14 @@
+.git
+.idea
+.claude
+.vscode
+target
+node_modules
+TempFiles
+logs
+deploy
+docs
+template
+*.md
+package.json
+package-lock.json

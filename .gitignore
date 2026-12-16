@@ -60,3 +60,9 @@ deploy/seaweedfs/s3.json
 ### Tika - the host's own environment file, and a downloaded model
 deploy/tika/.env
 deploy/tika/tessdata/
+
+### Database and application deployment - host-local env and data, never committed
+deploy/db/.env
+deploy/db/data/
+deploy/app/.env
+deploy/app/data/

@@ -5,7 +5,7 @@
 	<parent>
 		<groupId>org.springframework.boot</groupId>
 		<artifactId>spring-boot-starter-parent</artifactId>
-		<version>4.1.1</version>
+		<version>4.2.0</version>
 		<relativePath/> <!-- lookup parent from repository -->
 	</parent>
 	<groupId>com.hnp</groupId>
@@ -35,20 +35,14 @@
 		     cores, 7.5 minutes in one, 6.2 in two, 5.3 in three. Two leave the machine usable;
 		     -DforkCount=3 when it is idle. The scale profile runs in one, so that its times are its own. -->
 		<forkCount>2</forkCount>
-		<springdoc.version>3.1.0</springdoc.version>
-		<tika.version>3.3.2</tika.version>
+		<springdoc.version>3.3.0</springdoc.version>
+		<tika.version>3.4.0</tika.version>
 		<!-- The S3 client of the object-store backend (roadmap Phase 4). Its BOM keeps every
 		     module of the SDK on one version. -->
-		<aws.sdk.version>2.55.8</aws.sdk.version>
+		<aws.sdk.version>2.60.4</aws.sdk.version>
 		<!-- Boot 3.2.1 pins Testcontainers 1.19.3, which predates Docker context support and
 		     cannot find a Docker Desktop daemon that only exposes dockerDesktopLinuxEngine. -->
 		<testcontainers.version>1.21.4</testcontainers.version>
-		<!-- Spring Boot 4.1.1 manages Tomcat 11.0.24, which carries three CRITICAL advisories:
-		     CVE-2026-65905 (DIGEST replay), CVE-2026-65182 (incorrect authorization) and
-		     CVE-2026-68525 (FORM authentication authorization) - the last one applies directly,
-		     this application authenticates with a form. All three are fixed in 11.0.25.
-		     Drop this override once the managed version reaches 11.0.25 or later. -->
-		<tomcat.version>11.0.25</tomcat.version>
 	</properties>
 	<dependencyManagement>
 		<dependencies>
