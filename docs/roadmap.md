@@ -16,7 +16,7 @@ working, and to depend only on what came before.
 | 5 | Folder tree: read-only view, then drag-and-drop | 3, 4 | view **done**; the move it needs **done** (7.2 step 5d, 1.4.0); the drag handlers are what is left |
 | 6 | Two-tier authorization: endpoint permissions + inherited folder access | 5.1 | **done**; enforcement switched on per installation, after the grants exist |
 | 7 | Nested folders replace the taxonomy; the four levels become tags | 6 | **done** (`V2.8` 1.3.0, `V2.9` 1.4.0): the taxonomy is gone, the folder is the structure at any depth up to a limit, and it is created, renamed, moved and deleted from the explorer |
-| 8 | IMS: controlled documents, a form builder and approval workflow | 7 | planned |
+| 8 | IMS: controlled documents, a form builder and approval workflow; widened 2026-12-17 by the IMS specification to audit and corrective action (CAPA) first, then processes, indicators, risks, change and compliance | 7, 13.3 | planned: the gap analysis and the order written (8.11 - 8.23), the owner's decisions wanted first (8.21) |
 | 9 | API keys, an S3-style API v2, Actuator and OpenAPI | 6 | **done** |
 | 10 | After 1.4.0: sharded storage, download from the explorer, recursive delete, `Profiles` with a quota, share links | 7, 9 | **done** (1.5.0) |
 | 11 | Searching the contents of files: text from documents, OCR of scans and images, drawings and diagrams | 4 (for the backfill) | planned |
@@ -51,6 +51,13 @@ given its class and the rules applied below it, the roles given their class gran
 deployment guide. The one-off page of 2.16.1 is gone. Alongside: watch `/settings/content-extraction` and the Tika
 host, and once the backfill is done measure the tables and look at the failures - what decides whether 11.4 (the
 lexicon gate) is wanted.
+
+**Planned on 2026-12-17**, two requests written up, no code: **the IMS specification** - audit and corrective
+action first, linked to the documents stored here, then the rest of an integrated management system - as Phase 8
+widened, with a gap analysis from the code and an order ([8.11 - 8.23](#811-the-ims-specification-of-2026-12-17));
+and **spreadsheets handed to n8n** - an upload that starts a workflow and gets its outcome back - mostly
+configuration on 2.19.0's webhooks
+([13.20](#1320-spreadsheets-handed-to-n8n-an-upload-starts-a-workflow-its-result-comes-back--planned-2026-12-17)).
 
 2.19.0 is written: **webhooks** (13.18, `V3.21`) - a subscription on a folder (and what is below it, the folder
 alone, or a class) is sent each change to its files - an upload, a version, a delete into the bin, a restore, a purge,
@@ -279,8 +286,12 @@ wrong has one cause:
 5. **Phase 13 - what a store of documents is expected to have** ([the assessment](#phase-13--before-ims-what-a-store-of-documents-is-expected-to-have-assessed-2026-10-15),
    2026-10-15): a recycle bin first, a backup proven by a restore, then notifications and check-out - which
    Phase 8 stands on - Office documents seen in the browser, a virus scan, a report of access, monitoring.
-6. **Phase 8 - IMS** (controlled documents, forms on `jsonb`), when it is wanted - after 13.3 and 13.4, with
-   13.5 (retention) as part of its controlled documents.
+6. **Phase 8 - IMS**, as widened on 2026-12-17 ([8.11 - 8.23](#811-the-ims-specification-of-2026-12-17)): the
+   owner's decisions first (8.21), then a foundation that builds 13.3 with it (8.15), audit and CAPA (8.16, 8.17),
+   the legacy report (8.18), a pilot; controlled documents (8.19, with 13.5) after them.
+   Beside it and independent of it, **spreadsheets handed to n8n**
+   ([13.20](#1320-spreadsheets-handed-to-n8n-an-upload-starts-a-workflow-its-result-comes-back--planned-2026-12-17)):
+   configuration on 2.19.0 first, a release only for what its pilot shows is missing.
 7. **Issues 18 and 19** - one REST surface and coarse permission verbs - one release of their own,
    whenever the permission model is taken up; both rename permissions and migrate their rows.
 8. **Deferred by decision**: CI (step 3 below). And the operational leftovers: the credentials
@@ -1922,7 +1933,7 @@ tag is not a place.
 
 ### 7.5 What this unblocks
 
-[Phase 8](#phase-8--ims-controlled-documents-forms-and-approval) — document lifecycle, forms and an
+[Phase 8](#phase-8--ims-controlled-documents-audit-and-corrective-action-forms-and-approval) — document lifecycle, forms and an
 approval workflow — all attach to a folder. Building them against the taxonomy first would mean
 writing them twice.
 
@@ -1933,11 +1944,18 @@ the API contract and upload authorisation have all been moved across rather than
 
 ---
 
-## Phase 8 — IMS: controlled documents, forms and approval
+## Phase 8 — IMS: controlled documents, audit and corrective action, forms and approval
 
 A form is filled in, it goes through an approval workflow, and what comes out the other side is a
 controlled document — an آیین‌نامه, a procedure, a work instruction. A form builder defines those
 forms rather than each one being a hand-written page.
+
+**Widened on 2026-12-17.** The organisation's IMS specification (8.11) asks for more than controlled documents:
+audits and their findings, corrective actions and their effectiveness, and after them processes, indicators,
+risks, change management and legal requirements - with **audit and corrective action (CAPA) as the first
+release**, linked to the documents and revisions already stored here. Sections 8.0 - 8.10 stand as the plan for
+controlled documents, forms and approval; 8.11 - 8.23 add the rest, say where the specification and this
+application disagree and what is recommended (8.13), and set one order for all of it (8.23).
 
 ### 8.0 The thing to understand before designing anything
 
@@ -2110,6 +2128,317 @@ to see, and it belongs on `workflow_task`, not on the folder grant.
 **Done when:** a form defined in the builder can be filled in, routed for approval, and — on approval
 — produce a numbered revision of a controlled document that lands in the right folder, is visible to
 exactly the people the folder grants allow, and leaves an audit trail from submission to approval.
+
+### 8.11 The IMS specification of 2026-12-17
+
+**What arrived.** *IMS SRS and Agent Implementation Guide*, version 2.0 (English edition), written for the
+organisation's integrated management system and addressed to the team and to coding agents. It is kept outside this
+repository - it quotes a real internal audit report - and is cited below as *SRS §n*.
+
+**What it asks**, in one paragraph: an IMS module **inside this application** (its ADR-IMS-001), not a second
+system. This application stays the owner of the tree, the documents, their revisions, the files, their access and
+the search; IMS owns its own records - audit programmes and sessions, findings, corrective and improvement cases,
+their tasks and effectiveness, and later processes, indicators (KPI), stakeholders, risks, management of change
+(MOC), legal requirements and communications. Its golden rule: **a finding, a risk, a KPI or a task is a record, never
+a folder or a file**; where it concerns a document it links the document, and for evidence the **exact revision**.
+Its first release is **audit and CAPA**, with links to the documents already stored here; document control (codes,
+effective and superseded revisions) comes third. Its test fixture is a real report: the internal audit of Dey 1404,
+117 rows - 2 major and 44 minor nonconformities, 52 opportunities for improvement, 16 positive observations, 3 rows
+that refer to other reports.
+
+**Where it agrees with this phase already**: 8.0's "not a parallel world"; 8.5's pinned versions (a submission pins
+its form, an instance its workflow, a finding its revision); 8.8's Jalali interface and no digital signature without
+a legal requirement; 8.7's "the right to decide belongs to the task".
+
+**What it adds that 8.0 - 8.10 did not have**: records that are not documents, and access to them by organisational
+unit rather than by folder (8.14); tasks with deadlines, extensions, delegation and reminders (8.15); issued reports
+and exports (8.16); an import of a legacy report with a person's approval (8.18).
+
+**What it asks first is a gap analysis from the code, before any code.** 8.12 is that analysis.
+
+### 8.12 Gap analysis: what the specification needs, and what is here
+
+REUSE - used as it is; EXTEND - an existing part changed; NEW - built; DEFER - not in the first releases.
+
+| SRS | Needed | Here today | Decision |
+|---|---|---|---|
+| REUSE-01 | the document tree | `folder` (`Folder`, `FolderService`, `FolderLevelService`), folder classes (Phase 14) | **REUSE**. IMS's processes and organisational units are not the tree, and are not modelled in it |
+| REUSE-02, DMS-INT-02 | a document's and a revision's identity, kept through renames and moves | `file_info` / `file_details`, each with an `external_id` (1.8.0); versions and formats; a rename or a move changes no id and moves no byte ([arch.md](arch.md#what-each-operation-touches)) | **REUSE**. A link stores the file's and the revision's ids; resolving one checks that the revision belongs to the file. DOC-AC-09 already holds |
+| REUSE-03, DMS-INT-01 | finding a document to link, through access | name search (trigram, `SearchKey`), content search (`ContentSearch`), the advanced search (12.8), the folder chooser | **REUSE** as the link's picker. IMS records are filtered in SQL on their own columns and **never put into the content index** |
+| REUSE-04, DMS-INT-04 | document access, everywhere a document is shown | endpoint permissions (`PermissionEnum`), folder and class grants (`FolderAccessService`, `GrantedFolderPath`, `ReadScopeSql`), [access.md](access.md) | **REUSE** for every linked document. The access to IMS records themselves is **NEW** (8.14) |
+| REUSE-05, CORE-02 | users, sign-in, roles | `app_user` (`User`; `personel_code` is the HR reference), roles as data (`RoleService`, `FixedRole`), Active Directory, `sign_in_event`, the password policy (13.14) | **REUSE**; the user's organisational unit is **NEW** (CORE-01) |
+| REUSE-06, DMS-INT-03 | evidence files: upload, checksum, preview, download | `FileService.store` through `StorageWriter`, the upload policy, SHA-256 and the integrity scrubber (13.2), check-out (13.4), downloads recorded (2.7.0) | **REUSE**: evidence is a file stored in a folder and linked - no attachment store of IMS's own |
+| REUSE-07 | a trail of what was done | `action_history` (every mutation), `file_history` (every change to a file), `file_download`, `sign_in_event` | **REUSE** for documents; a record's own history is **NEW** (8.15) |
+| REUSE-07, WF-01..14 | tasks, an inbox, deadlines, reminders | none: notifications are 13.3 (planned), the workflow is 8.6 (planned) | **NEW, once, shared** (8.15) - by IMS first, by 8.6's document approval after |
+| REUSE-07, REP | reports and exports | `report` (`Report`, `ReportRepository`'s scope in the statement, Jalali months, CSV through `ReportController.quoted`) | the pattern **REUSED**; PDF and `xlsx` exports **NEW** (8.16) |
+| REUSE-08 | the interface, migrations, deployment | Thymeleaf, Persian in `messages.properties`, the self-hosted Jalali date picker, Flyway `V3.x`, one jar ([deployment.md](deployment.md)) | **REUSE**: no second application, no second front end |
+| WF-07, WF-13, §5.4 | reminders and integration out of the transaction, without duplicates | the outbox and its worker (`WebhookOutbox`, `WebhookDispatcher`: written in the change's transaction, claimed with `SKIP LOCKED`, retried); nightly jobs (`TrashPurge`, `ClassPathCheck`) | the pattern **REUSED** (8.15) |
+| CORE-01 | organisational units | none | **NEW** (8.15) |
+| CORE-03 | standards, editions, clauses | none | **NEW** (8.15) |
+| CORE-04, 05 | basic data with stable keys | none (the content kinds are the only catalogue) | **NEW** (8.15) |
+| CORE-06 | codes issued atomically | none - a document code is a file name a person types, unique per folder (8.9) | **NEW** (8.15) |
+| CORE-07 | Jalali dates, one time zone, a work calendar | `JalaliDate`, the `Clock` bean's zone (`filemanagement.time-zone`) | **REUSE**; holidays and working days **NEW** |
+| CORE-08, §16.3 | other systems | webhooks (13.18), v1, API keys; n8n | **REUSE** for n8n and the ERP; CMMS and TSR **DEFER** until their APIs are known |
+| DMS-INT-05, 06 | a revision requested from a task, and its publication seen | none; a new revision is a `REVISION_CREATED` history event | **EXTEND** with controlled documents (8.19); until then IMS reads the revision when a task is verified |
+| DMS-INT-07, DOC-AC-04 | a revision used as evidence is never lost | a delete goes to the bin (13.1) and can be restored; `TrashPurge` removes rows and bytes after the retention period, **checking nothing that refers to them** | **EXTEND**: the purge skips what an IMS record links (8.15) - the one change to an existing path in the first release |
+| DOC (§8) | effective and superseded revisions, a code unique everywhere, periodic review, obsolescence, distribution | the two gaps of 8.9 | **EXTEND** (8.19), with retention (13.5) |
+| AUD-03 | checklists and a question bank | none; the specification calls it a proposal and its source has no question bank | **DEFER** |
+| AUD-06 | auditor evaluation | none | **DEFER** to the second audit release, until its scoring rule is decided (TBD-09) |
+
+### 8.13 Where the specification and this application differ - the decisions recommended
+
+The specification says its names and technologies are illustrative and that the repository decides (SRS §1.0,
+§16.1). Each row is a recommendation for the IMS owner and this application's owner to accept or change; accepted,
+it is the ADR the specification asks for.
+
+| # | Topic | The specification | Recommended | Why |
+|---|---|---|---|---|
+| 1 | Front end | React, a REST API under `/api/v1/ims` | **Thymeleaf pages**, as every page here; a JSON API only where a machine needs one (KPI measurements from n8n, later), under `/api/v1/ims/...` with v1's conventions (external ids, problem details) | one interface, one security model (session, CSRF), one build; a second front end is a second application |
+| 2 | Roles | seventeen named roles | **permissions** in `PermissionEnum`, in `IMS_*` groups; the seventeen become roles an administrator makes by copying (`RoleService.copyRole`); who acts on a record - the session's auditor, the task's assignee - is **participation on the record**, not a role | only `ADMIN` and `USER` are fixed, reset at every start (`DataInitializer.reconcile`); a role means "may use this function", a participation "may act on this one" (8.7) |
+| 3 | Workflow | configurable definitions with parallel stages, quorum, escalation (WF-01..14) | **three parts**: (a) the lifecycles of a programme, a session, a finding, a case **fixed in code** - a state, commands, guards - as SRS §7.4 lists them; (b) **one shared task service** - inbox, deadlines, extensions, delegation, reminders, escalation (8.15); (c) 8.6's editable workflow kept for **document approval and forms** | a case's lifecycle is the standard's (ISO's), not a department's choice: as editable data it invites a case stranded by an edit. Quorum is the effectiveness assessment's rule (8.17), escalation the task service's job; neither needs a BPMN engine - 8.6's line holds |
+| 4 | Order | audit and CAPA first, document control third | **the same**, on a foundation (8.15); controlled documents (8.10's first step) after | linking a finding to a stored revision needs only ids that exist; controlled documents need policy not yet decided (TBD-10, TBD-11); the organisation's test is its audit report |
+| 5 | Persistence | a separate schema, perhaps | **the same schema**, tables prefixed `ims_` (the shared `task` and `notification` without it), one Flyway sequence | one migration history, real foreign keys to `file_info`, `file_details`, `app_user`; a second schema on the same database buys nothing (SRS §16 allows either) |
+| 6 | Identifiers | UUID or bigint | **a `bigint` id inside, an `external_id` UUID in every URL and API, a display code beside** (`AUD-1404-003`) | the reason for 1.8.0: sequential ids in URLs let anyone count and walk the records; CORE-06 asks the display code to be separate |
+| 7 | Access to records | unit, process and case scope, and confidentiality | **8.14** - a unit tree with grants of the folder grants' shape, and participation | the nearest thing here; one more tree, not a third kind of model |
+| 8 | Search | an optional global IMS search | IMS records filtered in SQL on their columns; **nothing added to the content index** | the specification forbids a second index; the content search is the documents' |
+| 9 | Signatures | a decision (TBD-23) | none: an approval is a recorded decision (8.8) | until a legal requirement is stated |
+| 10 | Switching it off | the DMS works with IMS on or off (NFR-19) | `filemanagement.ims.enabled`, off by default: no menu, the IMS routes 404, its jobs idle; **the purge guard stays on** | the guard protects links already made, whatever the switch says |
+
+### 8.14 Access to IMS records: endpoint permissions, a unit scope, and participation
+
+A finding or a case is not in a folder, so a folder grant cannot say who reads it. Giving each unit a folder to carry
+its access was considered and **rejected**: a folder grant means "may read these files", and the same grant would
+then mean two things at once.
+
+* **The first tier is unchanged**: a permission per endpoint, `@PreAuthorize` on the handler, `IMS_*` groups on the
+  role page. `ADMIN` holds every one of them by itself.
+* **The second tier is a unit scope.** `org_unit` carries a materialised `path` as `folder` does;
+  `ims_role_unit_grant(role_id, org_unit_id, include_below, verb)` - `READ` or `WRITE`, the unit alone or with every
+  unit below it - is a path prefix, as a folder grant is. Every list, count, report, export and autocomplete puts
+  the reader's scope **in the statement** (`ImsScopeSql`, written as `ReadScopeSql` is): never a filter in Java,
+  never the readable units' ids in an `IN` (issue 114). A record is in the scope of its owner unit and of the units
+  it concerns.
+* **Participation**: a person named on a record - the lead auditor and auditors of a session, a case's owner, a
+  task's assignee, its verifier, a member of an effectiveness committee - reaches that record, read in the same
+  statement. A person given a task in another unit's case sees **the task and the summary of the case it needs**,
+  never the case whole (SEC-05).
+* **Confidentiality**: a record is `ORDINARY`, `CONFIDENTIAL` or `HIGHLY_CONFIDENTIAL`; above ordinary it needs a
+  permission (`IMS_READ_CONFIDENTIAL`, `IMS_READ_HIGHLY_CONFIDENTIAL`) **and** the scope.
+* **A linked document is always checked as a document**: on the page, in a list, in an export and in an issued
+  report, each linked file goes through `requireReadAccess` for the reader. Who may not read it sees «سند محدود» -
+  no name, no folder, no snippet, no link (DOC-LINK). Linking needs read access to the revision. **A link grants
+  nothing.**
+* **Independence** (SEC-06): who carried out a task does not verify it, and does not assess the case's
+  effectiveness, where the policy forbids it - a guard in the command, its policy a setting (TBD-07).
+* **History is read, never written, by anybody** - an administrator included.
+
+### 8.15 The foundation (IMS-1): what every module stands on
+
+Built once, before audit; the tasks and the notifications are used later by 8.6's document approval too.
+
+| Part | Tables | The rules | Why |
+|---|---|---|---|
+| **Organisational units** (CORE-01) | `org_unit` (code, name, `parent_id`, `path`, active, effective dates), `app_user.org_unit_id` | edited on `/settings/org-units`; a rename keeps the code; a unit in use is deactivated, never deleted; read from Active Directory's `department` at sign-in **only if** TBD-19 says AD is the source | access (8.14), ownership and every report are by unit |
+| **Standards and clauses** (CORE-03) | `ims_standard`, `ims_standard_edition`, `ims_clause` (edition, parent, code, title) | a clause belongs to its edition - a composite foreign key, not only a check in Java; unique (edition, code) | a finding cites "ISO 9001:2015 §7.5"; an edition replaced does not rewrite the old findings |
+| **Basic data** (CORE-04, 05) | `ims_lookup` (type, stable key, `label_fa`, `label_en`, active, order) | a value in use is deactivated, never deleted (a restricting foreign key); the Persian labels are **data**, not `messages.properties` | the organisation's lists change without a release; the code tests keys, never labels |
+| **Codes** (CORE-06) | `ims_number_sequence` (scope key, last value) | issued by `UPDATE … SET last_value = last_value + 1 … RETURNING` in the record's transaction; a unique constraint on every code; never `MAX() + 1` | two programmes made at once must not share a code (DOC-AC-01); a rollback leaves a gap, which is allowed |
+| **Work calendar** (CORE-07) | `ims_holiday` (date, title) | deadlines in working or calendar days, as each rule says (TBD-28); times are `Instant`s, the zone the `Clock`'s, Jalali through `JalaliDate` | a deadline of "ten working days" over Nowruz |
+| **Tasks** (WF-03..11) | `work_task` (subject type and id, kind, title, assignee - a user, or a role within a unit -, status, priority, `original_due`, `current_due`, `version`), `work_task_extension`, `work_task_delegation` | statuses `OPEN`, `IN_PROGRESS`, `SUBMITTED`, `VERIFIED`, `RETURNED`, `CANCELLED`; **overdue is computed, never stored**; the original deadline is never changed - an extension is requested, decided and recorded; a delegate acts in their own name, "for" the absent person | one inbox for every module (§5: "no duplicate inbox systems"); package `task`, not under `ims` |
+| **The inbox and notifications** (13.3, §5.4) | `notification` (user, kind, subject, link, created, read, a unique `dedupe_key`) | written in the change's transaction; reminders by a job that claims due reminders with `SKIP LOCKED`, unique on (task, kind, offset), so a restart never sends one twice (WF-13); the offsets a setting until TBD-28; the text names the record, its owner and its deadline - never confidential content; e-mail later, through an outbox as the webhooks' | **13.3 is built here**, as part of this step: an inbox nobody else uses would be written twice |
+| **Document links** (DOC-LINK, DMS-INT-02) | `ims_document_link` (subject type and id, `file_info_id`, `file_details_id`, purpose `EVIDENCE` / `REQUIREMENT` / `RELATED` / `REMEDIATION_OUTPUT`, `raw_reference`, who, when) | evidence names a revision; a subject-level link may name the file alone; the revision must belong to the file; the linker must read it; a legacy document that cannot be identified is a `raw_reference` and a follow-up task, **never a guess** | the specification's central link, with nothing copied |
+| **The purge guard** (DMS-INT-07) | none | `TrashPurge` - by hand and at night - **skips** a file or revision an `ims_document_link` names, says so on the bin page («ارجاع‌شده در IMS») and in the purge's detail; a delete into the bin stays allowed (it can be restored); a link to something in the bin shows «در سطل بازیافت» to whoever may see the bin | evidence pinned to revision 01 must outlive revision 02 and every purge (DOC-AC-04) |
+| **A record's history** (WF-06, NFR-08) | `ims_record_event` (subject, command, state before and after, actor, API key, reason, the fields changed before and after as `jsonb`, time) | append-only: no code path updates or deletes a row; every mutation also in `action_history`, as every endpoint here | an approved finding or a closed case must show who changed what and why |
+| **Permissions and the switch** | `PermissionEnum` constants in `IMS_*` groups; `filemanagement.ims.enabled` | the four things of every endpoint (CLAUDE.md); a menu «سامانه مدیریت یکپارچه» only when on | NFR-19 |
+| **Packages** | `ims.org`, `ims.standard`, `ims.lookup`, `ims.numbering`, `ims.link`, later `ims.audit`, `ims.capa`, ...; `task` and `notification` beside `file` and `folder` | IMS reaches documents through their services - `FileService`, `FolderAccessService`, `FileHistoryService` - never through their repositories | SRS §16: no module reads another's tables |
+
+**Size**: 3 - 4 weeks, of which 13.3 is 4 - 6 days.
+
+### 8.16 Audit (IMS-2)
+
+* **The records**: `ims_audit_programme` (code, Jalali year, type `INTERNAL` / `EXTERNAL`, scope, objectives, planned
+  range, coordinator, status `DRAFT` → `SUBMITTED` → `APPROVED` → `IN_PROGRESS` → `COMPLETED`, or `CANCELLED`, a
+  revision for an approved change) with its units, processes and standard editions; `ims_audit_session` (programme,
+  code, units, planned and actual times, status `PLANNED` → `IN_PROGRESS` → `REVIEW_PENDING` → `REPORT_APPROVED` →
+  `COMPLETED`, or `CANCELLED`); `ims_auditor` (a user, or an external person), its qualifications, and
+  `ims_auditor_assignment` (session, auditor, `LEAD` / `MEMBER`).
+* **The finding**: `ims_finding` (session, code, `original_row_number`, type `MAJ` / `MIN` / `OFI` / `PO` /
+  `REFERENCE`, units, title, description, the requirement breached, `original_source_text`, status `DRAFT` →
+  `SUBMITTED` → `APPROVED`, or `RETURNED` with a reason, or `WITHDRAWN`, reviewer and note, confidentiality);
+  `ims_finding_reference` (edition, clause - or the raw text where the mapping is not certain); evidence through
+  `ims_document_link`.
+* **Rules**: the classification is the auditor's and the lead auditor's, never a rule's; `REFERENCE` is never
+  counted as a nonconformity; an approved finding changes only by an **amendment** with a reason, the earlier text
+  kept in its history; the finding's status is not its case's (8.17); a session completed is not its cases closed.
+* **The issued report**: `ims_audit_report_revision` (session or programme, revision, a **frozen snapshot** as
+  `jsonb` - the units', standards' and clauses' names as they were, the row order, the team, the form code
+  `FR-PLD-SE-005` and its revision - issued when and by whom, and the file). The rendered report is **stored as a
+  file** in a folder the installation names (`filemanagement.ims.report-folder-id`), through `FileService.store`: a
+  version per revision, under that folder's grants, in the content search, in the history - no second store. A
+  revision after publication needs a reason, and the earlier one stays (AUD-05). The live status of the cases is
+  shown beside the report, never inside its snapshot (AUD-AC-07).
+* **Exports**: `xlsx` (a streaming writer - a new dependency, decided when this step begins) and PDF. **A PDF in
+  Persian is the hard part** (shaping, right to left, mixed digits): the report is rendered as HTML from a Thymeleaf
+  template and converted by 13.9's converter (Gotenberg) - one converter for both needs. Until 13.9 is there: `xlsx`,
+  and the browser's printing of the HTML page.
+* **Pages**: `/ims/audits` (the programmes, a Jalali year's calendar), a programme with its sessions, a session in
+  tabs - the record, the team, the findings, the report, the history.
+* **Deferred**: checklists (AUD-03) and the auditor's evaluation (AUD-06), until TBD-09.
+* **Acceptance**: AUD-AC-01 to 09.
+
+**Size**: 3 - 4 weeks.
+
+### 8.17 Corrective action and improvement - CAPA (IMS-3)
+
+* **The case**: `ims_action_case` (code, type `NONCONFORMITY` / `IMPROVEMENT` / ..., severity `MAJ` / `MIN`,
+  priority, owner unit and person, the problem, the immediate correction, the review's decision and its reason,
+  whether MOC is required, the effectiveness criteria, status, `version`); `ims_action_case_source` (case, source
+  type, source id) - **unique on the source** where the policy is one case per finding, so creating a case from a
+  finding twice, or on a retry, gives the same case (CAPA-AC-01, AUD-AC-06; TBD-04 says whether several findings may
+  share one); `ims_root_cause` (case, author, the author's role, method, text) - each person's analysis kept apart;
+  `ims_case_decision`.
+* **Its tasks are `work_task`s** (8.15) with the case as subject, and `ims_task_verification` (task, verifier,
+  decision, reason, time). **100 % progress is not verified; a task verified does not close its case** (CAPA-AC-03:
+  row 113, a major finding with five independent actions).
+* **Effectiveness**: `ims_effectiveness_assessment` (case, round, due date, criteria, decision `EFFECTIVE` /
+  `INEFFECTIVE` / `NEEDS_REVIEW`, the weighted score computed on the server, who approved), and
+  `ims_effectiveness_score` (reviewer, weight, score, comment, absent). Not final while a required score is missing;
+  the threshold and the quorum are settings until TBD-08 - never a number assumed.
+* **The lifecycle**, as SRS §7.4: `DRAFT` → `SUBMITTED` → `UNDER_REVIEW` → `ACTION_REQUIRED` (or `DEFERRED`, or
+  `NO_ACTION_REQUIRED` - generally for an improvement, with a reason and an approval) → `IN_PROGRESS` →
+  `PENDING_VERIFICATION` → `PENDING_EFFECTIVENESS` → `CLOSED`; an ineffective result or a reopening → `REOPENED` →
+  `ACTION_REQUIRED`, the earlier rounds kept. **Each transition is a command** (`POST /ims/cases/{id}/submit`, ...),
+  never an edit of the status (WF-12); each checks its guards on the server and the record's `version` (two people
+  at once: the second is told, not overwritten).
+* **Closing re-checks everything**: every mandatory task verified or cancelled with a reason, the effectiveness
+  approved, the required MOC and document revisions done (CAPA-07). By default a nonconformity is **never closed by
+  a "no action" decision** (SRS §7.4, the conservative default).
+* **From a finding**: approved `MAJ` and `MIN` → a corrective case; `OFI` → an improvement case for the committee;
+  `PO` and `REFERENCE` → none. Automatic or by a button, as TBD-04 decides.
+* **Acceptance**: CAPA-AC-01 to 10.
+
+**Size**: 3 - 4 weeks. IMS-2 and IMS-3 may be released together, if the owner wants the first audit to run end to end
+in one go (the specification's Phase 2 exit).
+
+### 8.18 The legacy report imported (IMS-4)
+
+**Inside the application, never through n8n (13.20)**: the specification asks for the source kept with its hash, a
+dry run, a person's mapping and approval, and provenance per row (SRS §21.1) - an import is a record of its own here,
+not a workflow somewhere else.
+
+* The source PDF stored as a file in an IMS folder (its SHA-256 is computed as it is stored). Its table **turned into
+  a spreadsheet by a person** and checked against the PDF - parsing one report's PDF tables in the application is not
+  worth what it costs.
+* `ims_import_batch` (kind `LEGACY_AUDIT_REPORT`, the source revision, status `DRY_RUN` → `APPROVED` → `IMPORTED`,
+  or `DISCARDED`, the counts, who) and `ims_import_row` (page, `original_row_number`, the raw fields as `jsonb`, the
+  mapped ones, warnings, state); unique on (source revision, page, row), so the same report is never imported twice.
+* **The dry run** shows the counts by type - expected 117: 2, 44, 52, 16 and 3 - and every unit, standard or clause it
+  could not map; a person maps them (the mapping kept for the next report); approved, it is imported in one
+  transaction. **Nothing invented**: no root cause, no date of action, no auditor of a row, no closure - what the
+  report does not say stays empty, and the cases are opened by people afterwards.
+* The report regenerated from the imported rows and compared with the PDF: the order, the texts, the counts.
+* Reading `xlsx` needs the same dependency as 8.16's export.
+
+**Size**: a week.
+
+### 8.19 Document control - the gaps only (IMS-5)
+
+8.10's first step, with the specification's DOC requirements:
+
+* `controlled_document` over `file_info` - a code unique **system-wide**, issued by 8.15's numbering in the form
+  `<TYPE>-<UNIT>-<SUBUNIT>-<SERIAL>` (`FR-PLD-SE-005`), its type, its owner unit; `document_revision` over
+  `file_details` - `DRAFT` → `IN_REVIEW` → `APPROVED` → `EFFECTIVE` → `SUPERSEDED` / `OBSOLETE`.
+* **One effective revision per document** - a partial unique index `WHERE status = 'EFFECTIVE'`; a publication
+  supersedes and makes effective **in one transaction** (DOC-AC-02, 03); the effective one stays effective until its
+  successor is published.
+* Periodic review and its reminder through 8.15's tasks; obsolescence keeps the archive; **retention (13.5) with it**.
+* A revision **requested from a CAPA task** (DMS-INT-05): `document_request` (`CREATE` / `REVISE` / `OBSOLETE`, the
+  reason, the revision it starts from), linked to the task; the task's verification reads the revision's state
+  (DMS-INT-06) - the publication tells the case nothing by itself, the verifier decides.
+* **Vocabulary**: `REVISION_PUBLISHED` in the file history means *made public* (a public link), not *effective* -
+  in Persian «عمومی» and «نافذ», never one word for both.
+* Then 8.10's steps 2 - 4: the form builder, 8.6's editable approval, the other document types.
+
+### 8.20 After the first releases (IMS-6 and on)
+
+Each is its own release, in the owner's order, and each **reuses** 8.15 - its cases are `ims_action_case`s, its
+tasks `work_task`s, its documents links, its history `ims_record_event`; none brings an inbox or a store of its own.
+
+* **Processes and SIPOC** (PROC): `ims_process`, `ims_process_version` (pinned by what cites it), its units, its
+  documents linked.
+* **Indicators** (KPI): a definition, its versions (formula, limits), its periods - one per (indicator, period),
+  unique - its measurements and deviations; a missing measurement found by a job is a case's source (`KPI_MISSING`).
+  Measurements may come from a sheet through 13.20 - n8n calling `/api/v1/ims/kpi/...` with the sheet's revision as
+  the measurement's source - once TBD-13 says where each indicator comes from.
+* **Stakeholders, risks and opportunities** (a versioned assessment method), **management of change** (its six
+  sections; affected documents as `document_request`s), **legal requirements and compliance**, **communications**,
+  **management reports**.
+* **CMMS, TSR, the ERP**: `ims_external_reference` (record, provider, external id, the state of the sync) when their
+  APIs are known (TBD-20) - a work order closed is never proof of effectiveness.
+
+### 8.21 Decisions: those the repository answers, and those wanted from the IMS owner
+
+**Answered from the code** (the specification asks them because it could not see it):
+
+| TBD | Answer |
+|---|---|
+| 31 - structure | one Spring Boot jar (Java 25), Thymeleaf, PostgreSQL 18, Flyway, packages by feature ([arch.md](arch.md)) |
+| 32 - document and revision ids | `bigint` and an external UUID for each; a revision is a `file_details` row whose bytes never change; the current one is the highest version; a rename or a move changes no id; a delete goes to the bin, a purge removes it after the retention period |
+| 33 - approval, inbox, obsolescence, numbering, review, distribution | none of them is there (8.12) |
+| 34 - the access model | endpoint permissions, and folder and class grants (`READ` / `WRITE`) on roles, users and keys, inherited down the tree; no access per file; every list, search and download in the reader's scope ([access.md](access.md)) |
+| 35 - files, preview, index, notifications | `StorageWriter`, the content queue, the webhook outbox - reused as 8.15 says; notifications do not exist (13.3) |
+| 36 - users, organisation, audit trail | users and the trail complete; **no organisational structure** |
+| 37 - referenced revisions after a change of access | kept by the purge guard (8.15); shown only to whoever may read them (8.14) |
+| 38 - tests, baseline, switches | `./mvnw verify` against containers, `-Pscale` before a release, a switch per feature; **a staging environment is the operators' to name** |
+
+**Wanted from the IMS owner, before the step that needs it** - unanswered, a rule becomes a setting with no default
+that pretends to be policy, or the step waits; it is never invented (SRS §24):
+
+| Before | Decisions |
+|---|---|
+| IMS-1 | TBD-19 (the source of units and who belongs to which - Active Directory or a page), TBD-10 (code formats), TBD-28 (the work calendar, working or calendar days, escalation) |
+| IMS-2 | TBD-01 (who approves a programme and a report), TBD-02 (audit types, rescheduling), TBD-24 and TBD-30 (what reports count, who may export), TBD-09 (only for the deferred evaluation) |
+| IMS-3 | TBD-03 (MAJ and MIN deadlines), TBD-04 (a case per finding, or merged), TBD-05 (deferring or rejecting an OFI), TBD-06 (root cause method), TBD-07 (verifier independence), TBD-08 (effectiveness quorum, weights, threshold), TBD-16 (when MOC is required - only if it gates a case in the first release) |
+| IMS-4 | TBD-25, TBD-26 and TBD-27 (the historical forms, the three referenced reports, the report's start date and clause mapping) |
+| IMS-5 | TBD-10, TBD-11 (publication, review, obsolescence, retention), TBD-29 |
+
+### 8.22 Tests
+
+* **The regression the specification asks for (DMS-REG) is mostly this suite already**: `TrashExclusionTest`,
+  `FolderClassAccessTest`, `LargeTreeTest`, `ListQueryCountTest`, `SearchIndexTest`, the content search's tests,
+  `BlobStoreContractTest`. `./mvnw verify` and `-Pscale` before every IMS release, and the suite run with IMS
+  switched on and off.
+* **New**: the unit scope against a random tree and an oracle, as `FolderClassAccessTest` does for classes; a linked
+  document never disclosed - no name, folder or snippet on a page, a list, an export or an issued report - to a
+  reader without its folder; the purge guard; codes issued by many threads at once, none twice; a case created from
+  a finding on a retry, once; every lifecycle's transitions, allowed and refused, from one table (SRS §7.4);
+  independence; two people on one record (the `version`); a reminder job stopped and started again, nothing sent
+  twice; **the Dey 1404 fixture** - a dry run of 117 rows, by type, the three references not counted as findings.
+  All with a fixed `Clock`.
+* **At size** (`@Tag("scale")`): an inbox and a case list at 100,000 tasks over 500 units, in a reader's scope, the
+  statements counted.
+
+### 8.23 The order, and what "done" is
+
+1. **IMS-0, before any code** (days): the owner accepts or changes 8.13 - which then is the ADR - and answers 8.21's
+   decisions for IMS-1 and IMS-2; the Dey 1404 report is turned into its spreadsheet.
+2. **IMS-1, the foundation** (8.15, with 13.3) - 3 - 4 weeks. Released with IMS switched off in production; the purge
+   guard and the inbox are live, and the inbox serves the rest of the application too.
+3. **IMS-2, audit** (8.16) - 3 - 4 weeks.
+4. **IMS-3, CAPA** (8.17) - 3 - 4 weeks; with IMS-2 as one release, if the owner wants it so.
+5. **IMS-4, the legacy report** (8.18) - a week; then the first use: the Dey 1404 report imported and its cases opened
+   by the people whose cases they are.
+6. **A pilot**: one audit programme through a real cycle, before anything else is built.
+7. **IMS-5, controlled documents** (8.19, with 13.5), then 8.10's steps 2 - 4.
+8. **IMS-6 and on** (8.20), in the owner's order.
+
+It comes after the release of what is on `feat/document-store` (13.2, 13.4, 13.14), and keeps the rule of
+2026-10-17: one large change in production at a time. 13.20 is independent of it, and its step 0 can run first.
+
+**Done when** (the first release): an audit programme is planned, a session held, a finding recorded against an
+exact revision of a document already stored here, reviewed and approved, the report issued as a file in its folder;
+a case opened from the finding, its tasks done, verified and assessed effective, and the case closed - each step by
+the person whose step it is, within their scope, each in the record's history; and the rest of the application
+behaves exactly as before with IMS switched off.
 
 ---
 
@@ -4556,12 +4885,16 @@ needs underneath it, and are cheaper built first than inside it.
 | 13.17 | **Encryption at rest**, the operators' (below) | a disk taken is a disk read | none | the operators' |
 | 13.18 | **Webhooks**: a call to n8n or the ERP when a file is uploaded, deleted, restored or moved beneath a folder, as S3's event notifications (below) - **written in 2.19.0** | asked for: n8n lists folders over and over to find what changed | `webhook`, `webhook_delivery` (`V3.21`) | 4-6 days |
 | 13.19 | **The folders as a drive in Windows Explorer** (WebDAV): browse, open, save as a new version, drag in and out, delete to the bin - as the person, with their access (below) | asked for; nothing to install on a computer | a lock, a scratch area | 6-9 days |
+| 13.20 | **Spreadsheets handed to n8n**: an `xlsx` uploaded in a folder starts an n8n workflow, its outcome written back to the revision; then, if the pilot asks, a record of the processing, a "send for processing" button, the uploader told (below) | asked for (2026-12-17); most of it is configuration on 13.18 | none at step 0; `file_processing` at step 1 | a day, then 3-4 + 2-3 days |
 
 **The proposed order**: 13.1 (the most risk removed for the least work), 13.2 with the rest of Phase 4,
 then 13.3 and 13.4 (Phase 8 stands on them), 13.9 and 13.6 (both the queue-and-worker shape the
 content reading already has), 13.7 and 13.8; then Phase 8 - controlled documents first, with 13.5 as
 part of them. 13.10 - 13.13 as asked; 13.14 and 13.15 soon after 13.1 (small, and much risk removed for their
 size); 13.16 and 13.17 with the operators; 13.18 once 2.18.0 is deployed - it sends the bin's events too. 13.19 with 13.4 (Office will not edit without a lock).
+13.20's step 0 as soon as 2.19.0 is in production with webhooks switched on; its later steps after its pilot. **13.3 is
+now built inside Phase 8's foundation (8.15)**, not before it, so that the inbox is written once for IMS and for the
+rest of the application.
 
 ### 13.1 A recycle bin — written in 2.18.0 (2026-10-21; planned 2026-10-18)
 
@@ -5146,6 +5479,142 @@ a file dragged in, one dragged out, one deleted, a Word document opened and save
 
 **Meanwhile, for one or two people**: the S3 surface mounted as a drive (rclone `mount`, Mountain Duck) with an S3
 key granted the folders they need - written up in `docs/api-s3.md` when asked; never a key per person for everyone.
+
+### 13.20 Spreadsheets handed to n8n: an upload starts a workflow, its result comes back — planned (2026-12-17)
+
+**The need.** People upload Excel files - a list to import, a sheet of figures, a batch of rows for the ERP - and
+each one should start an n8n workflow that reads it and does something with it: writes rows into another system,
+checks them, makes a report. Whoever uploaded it wants to know, afterwards, whether it was done and what was wrong
+with the rows that were not.
+
+**Most of it is already here, and the first step is configuration, not a release.** 2.19.0's webhooks
+([13.18](#1318-webhooks-a-call-to-another-system-when-something-happens-in-a-folder--written-in-2190-2026-10-31-planned-2026-10-28))
+send an upload in a folder, by any way, to an address, signed, at least once; v1 gives n8n the exact revision's bytes
+by its external id and lets it write a result back into the revision's metadata, conditioned; the file page shows
+that metadata, and the advanced search (12.8) finds files by it. What is missing is a **record** of the processing
+(today it would be a person-editable document), a **button** to ask for it again, and **telling the person** -
+each a small step below, built only if the pilot shows it is wanted. The order is deliberate: a release written
+before anyone has used the configured flow would guess at what the status page needs.
+
+#### Step 0 - the flow, configured on 2.19.0 (no release)
+
+| Part | What | Why so |
+|---|---|---|
+| **The folders** | one folder per kind of operation, e.g. `Imports/<operation>/Inbox` and `Imports/<operation>/Results`; with several of them, a folder class (Phase 14) `ImportOperation` with that template | the subscription, the grants and the results all follow the folder; a class lets one subscription cover every operation's `Inbox` |
+| **n8n's key** | an API key of its own (`V1`), granted `READ` on `Inbox` and `WRITE` on `Results`, with `API_DOWNLOAD_FILE`, `API_GET_METADATA`, `API_SET_METADATA` and `API_SAVE_NEW_FILE`; and an upload policy of its own (12.7) for what it writes back | what n8n did is recorded as n8n's (2.3.0) and can be told from a person's; a key reaches nothing it was not granted |
+| **The subscription** | `/settings/webhooks`: scope the `Inbox` (or the class), events `FILE_CREATED` and `REVISION_CREATED`, extensions `xlsx, xls, csv`, **n8n's own key under "not the events of these API keys"** | a new version of a sheet is processed like a new sheet; n8n's own uploads and metadata writes never come back to it ([the loop](webhooks.md#a-loop)) |
+| **The operators** | `filemanagement.webhooks.enabled=true`; n8n's host in `filemanagement.webhooks.allowed-hosts` (`http` allowed for it inside the network) | webhooks are off until switched on, and call no host that was not named |
+| **n8n: receive** | a Webhook node (POST, raw body), the signature checked ([webhooks.md](webhooks.md#checking-it-is-genuine)) or the subscription's Header Auth, a repeat dropped by `X-FM-Event-Id` (n8n's data table or its database), and **an answer at once** - the work after it | delivery is at least once and times out after 10 s; a slow answer is a retry, and a retry is a second run |
+| **n8n: read** | the bytes of **the revision the event names**: `GET /api/v1/files/file-details/{fm.file.objects[].revisionExternalId}/download` - never the latest, never by key | a newer version uploaded meanwhile must not be processed in this one's name; a folder renamed meanwhile changes every key below it, never an external id |
+| **n8n: process** | *Extract From File* (xlsx), the sheet's header row checked against the operation's template, the rows validated, the work done; binary data on disk (`N8N_DEFAULT_BINARY_DATA_MODE=filesystem`) | a large sheet held in n8n's memory is what makes n8n fall over, not the application |
+| **n8n: the target** | written idempotently - upserted by the revision's external id and the row's number | a repeated delivery, a retried run or a sheet uploaded twice must not write its rows twice |
+| **n8n: answer back** | the outcome into the revision's metadata under one key, read first and written with `If-Match` (below); rows refused, if any, as a sheet `<name>-errors.xlsx` uploaded to `Results` with the source revision's external id in its metadata | the metadata `PUT` replaces the whole document: without `If-Match`, n8n would erase what the person typed when uploading |
+
+**The outcome in the metadata** - one key per operation, so that two workflows on one file do not overwrite each
+other, and only a summary:
+
+```json
+{
+  "processing": {
+    "salary-import": {
+      "status": "DONE",
+      "finishedAt": "2026-12-17T08:00:00Z",
+      "rows": 120,
+      "refused": 3,
+      "errorsFile": "6d0e…",
+      "run": "n8n execution 48213"
+    }
+  }
+}
+```
+
+`status` one of `RUNNING`, `DONE`, `DONE_WITH_ERRORS`, `REJECTED` (the sheet is not the operation's template),
+`FAILED` (the workflow broke). **Never a row's content** - a cell may hold a national code or a salary, and
+metadata is shown on the file page to whoever reads the folder (the rule of `MetadataRules`); refused rows go into
+the errors file, which sits in `Results` under the grants that folder has. The files still waiting are found by the
+advanced search: `Inbox`, with `{"processing":{"salary-import":{"status":"FAILED"}}}`. A file never answered for
+has no such key, and no search finds an absence - which is one reason for step 1.
+
+**What this flow does not promise, said to the people who use it**: the order of two uploads (a later sheet can be
+processed first - `fm.historyId` says which came first, if order matters to the operation); processing at once (a
+retry waits a minute, then five, up to a day); an answer while uploading (the sheet is accepted first and checked
+after - a wrong template is `REJECTED` in its metadata, not refused at the upload).
+
+**The pilot**: one operation, one `Inbox`, the people who asked for it, two weeks; then what they missed decides
+which of the steps below come, and in what order.
+
+#### Step 1 - a record of the processing, not a document anyone may edit (if the pilot keeps it)
+
+**Why**: in the metadata the outcome is a document a person with `WRITE` on the folder can change on the file page -
+`DONE` typed over `FAILED` - and nothing in the list says a file failed without opening it or searching.
+
+* `V3.x`: `file_processing` - one row per revision and **operation**: `file_details_id`, `operation` (a key, e.g.
+  `salary-import`), `status` (`REQUESTED`, `RUNNING`, `DONE`, `DONE_WITH_ERRORS`, `REJECTED`, `FAILED`), the
+  counts, a message for the person (at most 500 characters, never a row's content), `result_file_id`, the receiver's
+  run id, `requested_at`, `updated_at`, `updated_by_api_key_id`; unique on (`file_details_id`, `operation`).
+* v1: `PUT /api/v1/files/file-details/{fileDetailsId}/processing/{operation}` - n8n reports a status; permission
+  `API_REPORT_PROCESSING`, `WRITE` on the revision's folder (`folderAccessService.requireWriteAccess`); a status
+  never goes back from a final one except by a new request (step 2). `GET` of the same, and of a file's every
+  operation.
+* Recorded in the file's history (`FileEvent.PROCESSING_REPORTED`, through `FileHistoryService.record`) - which is
+  **not** a `WebhookEvent`, so reporting a result sends nothing.
+* Shown: on the file page, a row per operation with its status and the errors file; in the explorer, a mark on a
+  file whose latest revision failed or was rejected; a page `/files/processing` of what failed, by folder, a page
+  at a time, in the reader's scope (`ReadScopeSql`), never read whole.
+* The metadata convention of step 0 kept working: an installation that never calls the new endpoint loses nothing.
+
+#### Step 2 - "send for processing" on a file (if people need to ask again, or to choose the operation)
+
+**Why**: today a sheet is processed only when it is uploaded. A sheet that failed because the target system was
+down, or a sheet in a folder that is not an `Inbox`, has no way to be sent but uploading it again - a new version
+with the same bytes, which says nothing true about the file.
+
+* A subscription may declare **operations** it offers (a key and a Persian label: `salary-import`, «ورود حقوق»);
+  a file a subscription matches shows its operations as a button on the file page.
+* Pressing it records `FileEvent.PROCESSING_REQUESTED` through `FileHistoryService.record` - the one way an event is
+  born ([13.18](#1318-webhooks-a-call-to-another-system-when-something-happens-in-a-folder--written-in-2190-2026-10-31-planned-2026-10-28),
+  CLAUDE.md) - and a new `WebhookEvent.PROCESSING_REQUESTED` (`fm:ProcessingRequested`) carries `fm.request`:
+  the operation, who asked, and the revision. Sent only to the subscription that offers that operation.
+* The four things every endpoint has: `REQUEST_PROCESSING` in `PermissionEnum` (in the webhooks' group),
+  `@PreAuthorize`, `actionHistoryService.saveActionHistory`, a `globalGeneralLogging.detail` with the revision's id;
+  and `WRITE` on the file's folder - the request makes another system act in the file's name.
+* A request already waiting or running for the same revision and operation is refused, not queued twice.
+* With step 1, the request writes the row as `REQUESTED`; without it, only the event.
+
+#### Step 3 - telling the person who uploaded it (with 13.3)
+
+**Why**: the person who uploaded a sheet should not have to come back and look. This needs 13.3's inbox, and is
+written with it rather than before it: an e-mail sent from here today would be a second notification system to
+remove later.
+
+* When step 1's status becomes final, a notification to the revision's uploader - or to who asked (step 2) - with
+  the file, the operation, the status and the link to the errors file; never the message of a refused row.
+* A notification per final status, never per retry: the notification's key is (revision, operation, status).
+
+#### Not planned, and why
+
+* **Refusing a wrong sheet at the upload itself.** It needs a spreadsheet reader in the application (Apache POI;
+  `tika-core` detects a type and reads nothing), a template per folder, and a decision per operation of what
+  "wrong" means - and it puts a spreadsheet parser in the upload's request, which nothing else does. n8n already
+  checks the template and says `REJECTED`. Revisit only if a rejected sheet costs more than an upload again.
+* **The kinds of file per folder** (only `xlsx` in an `Inbox`). The upload policy is system-wide, per role or per
+  key (12.7), never per folder. A per-class kind list belongs to Phase 14's follow-ups if it is asked for; the
+  subscription's extension filter already keeps anything else from n8n.
+* **Rows of a sheet as records in this application.** This application stores documents; it does not become the
+  database of what is in them. The data of IMS (Phase 8) is imported inside the application, with a dry run and a
+  person's approval (8.18), never through this flow - the specification asks for provenance n8n does not keep.
+
+#### Tests (for steps 1 and 2)
+
+Step 1: a status reported by a key without `WRITE` on the folder refused; a final status not overwritten but by a
+new request; the history event recorded and **no** webhook delivery for it; the failed list in a reader's scope at
+20,000 files (`LargeTreeTest`'s shape) without a query per row (`ListQueryCountTest`); the explorer's mark costing
+no statement per row. Step 2: the request through every check (permission, folder access, a request already
+waiting); the delivery to the subscription offering the operation only, with `fm.request`; a rollback of the
+request leaving no delivery; a payload carrying no metadata value.
+
+**Size**: step 0 - a day with the person who writes the n8n workflow; step 1 - 3-4 days; step 2 - 2-3 days; step 3 -
+a day, on top of 13.3.
 
 ---
 
