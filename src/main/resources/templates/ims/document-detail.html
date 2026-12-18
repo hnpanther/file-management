@@ -12,7 +12,11 @@
         <div>
             <div class="page-kicker technical" dir="ltr" th:text="${doc.code() + ' · ' + doc.documentType()}"></div>
             <h1 th:text="${doc.title()}"></h1>
-            <p class="page-description" th:text="${(doc.ownerUnitName() != null ? 'واحد مالک: ' + doc.ownerUnitName() : '') + (doc.nextReviewDate() != null ? ' · بازنگری بعدی: ' + @jalali.format(doc.nextReviewDate()) : '')}"></p>
+            <p class="page-description">
+                <span th:if="${doc.ownerUnitName() != null}" th:text="${'واحد مالک: ' + doc.ownerUnitName()}"></span>
+                <span th:if="${doc.folderLabel() != null}" th:text="${' · پوشه DMS: ' + doc.folderLabel()}"></span>
+                <span th:if="${doc.nextReviewDate() != null}" th:text="${' · بازنگری بعدی: ' + @jalali.format(doc.nextReviewDate())}"></span>
+            </p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
             <span class="badge" th:classappend="${doc.status() == 'ACTIVE'} ? 'badge-success' : (${doc.status() == 'OBSOLETE'} ? 'badge-danger' : '')" th:text="${doc.status()}"></span>
@@ -39,44 +43,249 @@
         </div>
     </section>
 
-    <section class="card mb-5">
-        <div class="card-body">
-            <h2 class="mb-3 text-base font-semibold">بازنگری‌های سند (حداکثر یک نسخه EFFECTIVE در هر لحظه)</h2>
-            <p th:if="${#lists.isEmpty(revisions)}" class="text-sm text-ink-500">هنوز بازنگری‌ای ثبت نشده است.</p>
-            <table th:unless="${#lists.isEmpty(revisions)}" class="table">
-                <thead><tr><th>بازنگری</th><th>وضعیت</th><th>تاریخ نفوذ</th><th>فایل DMS</th><th>تغییرات</th><th>عملیات</th></tr></thead>
-                <tbody>
-                <tr th:each="r : ${revisions}">
-                    <td class="technical font-semibold" dir="ltr" th:text="${r.revisionLabel()}"></td>
-                    <td><span class="badge" th:classappend="${r.status() == 'EFFECTIVE'} ? 'badge-success' : (${r.status() == 'SUPERSEDED' or r.status() == 'OBSOLETE'} ? 'badge-danger' : '')" th:text="${r.status()}"></span></td>
-                    <td class="technical text-xs" dir="ltr" th:text="${r.effectiveFrom() != null ? @jalali.format(r.effectiveFrom()) : '-'}"></td>
-                    <td>
-                        <a th:if="${r.fileRef() != null and r.fileRef().accessible() and r.fileRef().fileInfoId() != null}"
-                           th:href="@{/files/file-info/{id}(id=${r.fileRef().fileInfoId()})}"
-                           class="text-brand-700 text-xs" th:text="${r.fileRef().fileName() + ' (v' + r.fileRef().version() + ')'}"></a>
-                        <span th:if="${r.fileRef() != null and !r.fileRef().accessible() and r.fileRef().fileDetailsId() != null}"
-                              class="text-xs text-ink-500 italic" th:text="#{ims.document.restricted}"></span>
-                    </td>
-                    <td class="text-xs" th:text="${r.changeSummary()}"></td>
-                    <td>
-                        <div class="flex flex-wrap gap-1">
-                            <form th:if="${r.status() == 'DRAFT'}" sec:authorize="hasAuthority('IMS_DOCUMENT_MANAGE') || hasAuthority('ADMIN')"
-                                  th:action="@{/ims/documents/{d}/revisions/{r}/submit(d=${doc.externalId()},r=${r.externalId()})}" method="post" class="inline">
-                                <button type="submit" class="btn btn-sm btn-outline-secondary">ارسال برای بررسی</button>
-                            </form>
-                            <form th:if="${r.status() == 'DRAFT' or r.status() == 'IN_REVIEW'}" sec:authorize="hasAuthority('IMS_DOCUMENT_PUBLISH') || hasAuthority('ADMIN')"
-                                  th:action="@{/ims/documents/{d}/revisions/{r}/approve(d=${doc.externalId()},r=${r.externalId()})}" method="post" class="inline">
-                                <button type="submit" class="btn btn-sm btn-secondary">تأیید</button>
-                            </form>
-                            <form th:if="${r.status() == 'APPROVED'}" sec:authorize="hasAuthority('IMS_DOCUMENT_PUBLISH') || hasAuthority('ADMIN')"
-                                  th:action="@{/ims/documents/{d}/revisions/{r}/publish(d=${doc.externalId()},r=${r.externalId()})}" method="post" class="inline">
-                                <button type="submit" class="btn btn-sm btn-primary">نافذسازی (EFFECTIVE)</button>
-                            </form>
+    <section class="mb-5 flex flex-col gap-4">
+        <div class="flex items-center justify-between">
+            <h2 class="text-base font-semibold">بازنگری‌ها و چرخه بررسی، تأیید و امضا (حداکثر یک نسخه EFFECTIVE)</h2>
+        </div>
+
+        <div th:if="${#lists.isEmpty(revisions)}" class="card">
+            <div class="card-body">
+                <p class="text-sm text-ink-500">هنوز بازنگری‌ای ثبت نشده است.</p>
+            </div>
+        </div>
+
+        <article th:each="r : ${revisions}" class="card">
+            <div class="card-body flex flex-col gap-4">
+                <div class="flex flex-wrap items-start justify-between gap-3 border-b border-ink-100 pb-3">
+                    <div class="min-w-0 flex-1">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="technical text-base font-bold text-ink-900" dir="ltr" th:text="${r.revisionLabel()}"></span>
+                            <span class="badge"
+                                  th:classappend="${r.status() == 'EFFECTIVE'} ? 'badge-success' : (${r.status() == 'SUPERSEDED' or r.status() == 'OBSOLETE'} ? 'badge-danger' : '')"
+                                  th:text="${r.status()}"></span>
+                            <span class="badge" th:text="${'دور بررسی ' + r.reviewCycle()}"></span>
+                            <span th:if="${r.hasReturnedSteps()}" class="badge badge-danger">برگشت داده شده برای اصلاح</span>
+                            <span th:if="${r.effectiveFrom() != null}" class="text-xs text-ink-500">
+                                تاریخ نفوذ: <span class="technical" dir="ltr" th:text="${@jalali.format(r.effectiveFrom())}"></span>
+                            </span>
                         </div>
-                    </td>
-                </tr>
-                </tbody>
-            </table>
+                        <p th:if="${r.changeSummary() != null}" class="mt-1 text-sm text-ink-700" th:text="${r.changeSummary()}"></p>
+                        <div class="mt-2 flex flex-wrap gap-4 text-xs">
+                            <span>
+                                فایل اولیه (بدون امضا):
+                                <a th:if="${r.fileRef() != null and r.fileRef().accessible() and r.fileRef().fileInfoId() != null}"
+                                   th:href="@{/files/file-info/{id}(id=${r.fileRef().fileInfoId()})}"
+                                   class="font-medium text-brand-700" th:text="${r.fileRef().fileName() + ' (v' + r.fileRef().version() + ')'}"></a>
+                                <span th:if="${r.fileRef() != null and !r.fileRef().accessible() and r.fileRef().fileDetailsId() != null}"
+                                      class="text-ink-500 italic" th:text="#{ims.document.restricted}"></span>
+                                <span th:if="${r.fileRef() == null or r.fileRef().fileDetailsId() == null}" class="text-ink-400">متصل نشده</span>
+                            </span>
+                            <span th:if="${r.signedFileRef() != null}">
+                                فایل نهایی امضاشده (Word):
+                                <a th:if="${r.signedFileRef().accessible() and r.signedFileRef().fileInfoId() != null}"
+                                   th:href="@{/files/file-info/{id}(id=${r.signedFileRef().fileInfoId()})}"
+                                   class="font-semibold text-emerald-700" th:text="${r.signedFileRef().fileName() + ' (v' + r.signedFileRef().version() + ')'}"></a>
+                                <span th:if="${!r.signedFileRef().accessible()}" class="text-ink-500 italic" th:text="#{ims.document.restricted}"></span>
+                            </span>
+                        </div>
+                    </div>
+
+                    <!-- Primary lifecycle actions for APPROVED / EFFECTIVE -->
+                    <div class="flex flex-wrap items-center gap-2">
+                        <form th:if="${(r.status() == 'APPROVED' or r.status() == 'EFFECTIVE') and r.fileRef() != null and r.fileRef().accessible() and r.fileRef().extension() != null and r.fileRef().extension().equalsIgnoreCase('docx')}"
+                              sec:authorize="hasAuthority('IMS_DOCUMENT_PUBLISH') || hasAuthority('ADMIN')"
+                              th:action="@{/ims/documents/{d}/revisions/{r}/stamp-signatures(d=${doc.externalId()},r=${r.externalId()})}"
+                              method="post" class="inline">
+                            <button type="submit" class="btn btn-sm btn-outline-secondary">
+                                <i class="bi bi-pen" aria-hidden="true"></i>
+                                <span>تولید نسخه نهایی Word با امضای تأییدکنندگان</span>
+                            </button>
+                        </form>
+                        <form th:if="${r.status() == 'IN_REVIEW' and (r.approvalSteps().isEmpty() or r.allActiveStepsApproved())}"
+                              sec:authorize="hasAuthority('IMS_DOCUMENT_PUBLISH') || hasAuthority('ADMIN')"
+                              th:action="@{/ims/documents/{d}/revisions/{r}/approve(d=${doc.externalId()},r=${r.externalId()})}"
+                              method="post" class="inline">
+                            <button type="submit" class="btn btn-sm btn-secondary">تأیید نهایی (APPROVED)</button>
+                        </form>
+                        <form th:if="${r.status() == 'APPROVED'}"
+                              sec:authorize="hasAuthority('IMS_DOCUMENT_PUBLISH') || hasAuthority('ADMIN')"
+                              th:action="@{/ims/documents/{d}/revisions/{r}/publish(d=${doc.externalId()},r=${r.externalId()})}"
+                              method="post" class="flex flex-wrap items-center gap-2">
+                            <label class="flex items-center gap-1 text-xs text-ink-600">
+                                <input type="checkbox" name="stampSignatures" value="true" checked>
+                                <span>درج خودکار امضاها در Word</span>
+                            </label>
+                            <button type="submit" class="btn btn-sm btn-primary">نافذسازی (EFFECTIVE)</button>
+                        </form>
+                    </div>
+                </div>
+
+                <!-- Returned notice banner -->
+                <div th:if="${r.returnedReason() != null and !r.returnedReason().isBlank()}"
+                     class="rounded-[var(--radius-card)] border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                    <strong>توضیح برگشت / اصلاح موردنیاز:</strong>
+                    <span th:text="${r.returnedReason()}"></span>
+                </div>
+
+                <!-- DRAFT Controls: edit attached file & submit to IN_REVIEW with approver list -->
+                <div th:if="${r.status() == 'DRAFT'}"
+                     sec:authorize="hasAuthority('IMS_DOCUMENT_MANAGE') || hasAuthority('IMS_DOCUMENT_PUBLISH') || hasAuthority('ADMIN')"
+                     class="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                    <div class="rounded-[var(--radius-card)] border border-ink-200 bg-ink-50/40 p-3">
+                        <h3 class="mb-2 text-xs font-semibold text-ink-800">ویرایش فایل یا شرح پیش‌نویس (پیش از ارسال به بررسی)</h3>
+                        <form th:action="@{/ims/documents/{d}/revisions/{r}/update-draft(d=${doc.externalId()},r=${r.externalId()})}"
+                              method="post" class="flex flex-col gap-2">
+                            <input type="text" name="changeSummary" th:value="${r.changeSummary()}" class="form-control !py-1.5 text-xs" placeholder="شرح تغییرات">
+                            <select name="fileDetailsId" class="form-control !py-1.5 text-xs">
+                                <option value="">— حفظ فایل فعلی / انتخاب نسخه جدید از DMS —</option>
+                                <option th:each="rf : ${readableFiles}" th:value="${rf.fileDetailsId()}" th:text="${rf.fileName() + ' (v' + rf.version() + ')'}"></option>
+                            </select>
+                            <button type="submit" class="btn btn-outline-secondary btn-sm self-start">ذخیره تغییرات پیش‌نویس</button>
+                        </form>
+                    </div>
+
+                    <div class="rounded-[var(--radius-card)] border border-brand-200 bg-brand-50/30 p-3"
+                         x-data="{ rows: [{ role: 'تأیید فنی' }] }">
+                        <h3 class="mb-2 text-xs font-semibold text-brand-900">ارسال به بررسی (IN_REVIEW) و تعیین فهرست تأییدکنندگان</h3>
+                        <p class="mb-2 text-[0.7rem] text-ink-600">مسئول IMS می‌تواند یک یا چند تأییدکننده مشخص کند (در طول چرخه نیز امکان افزودن، حذف یا جایگزینی وجود دارد).</p>
+                        <form th:action="@{/ims/documents/{d}/revisions/{r}/submit(d=${doc.externalId()},r=${r.externalId()})}"
+                              method="post" class="flex flex-col gap-2">
+                            <template x-for="(row, idx) in rows" :key="idx">
+                                <div class="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto]">
+                                    <select name="approverUserIds" class="form-control !py-1.5 text-xs">
+                                        <option value="">— انتخاب تأییدکننده —</option>
+                                        <option th:each="u : ${users}" th:value="${u.id()}" th:text="${u.displayLabel()}"></option>
+                                    </select>
+                                    <input type="text" name="approverRoles" x-model="row.role" class="form-control !py-1.5 text-xs" placeholder="سمت / مرحله (مثلاً مدیر فنی)">
+                                    <button type="button" @click="rows.splice(idx, 1)" x-show="rows.length > 1"
+                                            class="btn btn-sm btn-danger-outline">حذف</button>
+                                </div>
+                            </template>
+                            <div class="flex flex-wrap items-center gap-2 pt-1">
+                                <button type="button" @click="rows.push({ role: 'تأییدکننده' })" class="btn btn-sm btn-outline-secondary">+ افزودن تأییدکننده</button>
+                                <button type="submit" class="btn btn-sm btn-primary">ارسال به مرحله بررسی (IN_REVIEW)</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+
+                <!-- Approval Steps Table (visible whenever steps exist) -->
+                <div th:if="${!#lists.isEmpty(r.approvalSteps())}">
+                    <h3 class="mb-2 text-xs font-semibold text-ink-700">چرخه تأییدکنندگان و تاریخچه تصمیم‌ها</h3>
+                    <div class="overflow-x-auto">
+                        <table class="table table-sm">
+                            <thead>
+                            <tr>
+                                <th>دور</th>
+                                <th>ردیف</th>
+                                <th>مرحله / سمت</th>
+                                <th>تأییدکننده</th>
+                                <th>وضعیت</th>
+                                <th>توضیح / علت تغییر</th>
+                                <th>تاریخ تصمیم</th>
+                                <th>اقدامات</th>
+                            </tr>
+                            </thead>
+                            <tbody>
+                            <tr th:each="st : ${r.approvalSteps()}">
+                                <td class="technical" th:text="${st.reviewCycle()}"></td>
+                                <td class="technical" th:text="${st.stepOrder()}"></td>
+                                <td th:text="${st.roleLabel()}"></td>
+                                <td>
+                                    <span th:text="${st.approverName()}"></span>
+                                    <span th:if="${st.replacedByName() != null}" class="block text-[0.7rem] text-ink-500"
+                                          th:text="${'← جایگزین: ' + st.replacedByName()}"></span>
+                                </td>
+                                <td>
+                                    <span class="badge"
+                                          th:classappend="${st.status() == 'APPROVED'} ? 'badge-success' : (${st.status() == 'RETURNED' or st.status() == 'REMOVED'} ? 'badge-danger' : '')"
+                                          th:text="${st.status()}"></span>
+                                </td>
+                                <td class="text-xs">
+                                    <span th:if="${st.decisionComment() != null}" th:text="${st.decisionComment()}"></span>
+                                    <span th:if="${st.changeReason() != null}" class="text-ink-500" th:text="${st.changeReason()}"></span>
+                                </td>
+                                <td class="technical text-xs" dir="ltr" th:text="${st.decidedAt() != null ? @jalali.format(st.decidedAt()) : '-'}"></td>
+                                <td>
+                                    <!-- Approver's own approve/return buttons -->
+                                    <form th:if="${st.canDecideByViewer()}"
+                                          th:action="@{/ims/documents/{d}/revisions/{r}/approvers/{s}/decide(d=${doc.externalId()},r=${r.externalId()},s=${st.externalId()})}"
+                                          method="post" class="mb-2 flex flex-wrap items-center gap-1">
+                                        <input type="text" name="comment" class="form-control !w-36 !py-1 text-xs" placeholder="نظر / دلیل برگشت">
+                                        <button type="submit" name="approved" value="true" class="btn btn-sm btn-primary">تأیید</button>
+                                        <button type="submit" name="approved" value="false" class="btn btn-sm btn-danger-outline">برگشت به بررسی</button>
+                                    </form>
+
+                                    <!-- IMS Coordinator dynamic replace/remove mid-cycle -->
+                                    <div th:if="${r.status() == 'IN_REVIEW' and (st.status() == 'PENDING' or st.status() == 'RETURNED') and st.reviewCycle() == r.reviewCycle()}"
+                                         sec:authorize="hasAuthority('IMS_DOCUMENT_MANAGE') || hasAuthority('IMS_DOCUMENT_PUBLISH') || hasAuthority('ADMIN')"
+                                         class="flex flex-col gap-1">
+                                        <form th:action="@{/ims/documents/{d}/revisions/{r}/approvers/{s}/replace(d=${doc.externalId()},r=${r.externalId()},s=${st.externalId()})}"
+                                              method="post" class="flex flex-wrap items-center gap-1">
+                                            <select name="newApproverUserId" required class="form-control !w-32 !py-1 text-xs">
+                                                <option value="">جایگزین...</option>
+                                                <option th:each="u : ${users}" th:value="${u.id()}" th:text="${u.displayLabel()}"></option>
+                                            </select>
+                                            <input type="text" name="reason" required class="form-control !w-28 !py-1 text-xs" placeholder="علت جایگزینی">
+                                            <button type="submit" class="btn btn-sm btn-outline-secondary">جایگزینی</button>
+                                        </form>
+                                        <form th:action="@{/ims/documents/{d}/revisions/{r}/approvers/{s}/remove(d=${doc.externalId()},r=${r.externalId()},s=${st.externalId()})}"
+                                              method="post" class="flex flex-wrap items-center gap-1">
+                                            <input type="text" name="reason" required class="form-control !w-32 !py-1 text-xs" placeholder="علت حذف از چرخه">
+                                            <button type="submit" class="btn btn-sm btn-danger-outline">حذف</button>
+                                        </form>
+                                    </div>
+                                </td>
+                            </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- IMS Coordinator Mid-Cycle Controls: Add Approver & Return to DRAFT -->
+                <div th:if="${r.status() == 'IN_REVIEW' or r.status() == 'APPROVED'}"
+                     sec:authorize="hasAuthority('IMS_DOCUMENT_MANAGE') || hasAuthority('IMS_DOCUMENT_PUBLISH') || hasAuthority('ADMIN')"
+                     class="grid grid-cols-1 gap-3 border-t border-ink-100 pt-3 lg:grid-cols-2">
+                    <form th:if="${r.status() == 'IN_REVIEW'}"
+                          th:action="@{/ims/documents/{d}/revisions/{r}/approvers/add(d=${doc.externalId()},r=${r.externalId()})}"
+                          method="post" class="flex flex-wrap items-center gap-2">
+                        <span class="text-xs font-medium text-ink-700">افزودن تأییدکننده جدید:</span>
+                        <select name="approverUserId" required class="form-control !w-40 !py-1 text-xs">
+                            <option value="">— انتخاب کاربر —</option>
+                            <option th:each="u : ${users}" th:value="${u.id()}" th:text="${u.displayLabel()}"></option>
+                        </select>
+                        <input type="text" name="roleLabel" class="form-control !w-36 !py-1 text-xs" placeholder="سمت (مثلاً مدیر کیفیت)">
+                        <button type="submit" class="btn btn-sm btn-outline-secondary">افزودن</button>
+                    </form>
+
+                    <form th:action="@{/ims/documents/{d}/revisions/{r}/return-draft(d=${doc.externalId()},r=${r.externalId()})}"
+                          method="post" class="flex flex-wrap items-center gap-2">
+                        <span class="text-xs font-medium text-amber-800">برگشت به پیش‌نویس (DRAFT) برای ویرایش:</span>
+                        <input type="text" name="reason" required class="form-control !w-48 !py-1 text-xs" placeholder="شرح اصلاحات موردنیاز">
+                        <button type="submit" class="btn btn-sm btn-danger-outline">برگشت به پیش‌نویس</button>
+                    </form>
+                </div>
+            </div>
+        </article>
+    </section>
+
+    <section class="card mb-5" th:if="${!#lists.isEmpty(events)}">
+        <div class="card-body">
+            <h2 class="mb-3 text-base font-semibold">تاریخچه غیرقابل تغییر سند</h2>
+            <div class="overflow-x-auto">
+                <table class="table table-sm">
+                    <thead><tr><th>زمان</th><th>فرمان</th><th>وضعیت</th><th>کاربر</th><th>توضیح</th></tr></thead>
+                    <tbody>
+                    <tr th:each="ev : ${events}">
+                        <td class="technical text-xs" dir="ltr" th:text="${@jalali.format(ev.createdAt())}"></td>
+                        <td class="technical text-xs" th:text="${ev.command()}"></td>
+                        <td class="technical text-xs" th:text="${(ev.fromState() != null ? ev.fromState() + ' → ' : '') + ev.toState()}"></td>
+                        <td th:text="${ev.actorName()}"></td>
+                        <td th:text="${ev.reason()}"></td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
         </div>
     </section>
 

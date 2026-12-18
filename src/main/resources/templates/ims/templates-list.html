@@ -52,7 +52,8 @@
             <div class="card-body">
                 <h2 class="mb-3 text-base font-semibold">قالب‌های تعریف‌شده</h2>
                 <p th:if="${#lists.isEmpty(templates)}" class="text-sm text-ink-500">هنوز قالبی ایجاد نشده است.</p>
-                <table th:unless="${#lists.isEmpty(templates)}" class="table table-sm">
+                <div th:unless="${#lists.isEmpty(templates)}" class="overflow-x-auto">
+                <table class="table table-sm">
                     <thead><tr><th>کلید</th><th>عنوان</th><th>نسخه منتشرشده</th><th>پوشه مقصد</th></tr></thead>
                     <tbody>
                     <tr th:each="t : ${templates}">
@@ -66,6 +67,7 @@
                     </tr>
                     </tbody>
                 </table>
+                </div>
             </div>
         </section>
 
@@ -73,7 +75,8 @@
             <div class="card-body">
                 <h2 class="mb-3 text-base font-semibold">آخرین فرم‌های تکمیل‌شده و فایل‌های Word تولیدی</h2>
                 <p th:if="${#lists.isEmpty(submissions)}" class="text-sm text-ink-500">هنوز فرمی تکمیل نشده است.</p>
-                <table th:unless="${#lists.isEmpty(submissions)}" class="table table-sm">
+                <div th:unless="${#lists.isEmpty(submissions)}" class="overflow-x-auto">
+                <table class="table table-sm">
                     <thead><tr><th>کد ثبت</th><th>عنوان</th><th>قالب</th><th>فایل Word در DMS</th></tr></thead>
                     <tbody>
                     <tr th:each="s : ${submissions}">
@@ -90,6 +93,7 @@
                     </tr>
                     </tbody>
                 </table>
+                </div>
             </div>
         </section>
     </div>

@@ -65,7 +65,8 @@
     <section class="card">
         <div class="card-body">
             <p th:if="${#lists.isEmpty(cases)}" class="text-sm text-ink-500">پرونده‌ای ثبت نشده است.</p>
-            <table th:unless="${#lists.isEmpty(cases)}" class="table">
+            <div th:unless="${#lists.isEmpty(cases)}" class="overflow-x-auto">
+            <table class="table">
                 <thead><tr><th>کد</th><th>عنوان</th><th>نوع / شدت</th><th>واحد</th><th>مسئول</th><th>مهلت</th><th>وضعیت</th></tr></thead>
                 <tbody>
                 <tr th:each="c : ${cases}">
@@ -82,6 +83,7 @@
                 </tr>
                 </tbody>
             </table>
+            </div>
         </div>
     </section>
 </main>

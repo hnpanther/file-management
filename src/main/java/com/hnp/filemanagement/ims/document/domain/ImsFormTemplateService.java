@@ -444,7 +444,9 @@ public class ImsFormTemplateService {
             generatedDocx = docxEngine.createSimpleRtlDocx(template.getTitle(), cleanTitle, summaryKv, null, null);
         }
 
-        Integer folderId = targetFolderIdOverride != null ? targetFolderIdOverride : template.getTargetFolderId();
+        Integer folderId = targetFolderIdOverride != null ? targetFolderIdOverride
+                : (template.getTargetFolderId() != null ? template.getTargetFolderId()
+                : documentPort.ensureImsSubfolder("Forms", principalId).orElse(null));
         Integer storedFileInfoId = null;
         Integer storedFileDetailsId = null;
         String status = "SUBMITTED";

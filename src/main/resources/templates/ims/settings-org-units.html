@@ -19,7 +19,7 @@
     <div th:if="${imsError != null}" class="alert alert-warning" role="alert" th:text="${imsError}"></div>
 
     <div class="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <section class="card">
+        <section class="card min-w-0">
             <div class="card-body">
                 <h2 class="mb-3 text-base font-semibold">ایجاد واحد سازمانی</h2>
                 <form th:action="@{/ims/settings/org-units}" method="post" class="flex flex-col gap-3">
@@ -44,6 +44,7 @@
                 </form>
 
                 <h3 class="mt-5 mb-2 text-sm font-semibold">فهرست واحدها</h3>
+                <div class="overflow-x-auto">
                 <table class="table table-sm">
                     <thead><tr><th>کد</th><th>نام</th><th>مسیر</th><th>وضعیت</th><th>عملیات</th></tr></thead>
                     <tbody>
@@ -62,10 +63,11 @@
                     </tr>
                     </tbody>
                 </table>
+                </div>
             </div>
         </section>
 
-        <section class="flex flex-col gap-5">
+        <section class="flex min-w-0 flex-col gap-5">
             <div class="card">
                 <div class="card-body">
                     <h2 class="mb-3 text-base font-semibold">انتساب کاربر به واحد سازمانی</h2>
@@ -105,7 +107,8 @@
                         <button type="submit" class="btn btn-primary btn-sm self-start">ثبت مجوز واحد</button>
                     </form>
 
-                    <table class="table table-sm mt-4">
+                    <div class="overflow-x-auto mt-4">
+                    <table class="table table-sm">
                         <thead><tr><th>نقش</th><th>واحد</th><th>سطح</th><th>زیرواحدها</th><th></th></tr></thead>
                         <tbody>
                         <tr th:each="g : ${grants}">
@@ -121,6 +124,7 @@
                         </tr>
                         </tbody>
                     </table>
+                    </div>
                 </div>
             </div>
         </section>

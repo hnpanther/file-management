@@ -71,4 +71,14 @@ public interface ImsDocumentPort {
 
     /** Resolves folder display label if readable, empty otherwise. */
     Optional<String> folderLabelIfReadable(int folderId, int principalId);
+
+    /** Returns the dedicated top-level IMS folder configured by the administrator in General Settings, if any. */
+    Optional<Integer> configuredImsRootFolderId();
+
+    /**
+     * Resolves or creates a child subfolder (e.g. {@code Audit-Reports}, {@code Controlled-Documents},
+     * {@code Forms}) directly under the configured IMS root folder, returning empty when no IMS root
+     * folder is configured.
+     */
+    Optional<Integer> ensureImsSubfolder(String subfolderName, int principalId);
 }

@@ -29,7 +29,8 @@
                     <input type="text" name="labelEn" class="form-control technical" dir="ltr" placeholder="5-Why Analysis">
                     <button type="submit" class="btn btn-primary btn-sm sm:col-span-2">افزودن داده پایه</button>
                 </form>
-                <table class="table table-sm mt-4">
+                <div class="overflow-x-auto mt-4">
+                <table class="table table-sm">
                     <thead><tr><th>دسته</th><th>کلید</th><th>عنوان فارسی</th></tr></thead>
                     <tbody>
                     <tr th:each="l : ${lookups}">
@@ -39,6 +40,7 @@
                     </tr>
                     </tbody>
                 </table>
+                </div>
             </div>
         </section>
 
@@ -53,7 +55,8 @@
                     <input type="text" name="title" required class="form-control" placeholder="عنوان تعطیلی (مثلاً عید نوروز)">
                     <button type="submit" class="btn btn-primary btn-sm self-start">ثبت روز تعطیل</button>
                 </form>
-                <table class="table table-sm mt-4">
+                <div class="overflow-x-auto mt-4">
+                <table class="table table-sm">
                     <thead><tr><th>تاریخ</th><th>عنوان</th><th></th></tr></thead>
                     <tbody>
                     <tr th:each="h : ${holidays}">
@@ -67,6 +70,7 @@
                     </tr>
                     </tbody>
                 </table>
+                </div>
             </div>
         </section>
     </div>

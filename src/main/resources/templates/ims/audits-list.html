@@ -81,7 +81,8 @@
     <section class="card">
         <div class="card-body">
             <p th:if="${#lists.isEmpty(programmes)}" class="text-sm text-ink-500">هیچ برنامه ممیزی ثبت نشده است.</p>
-            <table th:unless="${#lists.isEmpty(programmes)}" class="table">
+            <div th:unless="${#lists.isEmpty(programmes)}" class="overflow-x-auto">
+            <table class="table">
                 <thead>
                 <tr><th>کد</th><th>عنوان</th><th>نوع</th><th>سال</th><th>واحد</th><th>جلسات</th><th>وضعیت</th></tr>
                 </thead>
@@ -97,6 +98,7 @@
                 </tr>
                 </tbody>
             </table>
+            </div>
         </div>
     </section>
 </main>

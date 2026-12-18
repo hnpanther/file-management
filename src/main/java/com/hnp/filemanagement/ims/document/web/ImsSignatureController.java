@@ -1,0 +1,105 @@
+package com.hnp.filemanagement.ims.document.web;
+
+import com.hnp.filemanagement.identity.security.UserDetailsImpl;
+import com.hnp.filemanagement.ims.ImsFeatureGuard;
+import com.hnp.filemanagement.ims.document.domain.ImsUserSignatureService;
+import com.hnp.filemanagement.ims.port.ImsIdentityPort;
+import com.hnp.filemanagement.shared.web.GlobalGeneralLogging;
+import com.hnp.filemanagement.shared.web.UiMessages;
+import org.springframework.http.CacheControl;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.stereotype.Controller;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+
+import java.io.IOException;
+import java.time.Duration;
+
+/**
+ * Self-service and IMS-admin endpoints for managing user approval signature images (PNG/JPEG).
+ */
+@Controller
+@RequestMapping("/ims/signatures")
+public class ImsSignatureController {
+
+    private final ImsFeatureGuard featureGuard;
+    private final ImsUserSignatureService signatureService;
+    private final ImsIdentityPort identityPort;
+    private final GlobalGeneralLogging globalGeneralLogging;
+    private final UiMessages messages;
+
+    public ImsSignatureController(ImsFeatureGuard featureGuard,
+                                  ImsUserSignatureService signatureService,
+                                  ImsIdentityPort identityPort,
+                                  GlobalGeneralLogging globalGeneralLogging,
+                                  UiMessages messages) {
+        this.featureGuard = featureGuard;
+        this.signatureService = signatureService;
+        this.identityPort = identityPort;
+        this.globalGeneralLogging = globalGeneralLogging;
+        this.messages = messages;
+    }
+
+    @PreAuthorize("isAuthenticated()")
+    @PostMapping("/me")
+    public String uploadOwnSignature(@RequestParam("signatureFile") MultipartFile file,
+                                     @RequestParam(name = "displayTitle", required = false) String displayTitle,
+                                     @RequestParam(name = "returnTo", required = false) String returnTo,
+                                     @AuthenticationPrincipal UserDetailsImpl principal,
+                                     RedirectAttributes flash) {
+        featureGuard.requireEnabled();
+        globalGeneralLogging.detail("upload own IMS signature userId=" + principal.getId());
+        try {
+            signatureService.saveSignature(principal.getId(), displayTitle, file.getBytes(), principal.getId());
+            flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.signature.saved"));
+        } catch (IOException | RuntimeException e) {
+            flash.addFlashAttribute("imsError", e.getMessage());
+        }
+        return "redirect:" + safeReturnTo(returnTo);
+    }
+
+    @PreAuthorize("isAuthenticated()")
+    @PostMapping("/me/delete")
+    public String deleteOwnSignature(@RequestParam(name = "returnTo", required = false) String returnTo,
+                                     @AuthenticationPrincipal UserDetailsImpl principal,
+                                     RedirectAttributes flash) {
+        featureGuard.requireEnabled();
+        globalGeneralLogging.detail("delete own IMS signature userId=" + principal.getId());
+        signatureService.deleteSignature(principal.getId(), principal.getId());
+        flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.signature.deleted"));
+        return "redirect:" + safeReturnTo(returnTo);
+    }
+
+    @PreAuthorize("isAuthenticated()")
+    @GetMapping("/{userId}/image")
+    public ResponseEntity<byte[]> signatureImage(@PathVariable("userId") int userId,
+                                                 @AuthenticationPrincipal UserDetailsImpl principal) {
+        featureGuard.requireEnabled();
+        if (principal.getId() != userId
+                && !identityPort.isAdmin(principal.getId())
+                && !identityPort.hasAuthority(principal.getId(), "IMS_DOCUMENT_PAGE")
+                && !identityPort.hasAuthority(principal.getId(), "IMS_SETTINGS_MANAGE")) {
+            throw new AccessDeniedException("not allowed to view signature of user id=" + userId);
+        }
+        return signatureService.findByUserId(userId)
+                .map(sig -> ResponseEntity.ok()
+                        .contentType(MediaType.parseMediaType(sig.contentType()))
+                        .cacheControl(CacheControl.maxAge(Duration.ofMinutes(5)).cachePrivate())
+                        .header("X-Content-Type-Options", "nosniff")
+                        .body(sig.imageBytes()))
+                .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    private static String safeReturnTo(String returnTo) {
+        return (returnTo != null && returnTo.startsWith("/ims")) ? returnTo : "/ims/inbox";
+    }
+}

@@ -74,7 +74,8 @@
         <div class="card-body">
             <h2 class="mb-3 text-base font-semibold">جلسات ممیزی</h2>
             <p th:if="${#lists.isEmpty(sessions)}" class="text-sm text-ink-500">هنوز جلسه‌ای تعریف نشده است.</p>
-            <table th:unless="${#lists.isEmpty(sessions)}" class="table">
+            <div th:unless="${#lists.isEmpty(sessions)}" class="overflow-x-auto">
+            <table class="table">
                 <thead><tr><th>کد</th><th>عنوان</th><th>واحد</th><th>سرممیز</th><th>یافته‌ها (عدم انطباق)</th><th>وضعیت</th></tr></thead>
                 <tbody>
                 <tr th:each="s : ${sessions}">
@@ -87,12 +88,14 @@
                 </tr>
                 </tbody>
             </table>
+            </div>
         </div>
     </section>
 
     <section class="card" th:if="${!#lists.isEmpty(events)}">
         <div class="card-body">
             <h2 class="mb-3 text-base font-semibold">تاریخچه غیرقابل تغییر رکورد</h2>
+            <div class="overflow-x-auto">
             <table class="table table-sm">
                 <thead><tr><th>زمان</th><th>عملیات</th><th>وضعیت</th><th>کاربر</th><th>علت</th></tr></thead>
                 <tbody>
@@ -105,6 +108,7 @@
                 </tr>
                 </tbody>
             </table>
+            </div>
         </div>
     </section>
 </main>

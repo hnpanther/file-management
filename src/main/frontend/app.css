@@ -138,7 +138,7 @@
     .card,
     .e-panel,
     .well {
-        @apply rounded-[var(--radius-card)] border border-ink-200 bg-white;
+        @apply min-w-0 rounded-[var(--radius-card)] border border-ink-200 bg-white;
     }
     .card-body  { @apply p-5; }
     .well       { @apply p-4; }
@@ -168,6 +168,9 @@
         @apply w-full overflow-x-auto rounded-[var(--radius-card)] border border-ink-200 bg-white;
     }
     .table { @apply w-full min-w-[46rem] border-collapse text-sm; }
+    .table-sm { @apply min-w-0 text-xs; }
+    .table-sm th,
+    .table-sm td { @apply px-2.5 py-2; }
     .table th,
     .table td {
         @apply border-0 px-3 py-2.5 text-center align-middle;

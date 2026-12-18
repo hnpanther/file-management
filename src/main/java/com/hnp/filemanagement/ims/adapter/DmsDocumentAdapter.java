@@ -15,6 +15,7 @@ import com.hnp.filemanagement.folder.domain.FolderAccessService;
 import com.hnp.filemanagement.folder.domain.FolderService;
 import com.hnp.filemanagement.folder.persistence.FolderRepository;
 import com.hnp.filemanagement.ims.port.ImsDocumentPort;
+import com.hnp.filemanagement.settings.domain.AppSettingService;
 import com.hnp.filemanagement.shared.exception.BusinessException;
 import com.hnp.filemanagement.shared.exception.InvalidDataException;
 import com.hnp.filemanagement.shared.exception.ResourceNotFoundException;
@@ -55,19 +56,22 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
     private final FolderService folderService;
     private final FolderRepository folderRepository;
     private final FolderAccessService folderAccessService;
+    private final AppSettingService appSettingService;
 
     public DmsDocumentAdapter(FileService fileService,
                               FileInfoRepository fileInfoRepository,
                               FileDetailsRepository fileDetailsRepository,
                               FolderService folderService,
                               FolderRepository folderRepository,
-                              FolderAccessService folderAccessService) {
+                              FolderAccessService folderAccessService,
+                              AppSettingService appSettingService) {
         this.fileService = fileService;
         this.fileInfoRepository = fileInfoRepository;
         this.fileDetailsRepository = fileDetailsRepository;
         this.folderService = folderService;
         this.folderRepository = folderRepository;
         this.folderAccessService = folderAccessService;
+        this.appSettingService = appSettingService;
     }
 
     @Override
@@ -148,9 +152,9 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
             upload.setFileName(fileInfo.getFileName());
             upload.setFileDetailsDescription(description != null ? description : "");
             upload.setDescription(description);
-            upload.setVersion(fileInfo.getLastVersion());
+            upload.setVersion(fileInfo.getLastVersion() + 1);
             upload.setType("version");
-            upload.setFileNameWithoutExtension(baseName);
+            upload.setFileNameWithoutExtension(fileInfo.getFileName());
             upload.setMultipartFile(multipart);
             upload.setReleaseLock(false);
             fileService.createNewFileDetails(upload, principalId);
@@ -250,6 +254,35 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
                 .map(a -> a.getDisplayName() != null && !a.getDisplayName().isBlank() ? a.getDisplayName() : a.getName())
                 .collect(Collectors.joining(" / "));
         return Optional.of(label);
+    }
+
+    @Override
+    public Optional<Integer> configuredImsRootFolderId() {
+        return appSettingService.getImsRootFolderId();
+    }
+
+    @Override
+    @Transactional
+    public Optional<Integer> ensureImsSubfolder(String subfolderName, int principalId) {
+        Optional<Integer> rootOpt = appSettingService.getImsRootFolderId();
+        if (rootOpt.isEmpty()) {
+            return Optional.empty();
+        }
+        int imsRootId = rootOpt.get();
+        if (subfolderName == null || subfolderName.isBlank()) {
+            return Optional.of(imsRootId);
+        }
+        String trimmed = subfolderName.trim();
+        Optional<Folder> existing = folderRepository.findByParentIdAndNameIgnoreCase(imsRootId, trimmed);
+        if (existing.isPresent()) {
+            return Optional.of(existing.get().getId());
+        }
+        try {
+            return Optional.of(folderService.create(imsRootId, trimmed, trimmed, null, null, principalId).id());
+        } catch (RuntimeException e) {
+            // Fall back to the IMS root folder itself if subfolder creation is blocked (e.g. max depth or folder class).
+            return Optional.of(imsRootId);
+        }
     }
 
     private DocumentRef toAccessibleRef(FileInfo file, FileDetails revision) {

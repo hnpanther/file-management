@@ -6,6 +6,7 @@ import com.hnp.filemanagement.ims.audit.domain.ImsAuditService;
 import com.hnp.filemanagement.ims.capa.domain.ImsCapaService;
 import com.hnp.filemanagement.ims.document.domain.ImsControlledDocumentService;
 import com.hnp.filemanagement.ims.document.domain.ImsFormTemplateService;
+import com.hnp.filemanagement.ims.document.domain.ImsUserSignatureService;
 import com.hnp.filemanagement.ims.port.ImsIdentityPort;
 import com.hnp.filemanagement.notification.domain.NotificationService;
 import com.hnp.filemanagement.task.domain.WorkTaskDTO;
@@ -31,6 +32,7 @@ public class ImsDashboardController {
     private final ImsCapaService capaService;
     private final ImsControlledDocumentService documentService;
     private final ImsFormTemplateService templateService;
+    private final ImsUserSignatureService signatureService;
     private final WorkTaskService workTaskService;
     private final NotificationService notificationService;
     private final ImsIdentityPort identityPort;
@@ -40,6 +42,7 @@ public class ImsDashboardController {
                                   ImsCapaService capaService,
                                   ImsControlledDocumentService documentService,
                                   ImsFormTemplateService templateService,
+                                  ImsUserSignatureService signatureService,
                                   WorkTaskService workTaskService,
                                   NotificationService notificationService,
                                   ImsIdentityPort identityPort) {
@@ -48,6 +51,7 @@ public class ImsDashboardController {
         this.capaService = capaService;
         this.documentService = documentService;
         this.templateService = templateService;
+        this.signatureService = signatureService;
         this.workTaskService = workTaskService;
         this.notificationService = notificationService;
         this.identityPort = identityPort;
@@ -83,6 +87,8 @@ public class ImsDashboardController {
         featureGuard.requireEnabled();
         int uid = principal.getId();
         model.addAttribute("tasks", workTaskService.listInbox(uid));
+        model.addAttribute("pendingDocApprovals", documentService.listPendingApprovalsForUser(uid));
+        model.addAttribute("mySignature", signatureService.findByUserId(uid).orElse(null));
         model.addAttribute("users", identityPort.listActiveUsers());
         model.addAttribute("currentUserId", uid);
         return "ims/inbox.html";

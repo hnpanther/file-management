@@ -38,6 +38,18 @@ public class ImsDocumentRevision extends AbstractEntity {
     @Column(name = "file_details_id")
     private Integer fileDetailsId;
 
+    @Column(name = "signed_file_info_id")
+    private Integer signedFileInfoId;
+
+    @Column(name = "signed_file_details_id")
+    private Integer signedFileDetailsId;
+
+    @Column(name = "review_cycle", nullable = false)
+    private int reviewCycle = 1;
+
+    @Column(name = "returned_reason", length = 1000)
+    private String returnedReason;
+
     @Column(name = "change_summary", length = 2000)
     private String changeSummary;
 

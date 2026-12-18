@@ -314,6 +314,40 @@ public class WorkTaskService {
         return toDto(task, loadUserNames(List.of(task)), now);
     }
 
+    /** Marks a workflow-linked task verified when completed through its owning domain workflow (e.g., document approval). */
+    @Transactional
+    public void completeExternally(int taskId, String note, int principalId) {
+        taskRepository.findById(taskId).ifPresent(task -> {
+            if (task.getStatus().isTerminal()) {
+                return;
+            }
+            Instant now = Instant.now(clock);
+            task.setStatus(WorkTaskStatus.VERIFIED);
+            task.setVerifiedAt(now);
+            task.setVerifiedByUserId(principalId);
+            task.setVerificationNote(note != null ? note.trim() : null);
+            task.setUpdatedAt(now);
+            actionHistoryService.saveActionHistory(EntityEnum.WorkTask, task.getId(), ActionEnum.UPDATE_VALUES, principalId,
+                    "COMPLETE WORK TASK", "Complete workflow task id=" + task.getId());
+        });
+    }
+
+    /** Cancels a workflow-linked task when its approval step is replaced, removed, or returned to draft. */
+    @Transactional
+    public void cancelExternally(int taskId, String reason, int principalId) {
+        taskRepository.findById(taskId).ifPresent(task -> {
+            if (task.getStatus().isTerminal()) {
+                return;
+            }
+            Instant now = Instant.now(clock);
+            task.setStatus(WorkTaskStatus.CANCELLED);
+            task.setVerificationNote(reason != null ? reason.trim() : null);
+            task.setUpdatedAt(now);
+            actionHistoryService.saveActionHistory(EntityEnum.WorkTask, task.getId(), ActionEnum.UPDATE_VALUES, principalId,
+                    "CANCEL WORK TASK", "Cancel workflow task id=" + task.getId() + (reason != null ? ": " + reason : ""));
+        });
+    }
+
     private WorkTask requireByExternalId(String externalId) {
         return taskRepository.findByExternalId(externalId)
                 .orElseThrow(() -> new ResourceNotFoundException("work task not found, externalId=" + externalId));

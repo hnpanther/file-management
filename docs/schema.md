@@ -112,7 +112,7 @@ written by Hibernate in the JVM's zone; `created_by` / `updated_by` are foreign 
 the magic-number columns described in [arch.md](arch.md#magic-number-columns).
 
 <!-- generated from information_schema by SchemaDocumentationTest: do not edit below this line -->
-_As of migration `V3.27`. Types and defaults are PostgreSQL's own; every table is in the `public` schema of a `UTF8` database with ICU's root collation ([deployment.md](deployment.md#creating-the-database-and-its-account))._
+_As of migration `V3.28`. Types and defaults are PostgreSQL's own; every table is in the `public` schema of a `UTF8` database with ICU's root collation ([deployment.md](deployment.md#creating-the-database-and-its-account))._
 
 ### `action_history`
 
@@ -846,6 +846,43 @@ _As of migration `V3.27`. Types and defaults are PostgreSQL's own; every table i
 * **index** `ix_ims_cd_status_review` (`status`, `next_review_date`)
 * **index** `ix_ims_cd_unit` (`owner_unit_id`)
 
+### `ims_document_approval_step`
+
+| Column | Type | Null | Default | Notes |
+|---|---|---|---|---|
+| `id` | `integer` | no |  | identity |
+| `external_id` | `varchar(36)` | no |  |  |
+| `revision_id` | `integer` | no |  |  |
+| `review_cycle` | `integer` | no | `1` |  |
+| `step_order` | `integer` | no | `1` |  |
+| `role_label` | `varchar(120)` | no |  |  |
+| `approver_user_id` | `integer` | no |  |  |
+| `status` | `varchar(20)` | no |  |  |
+| `decision_comment` | `varchar(2000)` | yes |  |  |
+| `decided_at` | `timestamptz(0)` | yes |  |  |
+| `decided_by_user_id` | `integer` | yes |  |  |
+| `replaced_by_user_id` | `integer` | yes |  |  |
+| `change_reason` | `varchar(1000)` | yes |  |  |
+| `work_task_id` | `integer` | yes |  |  |
+| `created_by_user_id` | `integer` | no |  |  |
+| `created_at` | `timestamptz(0)` | no |  |  |
+| `updated_at` | `timestamptz(0)` | yes |  |  |
+
+* **primary key** `id`
+* **unique** `uq_ims_das_external_id` (`external_id`)
+* **foreign key** `fk_ims_das_approver` `approver_user_id` → `app_user` (`id`)
+* **foreign key** `fk_ims_das_created_by` `created_by_user_id` → `app_user` (`id`)
+* **foreign key** `fk_ims_das_decided_by` `decided_by_user_id` → `app_user` (`id`)
+* **foreign key** `fk_ims_das_replaced_by` `replaced_by_user_id` → `app_user` (`id`)
+* **foreign key** `fk_ims_das_revision` `revision_id` → `ims_document_revision` (`id`), on delete cascade
+* **foreign key** `fk_ims_das_work_task` `work_task_id` → `work_task` (`id`), on delete set null
+* **index** `fk_ims_das_created_by` (`created_by_user_id`)
+* **index** `fk_ims_das_decided_by` (`decided_by_user_id`)
+* **index** `fk_ims_das_replaced_by` (`replaced_by_user_id`)
+* **index** `fk_ims_das_work_task` (`work_task_id`)
+* **index** `ix_ims_das_approver_status` (`approver_user_id`, `status`)
+* **index** `ix_ims_das_revision_cycle` (`revision_id`, `review_cycle`, `step_order`, `id`)
+
 ### `ims_document_link`
 
 | Column | Type | Null | Default | Notes |
@@ -892,6 +929,10 @@ _As of migration `V3.27`. Types and defaults are PostgreSQL's own; every table i
 | `published_at` | `timestamptz(0)` | yes |  |  |
 | `created_by_user_id` | `integer` | no |  |  |
 | `created_at` | `timestamptz(0)` | no |  |  |
+| `review_cycle` | `integer` | no | `1` |  |
+| `returned_reason` | `varchar(1000)` | yes |  |  |
+| `signed_file_info_id` | `integer` | yes |  |  |
+| `signed_file_details_id` | `integer` | yes |  |  |
 
 * **primary key** `id`
 * **unique** `uq_ims_dr_doc_rev` (`document_id`, `revision_number`)
@@ -902,11 +943,15 @@ _As of migration `V3.27`. Types and defaults are PostgreSQL's own; every table i
 * **foreign key** `fk_ims_dr_document` `document_id` → `ims_controlled_document` (`id`), on delete cascade
 * **foreign key** `fk_ims_dr_file_details` `file_details_id` → `file_details` (`id`)
 * **foreign key** `fk_ims_dr_published_by` `published_by_user_id` → `app_user` (`id`)
+* **foreign key** `fk_ims_dr_signed_file_details` `signed_file_details_id` → `file_details` (`id`), on delete set null
+* **foreign key** `fk_ims_dr_signed_file_info` `signed_file_info_id` → `file_info` (`id`), on delete set null
 * **index** `fk_ims_dr_approved_by` (`approved_by_user_id`)
 * **index** `fk_ims_dr_created_by` (`created_by_user_id`)
 * **index** `fk_ims_dr_published_by` (`published_by_user_id`)
 * **index** `ix_ims_dr_document` (`document_id`)
 * **index** `ix_ims_dr_file_details` (`file_details_id`, only where `(file_details_id IS NOT NULL)`)
+* **index** `ix_ims_dr_signed_file_details` (`signed_file_details_id`, only where `(signed_file_details_id IS NOT NULL)`)
+* **index** `ix_ims_dr_signed_file_info` (`signed_file_info_id`, only where `(signed_file_info_id IS NOT NULL)`)
 
 ### `ims_effectiveness_assessment`
 
@@ -1201,6 +1246,24 @@ _As of migration `V3.27`. Types and defaults are PostgreSQL's own; every table i
 * **foreign key** `fk_ims_edition_standard` `standard_id` → `ims_standard` (`id`)
 * **index** `fk_ims_edition_created_by` (`created_by_user_id`)
 * **index** `ix_ims_edition_standard` (`standard_id`)
+
+### `ims_user_signature`
+
+| Column | Type | Null | Default | Notes |
+|---|---|---|---|---|
+| `id` | `integer` | no |  | identity |
+| `user_id` | `integer` | no |  |  |
+| `display_title` | `varchar(150)` | yes |  |  |
+| `content_type` | `varchar(50)` | no |  |  |
+| `image_bytes` | `bytea` | no |  |  |
+| `updated_by_user_id` | `integer` | no |  |  |
+| `updated_at` | `timestamptz(0)` | no |  |  |
+
+* **primary key** `id`
+* **unique** `uq_ims_us_user` (`user_id`)
+* **foreign key** `fk_ims_us_updated_by` `updated_by_user_id` → `app_user` (`id`)
+* **foreign key** `fk_ims_us_user` `user_id` → `app_user` (`id`), on delete cascade
+* **index** `fk_ims_us_updated_by` (`updated_by_user_id`)
 
 ### `notification`
 

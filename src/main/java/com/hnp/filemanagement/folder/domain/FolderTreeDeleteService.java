@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.folder.domain;
 
+import com.hnp.filemanagement.settings.persistence.AppSettingRepository;
 import com.hnp.filemanagement.shared.config.FileManagementProperties;
 import com.hnp.filemanagement.shared.exception.DependencyResourceException;
 import com.hnp.filemanagement.shared.exception.InvalidDataException;
@@ -29,10 +30,13 @@ public class FolderTreeDeleteService {
     public record DeletedTree(int folderId, long folders, long files, int trashEntryId) {}
 
     private final Trash trash;
+    private final AppSettingRepository appSettingRepository;
     private final long maxDeleteFiles;
 
-    public FolderTreeDeleteService(Trash trash, FileManagementProperties properties) {
+    public FolderTreeDeleteService(Trash trash, AppSettingRepository appSettingRepository,
+                                   FileManagementProperties properties) {
         this.trash = trash;
+        this.appSettingRepository = appSettingRepository;
         this.maxDeleteFiles = properties.folders().maxDeleteFiles();
     }
 
@@ -50,6 +54,7 @@ public class FolderTreeDeleteService {
      * @throws org.springframework.security.access.AccessDeniedException no write access on the parent (403)
      */
     public DeletedTree deleteTree(int folderId, int principalId) {
+        requireNotDedicatedImsRoot(folderId);
         TrashEntry entry = trash.deleteFolder(folderId, principalId, true, maxDeleteFiles);
         return new DeletedTree(folderId, entry.getFolders() - 1L, entry.getFiles(), entry.getId());
     }
@@ -63,6 +68,17 @@ public class FolderTreeDeleteService {
      * @throws org.springframework.security.access.AccessDeniedException no write access on the parent (403)
      */
     public void deleteEmpty(int folderId, int principalId) {
+        requireNotDedicatedImsRoot(folderId);
         trash.deleteFolder(folderId, principalId, false, 0);
+    }
+
+    private void requireNotDedicatedImsRoot(int folderId) {
+        appSettingRepository.findByKey("ims.root-folder-id")
+                .map(s -> s.getValue())
+                .filter(v -> v != null && v.trim().equals(String.valueOf(folderId)))
+                .ifPresent(v -> {
+                    throw new DependencyResourceException(
+                            "folder id=" + folderId + " is designated as the IMS root folder; unset it in General Settings first");
+                });
     }
 }

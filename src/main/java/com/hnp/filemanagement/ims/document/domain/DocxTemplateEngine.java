@@ -1,7 +1,9 @@
 package com.hnp.filemanagement.ims.document.domain;
 
 import com.hnp.filemanagement.shared.exception.InvalidDataException;
+import org.apache.poi.common.usermodel.PictureType;
 import org.apache.poi.openxml4j.util.ZipSecureFile;
+import org.apache.poi.util.Units;
 import org.apache.poi.xwpf.usermodel.IBody;
 import org.apache.poi.xwpf.usermodel.ParagraphAlignment;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
@@ -25,6 +27,8 @@ import org.openxmlformats.schemas.wordprocessingml.x2006.main.STBorder;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.STShd;
 import org.springframework.stereotype.Component;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -80,6 +84,27 @@ public class DocxTemplateEngine {
     }
 
     public record ExtractedPlaceholders(List<String> fields, Map<String, List<String>> groups) {}
+
+    /** One approved signer entry to stamp into a controlled Word ({@code .docx}) document. */
+    public record SignerStamp(
+            int stepOrder,
+            String roleLabel,
+            String signerName,
+            String signerTitle,
+            String approvedDateJalali,
+            String comment,
+            byte[] signatureImageBytes,
+            String signatureContentType
+    ) {}
+
+    /** Metadata and ordered approver signatures for stamping an approved controlled document. */
+    public record ApprovalStampRequest(
+            String documentCode,
+            String documentTitle,
+            String revisionLabel,
+            String statusLabel,
+            List<SignerStamp> signers
+    ) {}
 
     /**
      * Scans a {@code .docx} template (body, tables, headers, footers) and extracts all scalar
@@ -191,6 +216,102 @@ public class DocxTemplateEngine {
         } catch (IOException e) {
             throw new IllegalStateException("failed to generate Word (.docx) document", e);
         }
+    }
+
+    /**
+     * Stamps an approved RTL ISO 9001 signature block (including embedded PNG/JPEG signature images
+     * where available, or crisp typographic digital approval stamps otherwise) onto a copy of a
+     * controlled Word ({@code .docx}) document using Apache POI.
+     *
+     * <p>If the source document contains {@code {{approval_signatures}}}, that marker paragraph is
+     * cleared so the block sits cleanly where requested; otherwise the block is appended at the end
+     * of the document body. The caller's original bytes are never mutated.
+     */
+    public byte[] stampApprovalSignatures(byte[] sourceDocx, ApprovalStampRequest request) {
+        validateArchiveSafety(sourceDocx);
+        if (request == null || request.signers() == null || request.signers().isEmpty()) {
+            throw new InvalidDataException("at least one approved signer is required to stamp signatures",
+                    "ims.document.error.noApprovedSigners");
+        }
+        try (XWPFDocument doc = openDocx(sourceDocx);
+             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            for (XWPFParagraph p : doc.getParagraphs()) {
+                if (paragraphText(p).contains("{{approval_signatures}}")) {
+                    rewriteParagraph(p, t -> t.replace("{{approval_signatures}}", "").trim());
+                }
+            }
+
+            doc.createParagraph();
+            String heading = "جدول بررسی، تصویب و امضای سند کنترل‌شده — "
+                    + (request.documentCode() != null ? request.documentCode() : "")
+                    + (request.revisionLabel() != null ? " (" + request.revisionLabel() + ")" : "");
+            writeRtlParagraph(doc.createParagraph(), heading, true, 12);
+            if (request.documentTitle() != null && !request.documentTitle().isBlank()) {
+                String sub = request.documentTitle()
+                        + (request.statusLabel() != null ? " — وضعیت: " + request.statusLabel() : "");
+                writeRtlParagraph(doc.createParagraph(), sub, false, 10);
+            }
+
+            List<String> headers = List.of("ردیف", "مرحله / نقش", "نام و سمت", "تاریخ تأیید", "توضیحات", "امضا");
+            XWPFTable table = doc.createTable(1 + request.signers().size(), headers.size());
+            styleRtlTable(table, "94A3B8", 6);
+
+            XWPFTableRow headerRow = table.getRow(0);
+            for (int c = 0; c < headers.size(); c++) {
+                setCellRtlText(headerRow.getCell(c), headers.get(c), true, 9, "F1F5F9");
+            }
+
+            for (int i = 0; i < request.signers().size(); i++) {
+                SignerStamp s = request.signers().get(i);
+                XWPFTableRow row = table.getRow(i + 1);
+                String nameAndTitle = s.signerName()
+                        + (s.signerTitle() != null && !s.signerTitle().isBlank() ? "\n" + s.signerTitle() : "");
+                setCellRtlText(row.getCell(0), String.valueOf(s.stepOrder() > 0 ? s.stepOrder() : (i + 1)), false, 9, null);
+                setCellRtlText(row.getCell(1), s.roleLabel() != null ? s.roleLabel() : "-", false, 9, null);
+                setCellRtlText(row.getCell(2), nameAndTitle, true, 9, null);
+                setCellRtlText(row.getCell(3), s.approvedDateJalali() != null ? s.approvedDateJalali() : "-", false, 9, null);
+                setCellRtlText(row.getCell(4), s.comment() != null && !s.comment().isBlank() ? s.comment() : "تأیید شد", false, 9, null);
+                writeSignatureCell(row.getCell(5), s);
+            }
+
+            doc.write(out);
+            return out.toByteArray();
+        } catch (InvalidDataException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new InvalidDataException("could not stamp approval signatures into Word (.docx): " + e.getMessage(),
+                    "ims.template.error.invalidDocx");
+        }
+    }
+
+    private static void writeSignatureCell(XWPFTableCell cell, SignerStamp signer) throws Exception {
+        XWPFParagraph p = cell.getParagraphs().isEmpty() ? cell.addParagraph() : cell.getParagraphs().getFirst();
+        if (signer.signatureImageBytes() != null && signer.signatureImageBytes().length > 0) {
+            p.setAlignment(ParagraphAlignment.CENTER);
+            PictureType picType = "image/jpeg".equalsIgnoreCase(signer.signatureContentType())
+                    ? PictureType.JPEG : PictureType.PNG;
+            int widthPt = 84;
+            int heightPt = 36;
+            try {
+                BufferedImage img = ImageIO.read(new ByteArrayInputStream(signer.signatureImageBytes()));
+                if (img != null && img.getWidth() > 0 && img.getHeight() > 0) {
+                    double scale = Math.min(92.0 / img.getWidth(), 40.0 / img.getHeight());
+                    widthPt = Math.max(24, (int) Math.round(img.getWidth() * scale));
+                    heightPt = Math.max(14, (int) Math.round(img.getHeight() * scale));
+                }
+            } catch (IOException ignored) {
+                // Fall back to safe default dimensions if image header probing fails.
+            }
+            XWPFRun run = p.createRun();
+            run.addPicture(new ByteArrayInputStream(signer.signatureImageBytes()), picType,
+                    "signature." + (picType == PictureType.JPEG ? "jpg" : "png"),
+                    Units.toEMU(widthPt), Units.toEMU(heightPt));
+            return;
+        }
+        String fallback = "تأیید الکترونیکی"
+                + (signer.signerName() != null ? "\n" + signer.signerName() : "")
+                + (signer.approvedDateJalali() != null ? "\n" + signer.approvedDateJalali() : "");
+        writeRtlParagraph(p, fallback, false, 8);
     }
 
     // ------------------------------------------------------------------ extraction & replacement

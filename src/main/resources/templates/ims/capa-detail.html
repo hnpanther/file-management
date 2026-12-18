@@ -108,7 +108,8 @@
                 </div>
             </form>
 
-            <table th:if="${!#lists.isEmpty(tasks)}" class="table table-sm">
+            <div th:if="${!#lists.isEmpty(tasks)}" class="overflow-x-auto">
+            <table class="table table-sm">
                 <thead><tr><th>عنوان وظیفه</th><th>مجری</th><th>صحه‌سنج</th><th>مهلت</th><th>وضعیت</th><th>عملیات</th></tr></thead>
                 <tbody>
                 <tr th:each="t : ${tasks}">
@@ -133,12 +134,14 @@
                 </tr>
                 </tbody>
             </table>
+            </div>
         </div>
     </section>
 
     <section class="card" th:if="${!#lists.isEmpty(events)}">
         <div class="card-body">
             <h2 class="mb-3 text-base font-semibold">تاریخچه غیرقابل تغییر پرونده</h2>
+            <div class="overflow-x-auto">
             <table class="table table-sm">
                 <thead><tr><th>زمان</th><th>فرمان</th><th>وضعیت</th><th>کاربر</th><th>توضیح</th></tr></thead>
                 <tbody>
@@ -151,6 +154,7 @@
                 </tr>
                 </tbody>
             </table>
+            </div>
         </div>
     </section>
 </main>

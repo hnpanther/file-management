@@ -19,6 +19,64 @@
     <div th:if="${imsSuccess != null}" class="alert alert-success" role="status" th:text="${imsSuccess}"></div>
     <div th:if="${imsError != null}" class="alert alert-warning" role="alert" th:text="${imsError}"></div>
 
+    <!-- Pending Controlled Document Approvals for this user -->
+    <section th:if="${pendingDocApprovals != null and !#lists.isEmpty(pendingDocApprovals)}" class="card mb-5 border-brand-200">
+        <div class="card-body">
+            <h2 class="mb-3 text-base font-semibold text-brand-900">اسناد کنترل‌شده در انتظار تأیید و امضای شما</h2>
+            <div class="overflow-x-auto">
+                <table class="table table-sm">
+                    <thead><tr><th>کد سند</th><th>عنوان</th><th>بازنگری</th><th>مرحله / سمت</th><th>اقدام سریع</th></tr></thead>
+                    <tbody>
+                    <tr th:each="pa : ${pendingDocApprovals}">
+                        <td class="technical" dir="ltr">
+                            <a th:href="@{/ims/documents/{id}(id=${pa.documentExternalId()})}" class="font-semibold text-brand-700" th:text="${pa.documentCode()}"></a>
+                        </td>
+                        <td><a th:href="@{/ims/documents/{id}(id=${pa.documentExternalId()})}" th:text="${pa.documentTitle()}"></a></td>
+                        <td class="technical" dir="ltr" th:text="${pa.revisionLabel() + ' (دور ' + pa.reviewCycle() + ')'}"></td>
+                        <td th:text="${pa.roleLabel()}"></td>
+                        <td>
+                            <form th:action="@{/ims/documents/{d}/revisions/{r}/approvers/{s}/decide(d=${pa.documentExternalId()},r=${pa.revisionExternalId()},s=${pa.stepExternalId()})}"
+                                  method="post" class="flex flex-wrap items-center gap-1">
+                                <input type="hidden" name="returnTo" value="/ims/inbox">
+                                <input type="text" name="comment" class="form-control !w-36 !py-1 text-xs" placeholder="توضیح / علت برگشت">
+                                <button type="submit" name="approved" value="true" class="btn btn-sm btn-primary">تأیید و امضا</button>
+                                <button type="submit" name="approved" value="false" class="btn btn-sm btn-danger-outline">برگشت</button>
+                            </form>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+
+    <!-- User Electronic Signature Upload (PNG/JPEG) for Word (.docx) Controlled Document Stamping -->
+    <section class="card mb-5">
+        <div class="card-body">
+            <div class="flex flex-wrap items-start justify-between gap-4">
+                <div class="min-w-0 flex-1">
+                    <h2 class="mb-1 text-base font-semibold">تصویر امضای الکترونیکی شما (برای درج در اسناد Word)</h2>
+                    <p class="mb-3 text-xs text-ink-500">تصویر امضای خود (PNG شفاف یا JPEG حداکثر ۵۱۲ کیلوبایت) را بارگذاری کنید تا پس از تأیید اسناد کنترل‌شده، در جدول امضای نسخه نهایی Word درج شود.</p>
+                    <form th:action="@{/ims/signatures/me}" method="post" enctype="multipart/form-data" class="flex flex-wrap items-center gap-2">
+                        <input type="hidden" name="returnTo" value="/ims/inbox">
+                        <input type="text" name="displayTitle" th:value="${mySignature != null ? mySignature.displayTitle() : ''}"
+                               class="form-control !w-48 !py-1.5 text-xs" placeholder="سمت سازمانی (مثلاً مدیر کیفیت)">
+                        <input type="file" name="signatureFile" accept="image/png,image/jpeg" required class="form-control !w-60 !py-1 text-xs">
+                        <button type="submit" class="btn btn-primary btn-sm">ذخیره امضا</button>
+                    </form>
+                </div>
+                <div th:if="${mySignature != null}" class="flex flex-col items-center gap-2 rounded-[var(--radius-card)] border border-ink-200 bg-ink-50/50 p-3">
+                    <img th:src="@{/ims/signatures/{uid}/image(uid=${currentUserId})}" alt="تصویر امضای ثبت‌شده"
+                         class="max-h-16 max-w-44 object-contain">
+                    <form th:action="@{/ims/signatures/me/delete}" method="post">
+                        <input type="hidden" name="returnTo" value="/ims/inbox">
+                        <button type="submit" class="btn btn-sm btn-danger-outline">حذف امضا</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </section>
+
     <section class="card">
         <div class="card-body">
             <p th:if="${#lists.isEmpty(tasks)}" class="text-sm text-ink-500">هیچ وظیفه‌ای در کارتابل شما ثبت نشده است.</p>

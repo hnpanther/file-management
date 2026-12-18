@@ -540,7 +540,9 @@ public class ImsAuditService {
                 "clause", f.clauseLabel() == null ? "-" : f.clauseLabel(),
                 "status", f.status(), "description", f.description())).toList());
 
-        Integer folderId = targetFolderId != null ? targetFolderId : properties.reportFolderId();
+        Integer folderId = targetFolderId != null ? targetFolderId
+                : (properties.reportFolderId() != null ? properties.reportFolderId()
+                : documentPort.ensureImsSubfolder("Audit-Reports", principalId).orElse(null));
         Integer storedFileInfoId = null;
         Integer storedFileDetailsId = null;
         if (folderId != null) {

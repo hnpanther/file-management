@@ -46,6 +46,9 @@ public class ImsTrashPurgeGuard implements TrashPurgeGuard {
         if (controlledDocumentRepository.existsByFileInfoId(fileInfoId)) {
             return Optional.of("referenced by an IMS controlled document");
         }
+        if (documentRevisionRepository.existsBySignedFileInfoId(fileInfoId)) {
+            return Optional.of("referenced as an IMS signed controlled document");
+        }
         if (formTemplateVersionRepository.existsByDocxFileInfoId(fileInfoId)) {
             return Optional.of("referenced as an IMS Word form template");
         }
@@ -62,6 +65,9 @@ public class ImsTrashPurgeGuard implements TrashPurgeGuard {
         }
         if (documentRevisionRepository.existsByFileDetailsId(fileDetailsId)) {
             return Optional.of("pinned as an IMS controlled document revision");
+        }
+        if (documentRevisionRepository.existsBySignedFileDetailsId(fileDetailsId)) {
+            return Optional.of("pinned as an IMS signed controlled document revision");
         }
         if (formTemplateVersionRepository.existsByDocxFileDetailsId(fileDetailsId)) {
             return Optional.of("pinned as an IMS Word form template version");

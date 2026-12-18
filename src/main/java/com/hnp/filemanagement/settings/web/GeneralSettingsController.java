@@ -52,19 +52,45 @@ public class GeneralSettingsController {
     @PostMapping
     public String saveGeneralSettings(@AuthenticationPrincipal UserDetailsImpl userDetails,
                                       @RequestParam(value = "publicFilesAnonymous", required = false) String publicFilesAnonymous,
+                                      @RequestParam(value = "imsRootFolderId", required = false) Integer imsRootFolderId,
                                       Model model) {
 
         int principalId = userDetails.getId();
         boolean anonymous = publicFilesAnonymous != null;
-        globalGeneralLogging.detail("save general settings, publicFilesAnonymous=" + anonymous);
+        globalGeneralLogging.detail("save general settings, publicFilesAnonymous=" + anonymous
+                + ", imsRootFolderId=" + imsRootFolderId);
 
-        appSettingService.setPublicFilesAnonymous(anonymous, principalId);
-        fill(model, true, true, messages.get("form.saved"));
+        try {
+            appSettingService.setPublicFilesAnonymous(anonymous, principalId);
+            appSettingService.setImsRootFolderId(imsRootFolderId, principalId);
+            fill(model, true, true, messages.get("form.saved"));
+        } catch (RuntimeException e) {
+            fill(model, true, false, e.getMessage());
+        }
+        return VIEW;
+    }
+
+    //SAVE_GENERAL_SETTINGS
+    @PreAuthorize("hasAuthority('SAVE_GENERAL_SETTINGS') || hasAuthority('ADMIN')")
+    @PostMapping("/ims-folder/create")
+    public String createImsRootFolder(@AuthenticationPrincipal UserDetailsImpl userDetails,
+                                      @RequestParam(value = "folderName", defaultValue = "IMS") String folderName,
+                                      Model model) {
+        int principalId = userDetails.getId();
+        globalGeneralLogging.detail("create dedicated IMS root folder name=" + folderName);
+        try {
+            appSettingService.createAndSelectImsRootFolder(folderName, principalId);
+            fill(model, true, true, messages.get("generalSettings.imsFolder.created"));
+        } catch (RuntimeException e) {
+            fill(model, true, false, e.getMessage());
+        }
         return VIEW;
     }
 
     private void fill(Model model, boolean showMessage, boolean valid, String message) {
         model.addAttribute("publicFilesAnonymous", appSettingService.isPublicFilesAnonymous());
+        model.addAttribute("imsRootFolderId", appSettingService.getImsRootFolderId().orElse(null));
+        model.addAttribute("rootFolders", appSettingService.listRootCandidateFolders());
         model.addAttribute("showMessage", showMessage);
         model.addAttribute("valid", valid);
         model.addAttribute("message", message);

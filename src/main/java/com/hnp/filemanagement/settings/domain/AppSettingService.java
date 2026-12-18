@@ -3,10 +3,18 @@ package com.hnp.filemanagement.settings.domain;
 import com.hnp.filemanagement.audit.domain.ActionHistoryService;
 import com.hnp.filemanagement.audit.domain.ActionEnum;
 import com.hnp.filemanagement.audit.domain.EntityEnum;
+import com.hnp.filemanagement.folder.domain.Folder;
+import com.hnp.filemanagement.folder.domain.FolderKind;
+import com.hnp.filemanagement.folder.domain.FolderService;
+import com.hnp.filemanagement.folder.persistence.FolderRepository;
 import com.hnp.filemanagement.settings.persistence.AppSettingRepository;
 import com.hnp.filemanagement.identity.persistence.UserRepository;
+import com.hnp.filemanagement.shared.exception.InvalidDataException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.Optional;
 
 /**
  * The settings an administrator changes at run time, each a typed accessor over one row of
@@ -24,15 +32,25 @@ public class AppSettingService {
     /** Whether {@code /files/public-files} and {@code /files/public-download} answer without a sign-in. */
     public static final String PUBLIC_FILES_ANONYMOUS = "public-files.anonymous";
 
+    /** Optional top-level folder under {@code Home} dedicated to the IMS module (reports, controlled docs, forms). */
+    public static final String IMS_ROOT_FOLDER_ID = "ims.root-folder-id";
+
+    public record RootFolderOption(int id, String name, String displayName) {}
+
     private final AppSettingRepository appSettingRepository;
     private final UserRepository userRepository;
     private final ActionHistoryService actionHistoryService;
+    private final FolderRepository folderRepository;
+    private final FolderService folderService;
 
     public AppSettingService(AppSettingRepository appSettingRepository, UserRepository userRepository,
-                             ActionHistoryService actionHistoryService) {
+                             ActionHistoryService actionHistoryService, FolderRepository folderRepository,
+                             FolderService folderService) {
         this.appSettingRepository = appSettingRepository;
         this.userRepository = userRepository;
         this.actionHistoryService = actionHistoryService;
+        this.folderRepository = folderRepository;
+        this.folderService = folderService;
     }
 
     /** Whether the public files may be browsed and downloaded by someone who is not signed in. Open unless turned off. */
@@ -44,17 +62,80 @@ public class AppSettingService {
 
     @Transactional
     public void setPublicFilesAnonymous(boolean anonymous, int principalId) {
-        AppSetting setting = appSettingRepository.findByKey(PUBLIC_FILES_ANONYMOUS).orElseGet(() -> {
+        saveSetting(PUBLIC_FILES_ANONYMOUS, Boolean.toString(anonymous), principalId);
+    }
+
+    /** Returns the configured top-level IMS folder id if set and still active outside the recycle bin. */
+    public Optional<Integer> getImsRootFolderId() {
+        return appSettingRepository.findByKey(IMS_ROOT_FOLDER_ID)
+                .map(AppSetting::getValue)
+                .filter(v -> v != null && !v.isBlank())
+                .flatMap(v -> {
+                    try {
+                        int id = Integer.parseInt(v.trim());
+                        return folderRepository.findById(id)
+                                .filter(f -> f.getKind() == FolderKind.FOLDER
+                                        && f.getPath() != null && !f.getPath().startsWith("/0/"))
+                                .map(Folder::getId);
+                    } catch (NumberFormatException e) {
+                        return Optional.empty();
+                    }
+                });
+    }
+
+    /** Lists all top-level (depth 1) regular folders directly under Home eligible as the IMS root folder. */
+    public List<RootFolderOption> listRootCandidateFolders() {
+        Folder root = folderService.root();
+        return folderRepository.findByParentIdOrderByNameAsc(root.getId()).stream()
+                .filter(f -> f.getKind() == FolderKind.FOLDER)
+                .filter(f -> f.getPath() != null && !f.getPath().startsWith("/0/"))
+                .map(f -> new RootFolderOption(f.getId(), f.getName(),
+                        f.getDisplayName() != null && !f.getDisplayName().isBlank() ? f.getDisplayName() : f.getName()))
+                .toList();
+    }
+
+    /** Assigns (or clears when {@code folderId == null}) the dedicated top-level IMS folder under Home. */
+    @Transactional
+    public void setImsRootFolderId(Integer folderId, int principalId) {
+        if (folderId != null) {
+            Folder folder = folderRepository.findById(folderId)
+                    .orElseThrow(() -> new InvalidDataException("folder not found: id=" + folderId));
+            Folder root = folderService.root();
+            boolean isTopLevelRegular = folder.getKind() == FolderKind.FOLDER
+                    && folder.getParent() != null && folder.getParent().getId().equals(root.getId())
+                    && folder.getPath() != null && !folder.getPath().startsWith("/0/");
+            if (!isTopLevelRegular) {
+                throw new InvalidDataException("IMS root folder must be a regular top-level folder directly under Home");
+            }
+        }
+        saveSetting(IMS_ROOT_FOLDER_ID, folderId == null ? "" : String.valueOf(folderId), principalId);
+    }
+
+    /** Creates a new top-level folder under Home and sets it as the dedicated IMS root folder. */
+    @Transactional
+    public int createAndSelectImsRootFolder(String folderName, int principalId) {
+        String name = (folderName == null || folderName.isBlank()) ? "IMS" : folderName.trim();
+        Folder root = folderService.root();
+        int folderId = folderRepository.findByParentIdAndNameIgnoreCase(root.getId(), name)
+                .filter(f -> f.getKind() == FolderKind.FOLDER)
+                .map(Folder::getId)
+                .orElseGet(() -> folderService.create(root.getId(), name, name, null, name, principalId).id());
+        setImsRootFolderId(folderId, principalId);
+        return folderId;
+    }
+
+    private void saveSetting(String key, String value, int principalId) {
+        AppSetting setting = appSettingRepository.findByKey(key).orElseGet(() -> {
             AppSetting created = new AppSetting();
-            created.setKey(PUBLIC_FILES_ANONYMOUS);
+            created.setKey(key);
             return created;
         });
         String before = setting.getValue();
-        setting.setValue(Boolean.toString(anonymous));
+        setting.setValue(value);
         setting.setUpdatedBy(userRepository.getReferenceById(principalId));
         AppSetting saved = appSettingRepository.save(setting);
 
         actionHistoryService.saveActionHistory(EntityEnum.AppSetting, saved.getId(), ActionEnum.UPDATE_VALUES, principalId,
-                "UPDATE APP_SETTING", "UPDATE " + PUBLIC_FILES_ANONYMOUS + " from " + before + " to " + anonymous);
+                "UPDATE APP_SETTING", "UPDATE " + key + " from " + before + " to " + value);
     }
 }

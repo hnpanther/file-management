@@ -11,4 +11,6 @@ public interface ImsDocumentRevisionRepository extends JpaRepository<ImsDocument
     List<ImsDocumentRevision> findByDocumentIdOrderByRevisionNumberDesc(int documentId);
     Optional<ImsDocumentRevision> findByDocumentIdAndStatus(int documentId, String status);
     boolean existsByFileDetailsId(int fileDetailsId);
+    boolean existsBySignedFileInfoId(int signedFileInfoId);
+    boolean existsBySignedFileDetailsId(int signedFileDetailsId);
 }
