@@ -13,7 +13,9 @@ import com.hnp.filemanagement.folder.domain.FolderQuotaService;
 import com.hnp.filemanagement.identity.domain.PasswordPolicyService;
 import com.hnp.filemanagement.identity.domain.RoleService;
 import com.hnp.filemanagement.folder.domain.UserHomeService;
+import com.hnp.filemanagement.identity.domain.UserExcelService;
 import com.hnp.filemanagement.identity.domain.UserService;
+import com.hnp.filemanagement.shared.util.ExcelWorkbookBuilder;
 import com.hnp.filemanagement.shared.web.GlobalGeneralLogging;
 import com.hnp.filemanagement.shared.web.PageRequests;
 import com.hnp.filemanagement.shared.web.UiMessages;
@@ -23,6 +25,7 @@ import com.hnp.filemanagement.shared.validation.UpdateValidation;
 import jakarta.validation.Valid;
 import com.hnp.filemanagement.shared.config.FileManagementProperties;
 import org.springframework.data.domain.Page;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
@@ -30,8 +33,10 @@ import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
+import java.io.IOException;
 import java.util.List;
 
 /**
@@ -53,6 +58,7 @@ public class UserController {
     private final FolderQuotaService folderQuotaService;
     private final RoleService roleService;
     private final PasswordPolicyService passwordPolicyService;
+    private final UserExcelService userExcelService;
 
     private final int defaultPageSize;
 
@@ -62,6 +68,7 @@ public class UserController {
                           UserHomeService userHomeService, FolderQuotaService folderQuotaService,
                           RoleService roleService,
                           PasswordPolicyService passwordPolicyService,
+                          UserExcelService userExcelService,
                           FileManagementProperties properties,
                           UiMessages messages) {
         this.globalGeneralLogging = globalGeneralLogging;
@@ -70,8 +77,47 @@ public class UserController {
         this.folderQuotaService = folderQuotaService;
         this.roleService = roleService;
         this.passwordPolicyService = passwordPolicyService;
+        this.userExcelService = userExcelService;
         this.defaultPageSize = properties.defaults().pageSize();
         this.messages = messages;
+    }
+
+    @PreAuthorize("hasAuthority('GET_ALL_USER_PAGE') || hasAuthority('ADMIN')")
+    @GetMapping("/export.xlsx")
+    public ResponseEntity<byte[]> exportUsersExcel(@RequestParam(name = "search", required = false) String search) {
+        globalGeneralLogging.detail("export users excel search=" + search);
+        return ExcelWorkbookBuilder.toResponse(userExcelService.exportUsers(search), "users.xlsx");
+    }
+
+    @PreAuthorize("hasAuthority('SAVE_NEW_USER') || hasAuthority('ADMIN')")
+    @GetMapping("/import/template.xlsx")
+    public ResponseEntity<byte[]> downloadImportTemplate() {
+        return ExcelWorkbookBuilder.toResponse(userExcelService.buildImportTemplate(), "users-import-template.xlsx");
+    }
+
+    @PreAuthorize("hasAuthority('SAVE_NEW_USER') || hasAuthority('ADMIN')")
+    @PostMapping("/import")
+    public String importUsersExcel(@RequestParam("excelFile") MultipartFile excelFile,
+                                   @AuthenticationPrincipal UserDetailsImpl userDetails,
+                                   RedirectAttributes flash) {
+        globalGeneralLogging.detail("import users from Excel by principalId=" + userDetails.getId());
+        if (excelFile == null || excelFile.isEmpty()) {
+            flash.addFlashAttribute("importError", messages.get("user.import.error.empty"));
+            return "redirect:/users";
+        }
+        try {
+            UserExcelService.ImportResult result = userExcelService.importUsers(excelFile.getInputStream(), userDetails.getId());
+            flash.addFlashAttribute("importSummary",
+                    messages.get("user.import.summary", result.createdCount(), result.failedCount()));
+            if (!result.errors().isEmpty()) {
+                flash.addFlashAttribute("importErrors", result.errors());
+            }
+        } catch (InvalidDataException e) {
+            flash.addFlashAttribute("importError", reasonOf(e));
+        } catch (IOException e) {
+            flash.addFlashAttribute("importError", messages.get("user.import.error.invalidFormat"));
+        }
+        return "redirect:/users";
     }
 
 

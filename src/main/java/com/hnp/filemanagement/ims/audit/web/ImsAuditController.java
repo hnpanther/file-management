@@ -6,12 +6,15 @@ import com.hnp.filemanagement.ims.audit.domain.ImsAuditService;
 import com.hnp.filemanagement.ims.capa.domain.ImsCapaService;
 import com.hnp.filemanagement.ims.core.domain.ImsConfidentiality;
 import com.hnp.filemanagement.ims.core.domain.ImsDocumentLinkService;
+import com.hnp.filemanagement.ims.core.domain.ImsExcelExportService;
 import com.hnp.filemanagement.ims.core.domain.ImsRecordEventService;
 import com.hnp.filemanagement.ims.core.domain.ImsStandardService;
 import com.hnp.filemanagement.ims.core.domain.OrgUnitService;
+import com.hnp.filemanagement.ims.core.web.ImsPagination;
 import com.hnp.filemanagement.ims.document.domain.DocxTemplateEngine;
 import com.hnp.filemanagement.ims.port.ImsDocumentPort;
 import com.hnp.filemanagement.ims.port.ImsIdentityPort;
+import com.hnp.filemanagement.shared.util.ExcelWorkbookBuilder;
 import com.hnp.filemanagement.shared.web.GlobalGeneralLogging;
 import com.hnp.filemanagement.shared.web.UiMessages;
 import org.springframework.http.ContentDisposition;
@@ -27,10 +30,13 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.util.List;
 
 /**
  * ISO 19011 Audit Programmes, Sessions, Findings, Evidence Links, and Report Issuance (roadmap 8.16).
@@ -48,6 +54,7 @@ public class ImsAuditController {
     private final ImsRecordEventService eventService;
     private final ImsDocumentPort documentPort;
     private final ImsIdentityPort identityPort;
+    private final ImsExcelExportService excelExportService;
     private final GlobalGeneralLogging globalGeneralLogging;
     private final UiMessages messages;
 
@@ -60,6 +67,7 @@ public class ImsAuditController {
                               ImsRecordEventService eventService,
                               ImsDocumentPort documentPort,
                               ImsIdentityPort identityPort,
+                              ImsExcelExportService excelExportService,
                               GlobalGeneralLogging globalGeneralLogging,
                               UiMessages messages) {
         this.featureGuard = featureGuard;
@@ -71,15 +79,36 @@ public class ImsAuditController {
         this.eventService = eventService;
         this.documentPort = documentPort;
         this.identityPort = identityPort;
+        this.excelExportService = excelExportService;
         this.globalGeneralLogging = globalGeneralLogging;
         this.messages = messages;
     }
 
     @PreAuthorize("hasAuthority('IMS_AUDIT_PAGE') || hasAuthority('ADMIN')")
-    @GetMapping
-    public String programmes(@AuthenticationPrincipal UserDetailsImpl principal, Model model) {
+    @GetMapping("/export.xlsx")
+    public ResponseEntity<byte[]> exportProgrammesExcel(@RequestParam(name = "q", required = false) String q,
+                                                        @AuthenticationPrincipal UserDetailsImpl principal) {
         featureGuard.requireEnabled();
-        model.addAttribute("programmes", auditService.listProgrammes(principal.getId()));
+        return ExcelWorkbookBuilder.toResponse(
+                excelExportService.exportAuditProgrammes(principal.getId(), q),
+                "ims-audit-programmes.xlsx");
+    }
+
+    @PreAuthorize("hasAuthority('IMS_AUDIT_PAGE') || hasAuthority('ADMIN')")
+    @GetMapping
+    public String programmes(@RequestParam(name = "q", required = false) String q,
+                             @RequestParam(name = "page", defaultValue = "1") int page,
+                             @RequestParam(name = "size", defaultValue = "15") int size,
+                             @AuthenticationPrincipal UserDetailsImpl principal,
+                             Model model) {
+        featureGuard.requireEnabled();
+        List<ImsAuditService.ProgrammeDTO> filtered = auditService.listProgrammes(principal.getId()).stream()
+                .filter(p -> ImsPagination.matches(q, p.code(), p.title(), p.auditType(), p.status(), p.ownerUnitName()))
+                .toList();
+        ImsPagination.PageSlice<ImsAuditService.ProgrammeDTO> slice = ImsPagination.slice(filtered, page, size);
+        model.addAttribute("programmes", slice.items());
+        model.addAttribute("pageSlice", slice);
+        model.addAttribute("q", q == null ? "" : q);
         model.addAttribute("units", orgUnitService.listActive());
         model.addAttribute("users", identityPort.listActiveUsers());
         return "ims/audits-list.html";
@@ -290,6 +319,7 @@ public class ImsAuditController {
     @PreAuthorize("hasAuthority('IMS_AUDIT_MANAGE') || hasAuthority('ADMIN')")
     @PostMapping("/sessions/{sessionExternalId}/links")
     public String linkEvidence(@PathVariable("sessionExternalId") String sessionExternalId,
+                               @RequestParam(name = "evidenceFile", required = false) MultipartFile evidenceFile,
                                @RequestParam(name = "fileInfoId", required = false) Integer fileInfoId,
                                @RequestParam(name = "fileDetailsId", required = false) Integer fileDetailsId,
                                @RequestParam(name = "purpose", defaultValue = "EVIDENCE") String purpose,
@@ -299,12 +329,20 @@ public class ImsAuditController {
                                RedirectAttributes flash) {
         featureGuard.requireEnabled();
         ImsAuditService.SessionDTO s = auditService.getSession(sessionExternalId, principal.getId());
-        globalGeneralLogging.detail("link DMS document to audit session id=" + s.id());
+        globalGeneralLogging.detail("attach evidence to audit session id=" + s.id());
         try {
-            linkService.linkDocument(ImsAuditService.SUBJECT_SESSION, s.id(), fileInfoId, fileDetailsId,
-                    purpose, rawReference, note, principal.getId());
+            if (evidenceFile != null && !evidenceFile.isEmpty()) {
+                ImsDocumentPort.StoredDocument stored = auditService.uploadSessionEvidence(
+                        sessionExternalId, evidenceFile.getOriginalFilename(), evidenceFile.getContentType(),
+                        evidenceFile.getBytes(), purpose, rawReference, note, principal.getId());
+                linkService.linkDocument(ImsAuditService.SUBJECT_SESSION, s.id(),
+                        stored.fileInfoId(), stored.fileDetailsId(), purpose, rawReference, note, principal.getId());
+            } else {
+                linkService.linkDocument(ImsAuditService.SUBJECT_SESSION, s.id(), fileInfoId, fileDetailsId,
+                        purpose, rawReference, note, principal.getId());
+            }
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.audit.linkAdded"));
-        } catch (RuntimeException e) {
+        } catch (IOException | RuntimeException e) {
             flash.addFlashAttribute("imsError", e.getMessage());
         }
         return "redirect:/ims/audits/sessions/" + sessionExternalId;

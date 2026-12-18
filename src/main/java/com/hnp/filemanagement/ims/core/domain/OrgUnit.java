@@ -40,6 +40,9 @@ public class OrgUnit extends AbstractEntity {
     @Column(name = "active", nullable = false)
     private boolean active = true;
 
+    @Column(name = "supervisor_user_id")
+    private Integer supervisorUserId;
+
     @Column(name = "created_by_user_id", nullable = false, updatable = false)
     private Integer createdByUserId;
 

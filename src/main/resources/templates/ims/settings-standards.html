@@ -13,6 +13,10 @@
             <h1 th:text="#{nav.ims.settings.standards}">استانداردها، ویرایش‌ها و بندها</h1>
             <p class="page-description">تعریف استانداردها (ISO 9001، ISO 14001، ISO 45001، ISO 27001)، ویرایش‌های نسخه‌بندی‌شده و بندهای مرجع یافته‌ها.</p>
         </div>
+        <a th:href="@{/ims/settings/standards/export.xlsx(q=${q})}" class="btn btn-outline-secondary btn-sm">
+            <i class="bi bi-file-earmark-excel" aria-hidden="true"></i>
+            <span th:text="#{excel.export}">خروجی اکسل</span>
+        </a>
     </header>
 
     <div th:if="${imsSuccess != null}" class="alert alert-success" role="status" th:text="${imsSuccess}"></div>
@@ -65,11 +69,15 @@
                     <input type="text" name="description" class="form-control" placeholder="شرح بند">
                     <button type="submit" class="btn btn-primary btn-sm">ثبت بند</button>
                 </form>
-                <ul class="mt-4 divide-y divide-ink-100 text-xs">
+                <div class="mt-4">
+                    <th:block th:replace="~{fragments.html :: ims-search-bar('/ims/settings/standards', ${q}, 'جستجو در بندها...')}"></th:block>
+                </div>
+                <ul class="mt-2 divide-y divide-ink-100 text-xs">
                     <li th:each="c : ${clauses}" class="py-1.5">
                         <b class="technical" dir="ltr" th:text="${c.code()}"></b> — <span th:text="${c.title()}"></span>
                     </li>
                 </ul>
+                <th:block th:replace="~{fragments.html :: ims-pagination('/ims/settings/standards', ${q}, ${pageSlice})}"></th:block>
             </div>
         </section>
     </div>

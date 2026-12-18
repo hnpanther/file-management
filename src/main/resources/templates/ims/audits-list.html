@@ -14,6 +14,10 @@
             <h1 th:text="#{nav.ims.audits}">برنامه‌های ممیزی (ISO 19011)</h1>
             <p class="page-description">برنامه‌ریزی ممیزی‌های داخلی و خارجی، جلسات ممیزی، ثبت یافته‌ها و صدور گزارش رسمی.</p>
         </div>
+        <a th:href="@{/ims/audits/export.xlsx(q=${q})}" class="btn btn-outline-secondary btn-sm">
+            <i class="bi bi-file-earmark-excel" aria-hidden="true"></i>
+            <span th:text="#{excel.export}">خروجی اکسل</span>
+        </a>
     </header>
 
     <div th:if="${imsSuccess != null}" class="alert alert-success" role="status" th:text="${imsSuccess}"></div>
@@ -80,6 +84,7 @@
 
     <section class="card">
         <div class="card-body">
+            <th:block th:replace="~{fragments.html :: ims-search-bar('/ims/audits', ${q}, 'جستجو در کد، عنوان یا واحد برنامه ممیزی...')}"></th:block>
             <p th:if="${#lists.isEmpty(programmes)}" class="text-sm text-ink-500">هیچ برنامه ممیزی ثبت نشده است.</p>
             <div th:unless="${#lists.isEmpty(programmes)}" class="overflow-x-auto">
             <table class="table">
@@ -99,6 +104,7 @@
                 </tbody>
             </table>
             </div>
+            <th:block th:replace="~{fragments.html :: ims-pagination('/ims/audits', ${q}, ${pageSlice})}"></th:block>
         </div>
     </section>
 </main>

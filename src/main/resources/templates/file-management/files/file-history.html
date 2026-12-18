@@ -17,9 +17,16 @@
 
 <main class="container-fluid app-content">
     <header class="page-header">
-        <div class="page-kicker" th:text="#{nav.section.files}">مدیریت فایل‌ها</div>
-        <h1 th:text="#{fileHistory.heading}">تاریخچهٔ فایل‌ها</h1>
-        <p class="page-description" th:text="#{fileHistory.description}">هر بارگذاری، تغییر و حذف.</p>
+        <div>
+            <div class="page-kicker" th:text="#{nav.section.files}">مدیریت فایل‌ها</div>
+            <h1 th:text="#{fileHistory.heading}">تاریخچهٔ فایل‌ها</h1>
+            <p class="page-description" th:text="#{fileHistory.description}">هر بارگذاری، تغییر و حذف.</p>
+        </div>
+        <a class="btn btn-outline-secondary btn-sm"
+           th:href="@{/files/history/export.xlsx(q=${q},event=${event},from=${from},to=${to},file=${file})}">
+            <i class="bi bi-file-earmark-excel" aria-hidden="true"></i>
+            <span th:text="#{excel.export}">خروجی اکسل</span>
+        </a>
     </header>
 
     <section class="card" aria-labelledby="history-title">

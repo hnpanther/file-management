@@ -1,5 +1,8 @@
 package com.hnp.filemanagement.ims.adapter;
 
+import com.hnp.filemanagement.file.domain.DownloadChannel;
+import com.hnp.filemanagement.file.domain.DownloadEvent;
+import com.hnp.filemanagement.file.domain.DownloadRecorder;
 import com.hnp.filemanagement.file.domain.FileDetails;
 import com.hnp.filemanagement.file.domain.FileDetailsDTO;
 import com.hnp.filemanagement.file.domain.FileDownloadDTO;
@@ -14,6 +17,7 @@ import com.hnp.filemanagement.folder.domain.FolderAccess;
 import com.hnp.filemanagement.folder.domain.FolderAccessService;
 import com.hnp.filemanagement.folder.domain.FolderService;
 import com.hnp.filemanagement.folder.persistence.FolderRepository;
+import com.hnp.filemanagement.identity.persistence.UserRepository;
 import com.hnp.filemanagement.ims.port.ImsDocumentPort;
 import com.hnp.filemanagement.settings.domain.AppSettingService;
 import com.hnp.filemanagement.shared.exception.BusinessException;
@@ -31,6 +35,8 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
+import java.time.Clock;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -57,6 +63,9 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
     private final FolderRepository folderRepository;
     private final FolderAccessService folderAccessService;
     private final AppSettingService appSettingService;
+    private final DownloadRecorder downloadRecorder;
+    private final UserRepository userRepository;
+    private final Clock clock;
 
     public DmsDocumentAdapter(FileService fileService,
                               FileInfoRepository fileInfoRepository,
@@ -64,7 +73,10 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
                               FolderService folderService,
                               FolderRepository folderRepository,
                               FolderAccessService folderAccessService,
-                              AppSettingService appSettingService) {
+                              AppSettingService appSettingService,
+                              DownloadRecorder downloadRecorder,
+                              UserRepository userRepository,
+                              Clock clock) {
         this.fileService = fileService;
         this.fileInfoRepository = fileInfoRepository;
         this.fileDetailsRepository = fileDetailsRepository;
@@ -72,6 +84,9 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
         this.folderRepository = folderRepository;
         this.folderAccessService = folderAccessService;
         this.appSettingService = appSettingService;
+        this.downloadRecorder = downloadRecorder;
+        this.userRepository = userRepository;
+        this.clock = clock;
     }
 
     @Override
@@ -124,6 +139,34 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
     }
 
     @Override
+    public DocumentRef resolveControlledForViewer(Integer fileInfoId, Integer fileDetailsId, int principalId) {
+        if (fileInfoId == null && fileDetailsId == null) {
+            return new DocumentRef(null, null, null, null, null, null, false, false);
+        }
+        FileDetails revision = fileDetailsId == null ? null
+                : fileDetailsRepository.findById(fileDetailsId).orElse(null);
+        Integer effectiveFileId = fileInfoId != null ? fileInfoId
+                : (revision != null && revision.getFileInfo() != null ? revision.getFileInfo().getId() : null);
+        if (effectiveFileId == null) {
+            return new DocumentRef(fileInfoId, fileDetailsId, null, null, null, null, false, false);
+        }
+        FileInfo file = fileInfoRepository.findByIdWithFolderAndCreator(effectiveFileId).orElse(null);
+        if (file == null) {
+            return new DocumentRef(effectiveFileId, fileDetailsId, null, null, null, null, false, false);
+        }
+        boolean inTrash = file.getFolder() != null && file.getFolder().getPath() != null
+                && file.getFolder().getPath().startsWith(BIN_PREFIX);
+        if (inTrash) {
+            return new DocumentRef(effectiveFileId, fileDetailsId, null, null, null, null, true, false);
+        }
+        if (isInsideImsRoot(file.getFolder())
+                || folderAccessService.allowsRead(folderAccessService.accessFor(principalId), file)) {
+            return toAccessibleRef(file, revision);
+        }
+        return new DocumentRef(effectiveFileId, fileDetailsId, null, null, null, null, false, false);
+    }
+
+    @Override
     public byte[] readRevisionBytes(int fileDetailsId, int principalId) {
         FileDownloadDTO download = fileService.downloadFile(fileDetailsId, principalId);
         try (InputStream in = download.getResource().getInputStream()) {
@@ -134,9 +177,53 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
     }
 
     @Override
+    public DownloadedDocument downloadControlledRevision(int fileDetailsId, int principalId) {
+        FileDetails details = fileDetailsRepository.findByIdWithFileInfo(fileDetailsId)
+                .orElseThrow(() -> new ResourceNotFoundException("file revision not found, id=" + fileDetailsId));
+        FileInfo file = details.getFileInfo();
+        boolean insideIms = file != null && isInsideImsRoot(file.getFolder());
+        FileDownloadDTO download = insideIms
+                ? fileService.downloadViaShareLink(fileDetailsId)
+                : fileService.downloadFile(fileDetailsId, principalId);
+        byte[] bytes;
+        try (InputStream in = download.getResource().getInputStream()) {
+            bytes = in.readAllBytes();
+        } catch (IOException e) {
+            throw new BusinessException("could not read stored revision bytes, id=" + fileDetailsId);
+        }
+        String username = userRepository.findById(principalId).map(u -> u.getUsername()).orElse(null);
+        downloadRecorder.record(new DownloadEvent(
+                Instant.now(clock),
+                DownloadChannel.PAGE,
+                file != null ? file.getId() : 0,
+                fileDetailsId,
+                download.getFileName(),
+                details.getVersion(),
+                file != null && file.getFolder() != null ? file.getFolder().getId() : null,
+                principalId,
+                username,
+                null,
+                null,
+                null
+        ));
+        return new DownloadedDocument(
+                download.getFileName(),
+                download.getContentType() != null ? download.getContentType() : "application/octet-stream",
+                bytes
+        );
+    }
+
+    @Override
     @Transactional
     public StoredDocument storeGeneratedFile(int folderId, String fileNameWithExt, String contentType,
                                              byte[] content, String description, int principalId) {
+        return storeGeneratedFile(folderId, fileNameWithExt, contentType, content, description, false, principalId);
+    }
+
+    @Override
+    @Transactional
+    public StoredDocument storeGeneratedFile(int folderId, String fileNameWithExt, String contentType,
+                                             byte[] content, String description, boolean hiddenFromSearch, int principalId) {
         MultipartFile multipart = new InMemoryMultipartFile("multipartFile", fileNameWithExt, contentType, content);
         String baseName = FileNames.withoutExtension(fileNameWithExt);
 
@@ -158,6 +245,7 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
             upload.setMultipartFile(multipart);
             upload.setReleaseLock(false);
             fileService.createNewFileDetails(upload, principalId);
+            fileInfo.setSearchHidden(hiddenFromSearch);
 
             FileDetails newest = fileDetailsRepository.findByFileInfoIdIn(List.of(fileInfo.getId())).stream()
                     .max(Comparator.comparingInt(FileDetails::getVersion).thenComparingInt(FileDetails::getId))
@@ -170,7 +258,22 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
         create.setDescription(description != null ? description : "");
         create.setMultipartFile(multipart);
         FileDetailsDTO created = fileService.createNewFile(create, principalId, FileService.PRIVATE);
+        if (hiddenFromSearch) {
+            fileInfoRepository.findById(created.getFileInfoId()).ifPresent(fi -> fi.setSearchHidden(true));
+        }
         return new StoredDocument(created.getFileInfoId(), created.getId(), created.getFileName(), created.getVersion());
+    }
+
+    @Override
+    @Transactional
+    public void setFileSearchHidden(int fileInfoId, boolean hidden) {
+        fileInfoRepository.findById(fileInfoId).ifPresent(fi -> fi.setSearchHidden(hidden));
+    }
+
+    @Override
+    @Transactional
+    public void deleteDraftFile(int fileInfoId, int principalId) {
+        fileService.deleteCompleteFileById(fileInfoId, principalId);
     }
 
     @Override
@@ -262,27 +365,77 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
     }
 
     @Override
+    public int requireImsRootFolderId() {
+        return appSettingService.getImsRootFolderId()
+                .orElseThrow(() -> new InvalidDataException(
+                        "IMS root folder is not configured in General Settings",
+                        "ims.error.imsRootFolderNotConfigured"));
+    }
+
+    @Override
     @Transactional
     public Optional<Integer> ensureImsSubfolder(String subfolderName, int principalId) {
+        if (subfolderName == null || subfolderName.isBlank()) {
+            return appSettingService.getImsRootFolderId();
+        }
+        return ensureImsHierarchy(List.of(subfolderName), principalId);
+    }
+
+    @Override
+    @Transactional
+    public Optional<Integer> ensureImsHierarchy(List<String> segments, int principalId) {
         Optional<Integer> rootOpt = appSettingService.getImsRootFolderId();
         if (rootOpt.isEmpty()) {
             return Optional.empty();
         }
-        int imsRootId = rootOpt.get();
-        if (subfolderName == null || subfolderName.isBlank()) {
-            return Optional.of(imsRootId);
+        int currentId = rootOpt.get();
+        if (segments == null || segments.isEmpty()) {
+            return Optional.of(currentId);
         }
-        String trimmed = subfolderName.trim();
-        Optional<Folder> existing = folderRepository.findByParentIdAndNameIgnoreCase(imsRootId, trimmed);
-        if (existing.isPresent()) {
-            return Optional.of(existing.get().getId());
+        for (String raw : segments) {
+            if (raw == null || raw.isBlank()) {
+                continue;
+            }
+            String clean = sanitizeSegment(raw);
+            if (clean.isEmpty()) {
+                continue;
+            }
+            Optional<Folder> existing = folderRepository.findByParentIdAndNameIgnoreCase(currentId, clean);
+            if (existing.isPresent()) {
+                currentId = existing.get().getId();
+                continue;
+            }
+            try {
+                currentId = folderService.create(currentId, clean, clean, null, null, principalId).id();
+            } catch (RuntimeException e) {
+                // Fall back to deepest existing folder if creation is blocked (e.g. max depth, access, or folder class).
+                break;
+            }
         }
-        try {
-            return Optional.of(folderService.create(imsRootId, trimmed, trimmed, null, null, principalId).id());
-        } catch (RuntimeException e) {
-            // Fall back to the IMS root folder itself if subfolder creation is blocked (e.g. max depth or folder class).
-            return Optional.of(imsRootId);
+        return Optional.of(currentId);
+    }
+
+    private boolean isInsideImsRoot(Folder folder) {
+        if (folder == null || folder.getPath() == null) {
+            return false;
         }
+        Optional<Integer> rootId = appSettingService.getImsRootFolderId();
+        if (rootId.isEmpty()) {
+            return false;
+        }
+        Folder root = folderRepository.findById(rootId.get()).orElse(null);
+        return root != null && root.getPath() != null && folder.getPath().startsWith(root.getPath());
+    }
+
+    private static String sanitizeSegment(String raw) {
+        String s = raw.trim().replaceAll("[\\\\/:*?\"<>|]", "-");
+        while (s.endsWith(".") || s.endsWith(" ")) {
+            s = s.substring(0, s.length() - 1);
+        }
+        if (s.equals(".") || s.equals("..")) {
+            return "";
+        }
+        return s.length() > 120 ? s.substring(0, 120).trim() : s;
     }
 
     private DocumentRef toAccessibleRef(FileInfo file, FileDetails revision) {

@@ -22,6 +22,39 @@
         </div>
     </header>
 
+    <div th:if="${notifSuccess}" class="alert alert-success" th:text="${notifSuccess}"></div>
+    <div th:if="${notifError}" class="alert alert-danger" th:text="${notifError}"></div>
+
+    <section class="card mb-4">
+        <div class="card-body">
+            <h2 class="text-sm font-semibold text-ink-900 mb-1">تنظیمات اطلاع‌رسانی وب‌هوک شخصی</h2>
+            <p class="text-xs text-ink-500 mb-3">
+                در صورت فعال‌سازی، هر زمان اعلان جدیدی برای شما ثبت شود یک درخواست HTTP POST (JSON) به آدرس زیر ارسال می‌شود.
+            </p>
+            <form th:action="@{/notifications/preferences}" method="post" class="grid grid-cols-1 gap-3 md:grid-cols-12 items-end">
+                <div class="md:col-span-5">
+                    <label class="form-label text-xs">آدرس وب‌هوک (HTTP / HTTPS)</label>
+                    <input type="url" name="webhookUrl" dir="ltr" class="form-control technical"
+                           th:value="${preference != null ? preference.webhookUrl() : ''}"
+                           placeholder="https://internal-hook.example.local/notify">
+                </div>
+                <div class="md:col-span-3">
+                    <label class="form-label text-xs">کلید امضای HMAC (اختیاری)</label>
+                    <input type="password" name="webhookSecret" dir="ltr" class="form-control technical"
+                           th:placeholder="${preference != null && preference.hasSecret()} ? 'ثبت شده (برای تغییر وارد کنید)' : 'اختیاری'">
+                </div>
+                <div class="md:col-span-2 flex items-center gap-2 pb-2">
+                    <input type="checkbox" id="webhookEnabled" name="webhookEnabled" value="true"
+                           th:checked="${preference != null && preference.webhookEnabled()}">
+                    <label for="webhookEnabled" class="text-xs font-medium text-ink-700">ارسال وب‌هوک فعال باشد</label>
+                </div>
+                <div class="md:col-span-2">
+                    <button type="submit" class="btn btn-primary btn-sm w-full">ذخیره تنظیمات</button>
+                </div>
+            </form>
+        </div>
+    </section>
+
     <section class="card">
         <div class="card-body">
             <p th:if="${#lists.isEmpty(notifications)}" class="text-sm text-ink-500">هیچ اعلانی برای نمایش وجود ندارد.</p>

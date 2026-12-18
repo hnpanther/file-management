@@ -65,7 +65,8 @@ class PermissionGroupTest {
     void theUserRole() {
         assertThat(FixedRole.USER.groups()).containsExactly(
                 PermissionGroup.FILE_READ, PermissionGroup.FILE_WRITE, PermissionGroup.FILE_DELETE,
-                PermissionGroup.TRASH, PermissionGroup.FOLDER_MANAGE, PermissionGroup.SHARE_LINKS);
+                PermissionGroup.TRASH, PermissionGroup.FOLDER_MANAGE, PermissionGroup.SHARE_LINKS,
+                PermissionGroup.IMS_CORE);
         assertThat(FixedRole.USER_PERMISSIONS).contains(
                 PermissionEnum.FILE_EXPLORER_PAGE, PermissionEnum.REST_GET_FOLDER_CONTENT,
                 PermissionEnum.DOWNLOAD_FILE, PermissionEnum.SAVE_NEW_FILE, PermissionEnum.REST_DELETE_FILE_INFO,

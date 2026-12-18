@@ -44,6 +44,20 @@
         </a>
 
         <div class="ms-auto flex items-center gap-2">
+            <th:block th:if="${@imsNav.enabled()}"
+                      sec:authorize="hasAuthority('IMS_INBOX_PAGE') || hasAuthority('ADMIN')"
+                      th:with="openTasks=${@taskNav.openCount(#authentication)}">
+                <a th:href="@{/ims/inbox}" id="nav-task-inbox"
+                   th:title="#{nav.ims.inbox}" th:aria-label="#{nav.ims.inbox}"
+                   class="relative inline-flex size-9 items-center justify-center rounded-[var(--radius-control)]
+                          border border-white/20 bg-white/10 text-white hover:bg-white/20">
+                    <i class="bi bi-inbox text-base" aria-hidden="true"></i>
+                    <span th:if="${openTasks > 0}"
+                          class="absolute -top-1 -end-1 inline-flex min-w-4 items-center justify-center rounded-full
+                                 bg-red-500 px-1 text-[0.65rem] font-bold leading-4 text-white"
+                          th:text="${openTasks > 99 ? '99+' : openTasks}">1</span>
+                </a>
+            </th:block>
             <th:block sec:authorize="isAuthenticated()" th:with="unreadNotif=${@notificationNav.unreadCount(#authentication)}">
                 <a th:href="@{/notifications}" id="nav-notifications-bell"
                    th:title="#{nav.notifications}" th:aria-label="#{nav.notifications}"
@@ -213,7 +227,7 @@
             </section>
 
             <section th:if="${@imsNav.enabled()}"
-                     sec:authorize="hasAuthority('IMS_DASHBOARD_PAGE') || hasAuthority('IMS_INBOX_PAGE') || hasAuthority('IMS_AUDIT_PAGE') || hasAuthority('IMS_CAPA_PAGE') || hasAuthority('IMS_DOCUMENT_PAGE') || hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')"
+                     sec:authorize="hasAuthority('IMS_DASHBOARD_PAGE') || hasAuthority('IMS_INBOX_PAGE') || hasAuthority('IMS_APPROVED_DOCS_PAGE') || hasAuthority('IMS_DOCUMENT_SUBMIT_DRAFT') || hasAuthority('IMS_AUDIT_PAGE') || hasAuthority('IMS_CAPA_PAGE') || hasAuthority('IMS_DOCUMENT_PAGE') || hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')"
                      id="nav-section-ims"
                      x-data="{ imsOpen: true }"
                      class="flex flex-col gap-0.5 border-t border-ink-100 pt-3">
@@ -233,6 +247,11 @@
                         <i class="bi bi-inbox app-nav-icon" aria-hidden="true"></i>
                         <span th:text="#{nav.ims.inbox}">کارتابل وظایف</span>
                     </a>
+                    <a sec:authorize="hasAuthority('IMS_APPROVED_DOCS_PAGE') || hasAuthority('IMS_DOCUMENT_PAGE') || hasAuthority('ADMIN')"
+                       th:href="@{/ims/approved-documents}" class="app-nav-link">
+                        <i class="bi bi-patch-check app-nav-icon" aria-hidden="true"></i>
+                        <span th:text="#{nav.ims.approvedDocuments}">اسناد مصوب IMS</span>
+                    </a>
                     <a sec:authorize="hasAuthority('IMS_AUDIT_PAGE') || hasAuthority('ADMIN')"
                        th:href="@{/ims/audits}" class="app-nav-link">
                         <i class="bi bi-clipboard2-check app-nav-icon" aria-hidden="true"></i>
@@ -243,7 +262,7 @@
                         <i class="bi bi-wrench-adjustable-circle app-nav-icon" aria-hidden="true"></i>
                         <span th:text="#{nav.ims.capa}">اقدامات اصلاحی و بهبود (CAPA)</span>
                     </a>
-                    <a sec:authorize="hasAuthority('IMS_DOCUMENT_PAGE') || hasAuthority('ADMIN')"
+                    <a sec:authorize="hasAuthority('IMS_DOCUMENT_PAGE') || hasAuthority('IMS_DOCUMENT_SUBMIT_DRAFT') || hasAuthority('ADMIN')"
                        th:href="@{/ims/documents}" class="app-nav-link">
                         <i class="bi bi-file-earmark-lock2 app-nav-icon" aria-hidden="true"></i>
                         <span th:text="#{nav.ims.documents}">اسناد کنترل‌شده</span>

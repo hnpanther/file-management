@@ -133,6 +133,13 @@ public class FileInfo extends AuditableEntity {
     private String lockReason;
 
     /**
+     * When true, this file is excluded from DMS file/tree/content search (e.g., an IMS controlled
+     * document still in DRAFT or IN_REVIEW before publication as EFFECTIVE).
+     */
+    @Column(name = "search_hidden", nullable = false)
+    private boolean searchHidden = false;
+
+    /**
      * What this file is about (roadmap 7.2, step 2): the category, sub-category and tag folder it
      * sits under, as tags in the category's group - deduplicated, because two of those can carry
      * one name.

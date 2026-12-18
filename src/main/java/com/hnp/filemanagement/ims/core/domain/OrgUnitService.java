@@ -5,6 +5,7 @@ import com.hnp.filemanagement.audit.domain.EntityEnum;
 import com.hnp.filemanagement.ims.core.persistence.ImsRoleUnitGrantRepository;
 import com.hnp.filemanagement.ims.core.persistence.OrgUnitRepository;
 import com.hnp.filemanagement.ims.port.ImsAuditPort;
+import com.hnp.filemanagement.ims.port.ImsDocumentPort;
 import com.hnp.filemanagement.ims.port.ImsIdentityPort;
 import com.hnp.filemanagement.shared.exception.DuplicateResourceException;
 import com.hnp.filemanagement.shared.exception.InvalidDataException;
@@ -14,20 +15,28 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
- * Organizational units and role-to-unit scope grants (roadmap 8.14 & 8.15 CORE-01).
+ * Organizational units, unit supervisors/members, hierarchical DMS unit folders, and role-to-unit
+ * scope grants (roadmap 8.14 & 8.15 CORE-01).
  */
 @Service
 @Transactional(readOnly = true)
 public class OrgUnitService {
 
     public record OrgUnitDTO(int id, String externalId, String code, String name,
-                             Integer parentId, String path, int depth, boolean active) {}
+                             Integer parentId, String path, int depth, boolean active,
+                             Integer supervisorUserId, String supervisorName) {}
+
+    public record OrgUnitDetailDTO(int id, String externalId, String code, String name,
+                                   Integer parentId, String path, int depth, boolean active,
+                                   Integer supervisorUserId, String supervisorName,
+                                   List<ImsIdentityPort.UserSummary> members) {}
 
     public record UnitGrantDTO(int id, int roleId, String roleName, int orgUnitId,
                                String orgUnitCode, String orgUnitName, boolean includeBelow, String verb) {}
@@ -35,41 +44,104 @@ public class OrgUnitService {
     private final OrgUnitRepository unitRepository;
     private final ImsRoleUnitGrantRepository grantRepository;
     private final ImsIdentityPort identityPort;
+    private final ImsDocumentPort documentPort;
     private final ImsAuditPort auditPort;
     private final Clock clock;
 
     public OrgUnitService(OrgUnitRepository unitRepository,
                           ImsRoleUnitGrantRepository grantRepository,
                           ImsIdentityPort identityPort,
+                          ImsDocumentPort documentPort,
                           ImsAuditPort auditPort,
                           Clock clock) {
         this.unitRepository = unitRepository;
         this.grantRepository = grantRepository;
         this.identityPort = identityPort;
+        this.documentPort = documentPort;
         this.auditPort = auditPort;
         this.clock = clock;
     }
 
     public List<OrgUnitDTO> listAll() {
-        return unitRepository.findAllByOrderByPathAsc().stream().map(OrgUnitService::toDto).toList();
+        Map<Integer, String> userNames = userDisplayNames();
+        return unitRepository.findAllByOrderByPathAsc().stream()
+                .map(u -> toDto(u, userNames)).toList();
+    }
+
+    public List<OrgUnitDetailDTO> listAllWithMembers() {
+        Map<Integer, String> userNames = userDisplayNames();
+        Map<Integer, List<ImsIdentityPort.UserSummary>> byUnit = identityPort.listActiveUsers().stream()
+                .filter(u -> u.orgUnitId() != null)
+                .collect(Collectors.groupingBy(ImsIdentityPort.UserSummary::orgUnitId));
+        return unitRepository.findAllByOrderByPathAsc().stream()
+                .map(u -> new OrgUnitDetailDTO(
+                        u.getId(), u.getExternalId(), u.getCode(), u.getName(),
+                        u.getParentId(), u.getPath(), u.getDepth(), u.isActive(),
+                        u.getSupervisorUserId(),
+                        u.getSupervisorUserId() == null ? null : userNames.get(u.getSupervisorUserId()),
+                        byUnit.getOrDefault(u.getId(), List.of())
+                ))
+                .toList();
     }
 
     public List<OrgUnitDTO> listActive() {
-        return unitRepository.findByActiveTrueOrderByPathAsc().stream().map(OrgUnitService::toDto).toList();
+        Map<Integer, String> userNames = userDisplayNames();
+        return unitRepository.findByActiveTrueOrderByPathAsc().stream()
+                .map(u -> toDto(u, userNames)).toList();
     }
 
     public Map<Integer, OrgUnitDTO> mapAll() {
+        Map<Integer, String> userNames = userDisplayNames();
         return unitRepository.findAllByOrderByPathAsc().stream()
-                .collect(Collectors.toMap(OrgUnit::getId, OrgUnitService::toDto));
+                .collect(Collectors.toMap(OrgUnit::getId, u -> toDto(u, userNames)));
     }
 
     public OrgUnitDTO requireById(int id) {
-        return toDto(unitRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("org unit not found, id=" + id)));
+        OrgUnit u = unitRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("org unit not found, id=" + id));
+        return toDto(u, userDisplayNames());
+    }
+
+    /**
+     * Ordered display names from the top-level ancestor down to {@code orgUnitId}, used to mirror
+     * the organizational unit hierarchy as nested DMS folders under the configured IMS root folder.
+     */
+    public List<String> hierarchyNamesOf(int orgUnitId) {
+        OrgUnit unit = unitRepository.findById(orgUnitId)
+                .orElseThrow(() -> new ResourceNotFoundException("org unit not found, id=" + orgUnitId));
+        List<Integer> ids = new ArrayList<>();
+        if (unit.getPath() != null) {
+            for (String part : unit.getPath().split("/")) {
+                if (!part.isBlank()) {
+                    try {
+                        ids.add(Integer.parseInt(part));
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+            }
+        }
+        if (ids.isEmpty()) {
+            return List.of(unit.getName());
+        }
+        Map<Integer, OrgUnit> byId = unitRepository.findAllById(ids).stream()
+                .collect(Collectors.toMap(OrgUnit::getId, u -> u));
+        List<String> names = new ArrayList<>(ids.size());
+        for (Integer id : ids) {
+            OrgUnit node = byId.get(id);
+            if (node != null && node.getName() != null && !node.getName().isBlank()) {
+                names.add(node.getName().trim());
+            }
+        }
+        return names.isEmpty() ? List.of(unit.getName()) : names;
     }
 
     @Transactional
     public OrgUnitDTO create(String code, String name, Integer parentId, int principalId) {
+        return create(code, name, parentId, null, principalId);
+    }
+
+    @Transactional
+    public OrgUnitDTO create(String code, String name, Integer parentId, Integer supervisorUserId, int principalId) {
         String cleanCode = requireText(code, "code").toUpperCase();
         String cleanName = requireText(name, "name");
         if (unitRepository.findByCodeIgnoreCase(cleanCode).isPresent()) {
@@ -80,6 +152,9 @@ public class OrgUnitService {
             parent = unitRepository.findById(parentId)
                     .orElseThrow(() -> new ResourceNotFoundException("parent org unit not found, id=" + parentId));
         }
+        if (supervisorUserId != null) {
+            identityPort.requireUser(supervisorUserId);
+        }
 
         Instant now = Instant.now(clock);
         OrgUnit unit = new OrgUnit();
@@ -87,6 +162,7 @@ public class OrgUnitService {
         unit.setCode(cleanCode);
         unit.setName(cleanName);
         unit.setParentId(parent != null ? parent.getId() : null);
+        unit.setSupervisorUserId(supervisorUserId);
         unit.setDepth(parent != null ? parent.getDepth() + 1 : 0);
         unit.setPath("/"); // updated with generated id below
         unit.setActive(true);
@@ -99,21 +175,37 @@ public class OrgUnitService {
         unit.setPath(prefix + unit.getId() + "/");
         unitRepository.save(unit);
 
+        // Automatically mirror the org unit hierarchy in DMS when an IMS root folder is configured.
+        if (documentPort.configuredImsRootFolderId().isPresent()) {
+            documentPort.ensureImsHierarchy(hierarchyNamesOf(unit.getId()), principalId);
+        }
+
         auditPort.record(EntityEnum.OrgUnit, unit.getId(), ActionEnum.CREATE, principalId,
                 "CREATE ORG UNIT", "Create org unit " + cleanCode + " (" + cleanName + ")");
-        return toDto(unit);
+        return toDto(unit, userDisplayNames());
     }
 
     @Transactional
     public OrgUnitDTO update(int id, String name, boolean active, int principalId) {
         OrgUnit unit = unitRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("org unit not found, id=" + id));
+        return update(id, name, unit.getSupervisorUserId(), active, principalId);
+    }
+
+    @Transactional
+    public OrgUnitDTO update(int id, String name, Integer supervisorUserId, boolean active, int principalId) {
+        OrgUnit unit = unitRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("org unit not found, id=" + id));
+        if (supervisorUserId != null) {
+            identityPort.requireUser(supervisorUserId);
+        }
         unit.setName(requireText(name, "name"));
+        unit.setSupervisorUserId(supervisorUserId);
         unit.setActive(active);
         unit.setUpdatedAt(Instant.now(clock));
         auditPort.record(EntityEnum.OrgUnit, unit.getId(), ActionEnum.UPDATE_VALUES, principalId,
-                "UPDATE ORG UNIT", "Update org unit id=" + id + " active=" + active);
-        return toDto(unit);
+                "UPDATE ORG UNIT", "Update org unit id=" + id + " supervisor=" + supervisorUserId + " active=" + active);
+        return toDto(unit, userDisplayNames());
     }
 
     @Transactional
@@ -186,8 +278,15 @@ public class OrgUnitService {
         return value.trim();
     }
 
-    private static OrgUnitDTO toDto(OrgUnit u) {
+    private Map<Integer, String> userDisplayNames() {
+        return identityPort.listActiveUsers().stream()
+                .collect(Collectors.toMap(ImsIdentityPort.UserSummary::id, ImsIdentityPort.UserSummary::displayLabel, (a, b) -> a));
+    }
+
+    private static OrgUnitDTO toDto(OrgUnit u, Map<Integer, String> userNames) {
         return new OrgUnitDTO(u.getId(), u.getExternalId(), u.getCode(), u.getName(),
-                u.getParentId(), u.getPath(), u.getDepth(), u.isActive());
+                u.getParentId(), u.getPath(), u.getDepth(), u.isActive(),
+                u.getSupervisorUserId(),
+                u.getSupervisorUserId() == null ? null : userNames.get(u.getSupervisorUserId()));
     }
 }

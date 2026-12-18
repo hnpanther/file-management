@@ -47,6 +47,10 @@ public class ImsDocumentRevision extends AbstractEntity {
     @Column(name = "review_cycle", nullable = false)
     private int reviewCycle = 1;
 
+    /** SEQUENTIAL (stage-by-stage) or PARALLEL (all stages active immediately). */
+    @Column(name = "approval_mode", nullable = false, length = 20)
+    private String approvalMode = "SEQUENTIAL";
+
     @Column(name = "returned_reason", length = 1000)
     private String returnedReason;
 

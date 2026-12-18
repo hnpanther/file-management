@@ -65,6 +65,9 @@ public class WebDavFilter extends OncePerRequestFilter {
             return;
         }
         if (properties.requireHttps() && !isSecureRequest(request)) {
+            logger.warn("Rejecting plain-HTTP WebDAV {} {} because filemanagement.webdav.require-https=true "
+                    + "(use HTTPS in production, or set FILEMANAGEMENT_WEBDAV_REQUIRE_HTTPS=false for local HTTP testing)",
+                    request.getMethod(), request.getRequestURI());
             response.setStatus(HttpServletResponse.SC_FORBIDDEN);
             response.setContentType("text/plain; charset=utf-8");
             response.getWriter().write("WebDAV requires HTTPS");
@@ -119,8 +122,10 @@ public class WebDavFilter extends OncePerRequestFilter {
 
     private void handleOptions(HttpServletResponse response) {
         response.setHeader(HttpHeaders.ALLOW, ALLOWED_METHODS);
+        response.setHeader("Public", ALLOWED_METHODS);
         response.setHeader("DAV", "1, 2");
         response.setHeader("MS-Author-Via", "DAV");
+        response.setContentLength(0);
         response.setStatus(HttpServletResponse.SC_OK);
     }
 

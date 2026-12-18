@@ -16,9 +16,16 @@
 
 <main class="container-fluid app-content">
     <header class="page-header">
-        <div class="page-kicker" th:text="#{nav.section.files}">مدیریت فایل‌ها</div>
-        <h1 th:text="#{fileDownloads.heading}">دانلودها</h1>
-        <p class="page-description" th:text="#{fileDownloads.description}">چه کسی، کی و از کدام نشانی هر فایل را دریافت کرده است.</p>
+        <div>
+            <div class="page-kicker" th:text="#{nav.section.files}">مدیریت فایل‌ها</div>
+            <h1 th:text="#{fileDownloads.heading}">دانلودها</h1>
+            <p class="page-description" th:text="#{fileDownloads.description}">چه کسی، کی و از کدام نشانی هر فایل را دریافت کرده است.</p>
+        </div>
+        <a class="btn btn-outline-secondary btn-sm"
+           th:href="@{/files/downloads/export.xlsx(file=${file},user=${user},key=${key},ip=${ip},channel=${channel},from=${from},to=${to})}">
+            <i class="bi bi-file-earmark-excel" aria-hidden="true"></i>
+            <span th:text="#{excel.export}">خروجی اکسل</span>
+        </a>
     </header>
 
     <section class="card" aria-labelledby="downloads-title">

@@ -5,14 +5,18 @@ import com.hnp.filemanagement.ims.ImsFeatureGuard;
 import com.hnp.filemanagement.ims.capa.domain.ImsCapaService;
 import com.hnp.filemanagement.ims.core.domain.ImsConfidentiality;
 import com.hnp.filemanagement.ims.core.domain.ImsDocumentLinkService;
+import com.hnp.filemanagement.ims.core.domain.ImsExcelExportService;
 import com.hnp.filemanagement.ims.core.domain.ImsRecordEventService;
 import com.hnp.filemanagement.ims.core.domain.OrgUnitService;
+import com.hnp.filemanagement.ims.core.web.ImsPagination;
 import com.hnp.filemanagement.ims.port.ImsDocumentPort;
 import com.hnp.filemanagement.ims.port.ImsIdentityPort;
+import com.hnp.filemanagement.shared.util.ExcelWorkbookBuilder;
 import com.hnp.filemanagement.shared.web.GlobalGeneralLogging;
 import com.hnp.filemanagement.shared.web.UiMessages;
 import com.hnp.filemanagement.task.domain.WorkTaskPriority;
 import com.hnp.filemanagement.task.domain.WorkTaskService;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
@@ -43,6 +47,7 @@ public class ImsCapaController {
     private final ImsRecordEventService eventService;
     private final ImsDocumentPort documentPort;
     private final ImsIdentityPort identityPort;
+    private final ImsExcelExportService excelExportService;
     private final Clock clock;
     private final GlobalGeneralLogging globalGeneralLogging;
     private final UiMessages messages;
@@ -55,6 +60,7 @@ public class ImsCapaController {
                              ImsRecordEventService eventService,
                              ImsDocumentPort documentPort,
                              ImsIdentityPort identityPort,
+                             ImsExcelExportService excelExportService,
                              Clock clock,
                              GlobalGeneralLogging globalGeneralLogging,
                              UiMessages messages) {
@@ -66,16 +72,37 @@ public class ImsCapaController {
         this.eventService = eventService;
         this.documentPort = documentPort;
         this.identityPort = identityPort;
+        this.excelExportService = excelExportService;
         this.clock = clock;
         this.globalGeneralLogging = globalGeneralLogging;
         this.messages = messages;
     }
 
     @PreAuthorize("hasAuthority('IMS_CAPA_PAGE') || hasAuthority('ADMIN')")
-    @GetMapping
-    public String list(@AuthenticationPrincipal UserDetailsImpl principal, Model model) {
+    @GetMapping("/export.xlsx")
+    public ResponseEntity<byte[]> exportExcel(@RequestParam(name = "q", required = false) String q,
+                                              @AuthenticationPrincipal UserDetailsImpl principal) {
         featureGuard.requireEnabled();
-        model.addAttribute("cases", capaService.listVisible(principal.getId()));
+        return ExcelWorkbookBuilder.toResponse(
+                excelExportService.exportCapaCases(principal.getId(), q),
+                "ims-capa-cases.xlsx");
+    }
+
+    @PreAuthorize("hasAuthority('IMS_CAPA_PAGE') || hasAuthority('ADMIN')")
+    @GetMapping
+    public String list(@RequestParam(name = "q", required = false) String q,
+                       @RequestParam(name = "page", defaultValue = "1") int page,
+                       @RequestParam(name = "size", defaultValue = "15") int size,
+                       @AuthenticationPrincipal UserDetailsImpl principal,
+                       Model model) {
+        featureGuard.requireEnabled();
+        var filtered = capaService.listVisible(principal.getId()).stream()
+                .filter(c -> ImsPagination.matches(q, c.code(), c.title(), c.caseType(), c.status(), c.ownerUnitName(), c.ownerName()))
+                .toList();
+        var slice = ImsPagination.slice(filtered, page, size);
+        model.addAttribute("cases", slice.items());
+        model.addAttribute("pageSlice", slice);
+        model.addAttribute("q", q == null ? "" : q);
         model.addAttribute("units", orgUnitService.listActive());
         model.addAttribute("users", identityPort.listActiveUsers());
         return "ims/capa-list.html";

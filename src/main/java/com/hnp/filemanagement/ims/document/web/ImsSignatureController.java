@@ -49,17 +49,18 @@ public class ImsSignatureController {
         this.messages = messages;
     }
 
-    @PreAuthorize("isAuthenticated()")
-    @PostMapping("/me")
-    public String uploadOwnSignature(@RequestParam("signatureFile") MultipartFile file,
-                                     @RequestParam(name = "displayTitle", required = false) String displayTitle,
-                                     @RequestParam(name = "returnTo", required = false) String returnTo,
-                                     @AuthenticationPrincipal UserDetailsImpl principal,
-                                     RedirectAttributes flash) {
+    @PreAuthorize("hasAuthority('ADMIN')")
+    @PostMapping("/upload")
+    public String uploadUserSignature(@RequestParam("userId") int targetUserId,
+                                      @RequestParam("signatureFile") MultipartFile file,
+                                      @RequestParam(name = "displayTitle", required = false) String displayTitle,
+                                      @RequestParam(name = "returnTo", required = false) String returnTo,
+                                      @AuthenticationPrincipal UserDetailsImpl principal,
+                                      RedirectAttributes flash) {
         featureGuard.requireEnabled();
-        globalGeneralLogging.detail("upload own IMS signature userId=" + principal.getId());
+        globalGeneralLogging.detail("admin upload IMS signature targetUserId=" + targetUserId);
         try {
-            signatureService.saveSignature(principal.getId(), displayTitle, file.getBytes(), principal.getId());
+            signatureService.saveSignature(targetUserId, displayTitle, file.getBytes(), principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.signature.saved"));
         } catch (IOException | RuntimeException e) {
             flash.addFlashAttribute("imsError", e.getMessage());
@@ -67,14 +68,15 @@ public class ImsSignatureController {
         return "redirect:" + safeReturnTo(returnTo);
     }
 
-    @PreAuthorize("isAuthenticated()")
-    @PostMapping("/me/delete")
-    public String deleteOwnSignature(@RequestParam(name = "returnTo", required = false) String returnTo,
-                                     @AuthenticationPrincipal UserDetailsImpl principal,
-                                     RedirectAttributes flash) {
+    @PreAuthorize("hasAuthority('ADMIN')")
+    @PostMapping("/{userId}/delete")
+    public String deleteUserSignature(@PathVariable("userId") int targetUserId,
+                                      @RequestParam(name = "returnTo", required = false) String returnTo,
+                                      @AuthenticationPrincipal UserDetailsImpl principal,
+                                      RedirectAttributes flash) {
         featureGuard.requireEnabled();
-        globalGeneralLogging.detail("delete own IMS signature userId=" + principal.getId());
-        signatureService.deleteSignature(principal.getId(), principal.getId());
+        globalGeneralLogging.detail("admin delete IMS signature targetUserId=" + targetUserId);
+        signatureService.deleteSignature(targetUserId, principal.getId());
         flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.signature.deleted"));
         return "redirect:" + safeReturnTo(returnTo);
     }
@@ -100,6 +102,6 @@ public class ImsSignatureController {
     }
 
     private static String safeReturnTo(String returnTo) {
-        return (returnTo != null && returnTo.startsWith("/ims")) ? returnTo : "/ims/inbox";
+        return (returnTo != null && returnTo.startsWith("/ims")) ? returnTo : "/ims/settings/org-units";
     }
 }

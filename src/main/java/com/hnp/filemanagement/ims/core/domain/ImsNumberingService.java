@@ -7,6 +7,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.List;
 
 /**
  * Concurrency-safe atomic code issuance (roadmap 8.15 CORE-06, DOC-AC-01).
@@ -49,5 +50,22 @@ public class ImsNumberingService {
                 : cleanPrefix + "-" + scopeSuffix.trim().toUpperCase();
         long n = nextNumber(scope);
         return String.format("%s-%03d", scope, n);
+    }
+
+    /**
+     * Non-mutating preview of the probable next code (e.g. {@code WI-MNT-001}) shown in forms before
+     * saving. Does not increment the sequence so abandoned forms never leave gaps.
+     */
+    @Transactional(readOnly = true)
+    public String peekNextCode(String prefix, String scopeSuffix) {
+        String cleanPrefix = (prefix == null || prefix.isBlank()) ? "PR" : prefix.trim().toUpperCase();
+        String scope = (scopeSuffix == null || scopeSuffix.isBlank())
+                ? cleanPrefix
+                : cleanPrefix + "-" + scopeSuffix.trim().toUpperCase();
+        List<Long> rows = jdbcTemplate.query(
+                "SELECT last_value FROM ims_number_sequence WHERE scope_key = ?",
+                (rs, rowNum) -> rs.getLong(1), scope);
+        long next = rows.isEmpty() ? 1L : rows.getFirst() + 1L;
+        return String.format("%s-%03d", scope, next);
     }
 }

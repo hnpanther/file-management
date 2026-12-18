@@ -2,12 +2,15 @@ package com.hnp.filemanagement.file.web;
 
 import com.hnp.filemanagement.file.domain.DownloadChannel;
 import com.hnp.filemanagement.file.domain.FileDownloadService;
+import com.hnp.filemanagement.file.domain.FileExcelExportService;
 import com.hnp.filemanagement.file.persistence.FileDownloadQuery;
 import com.hnp.filemanagement.identity.persistence.UserRepository;
 import com.hnp.filemanagement.identity.security.UserDetailsImpl;
+import com.hnp.filemanagement.shared.util.ExcelWorkbookBuilder;
 import com.hnp.filemanagement.shared.web.GlobalGeneralLogging;
 import com.hnp.filemanagement.shared.web.PageRequests;
 import com.hnp.filemanagement.shared.util.SearchTerms;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
@@ -39,16 +42,49 @@ public class FileDownloadController {
     static final int MAX_PAGE = 2_000;
 
     private final FileDownloadService fileDownloadService;
+    private final FileExcelExportService fileExcelExportService;
     private final UserRepository userRepository;
     private final GlobalGeneralLogging globalGeneralLogging;
     private final Clock clock;
 
-    public FileDownloadController(FileDownloadService fileDownloadService, UserRepository userRepository,
+    public FileDownloadController(FileDownloadService fileDownloadService,
+                                  FileExcelExportService fileExcelExportService,
+                                  UserRepository userRepository,
                                   GlobalGeneralLogging globalGeneralLogging, Clock clock) {
         this.fileDownloadService = fileDownloadService;
+        this.fileExcelExportService = fileExcelExportService;
         this.userRepository = userRepository;
         this.globalGeneralLogging = globalGeneralLogging;
         this.clock = clock;
+    }
+
+    @PreAuthorize("hasAuthority('FILE_DOWNLOADS_PAGE') || hasAuthority('ADMIN')")
+    @GetMapping("/export.xlsx")
+    public ResponseEntity<byte[]> exportDownloadsExcel(@AuthenticationPrincipal UserDetailsImpl userDetails,
+                                                       @RequestParam(value = "file", required = false) String file,
+                                                       @RequestParam(value = "user", required = false) String user,
+                                                       @RequestParam(value = "key", required = false) String key,
+                                                       @RequestParam(value = "ip", required = false) String ip,
+                                                       @RequestParam(value = "channel", required = false) String channel,
+                                                       @RequestParam(value = "from", required = false) String from,
+                                                       @RequestParam(value = "to", required = false) String to) {
+        Integer fileId = SearchTerms.asFileId(file == null ? null : file.trim());
+        Integer apiKeyId = SearchTerms.asFileId(key == null ? null : key.trim());
+        String username = SearchTerms.blankToNull(user);
+        String address = SearchTerms.blankToNull(ip);
+        DownloadChannel chosen = channelOf(channel);
+        LocalDate fromDate = dateOf(from);
+        LocalDate toDate = dateOf(to);
+        Integer userId = username == null ? null
+                : userRepository.findByUsernameIgnoreCase(username.trim()).map(u -> u.getId()).orElse(-1);
+        FileDownloadQuery query = new FileDownloadQuery(fileId, userId, apiKeyId,
+                address == null ? null : address.trim(), chosen,
+                fromDate == null ? null : startOf(fromDate),
+                toDate == null ? null : startOf(toDate.plusDays(1)),
+                null);
+        return ExcelWorkbookBuilder.toResponse(
+                fileExcelExportService.exportDownloads(query, userDetails.getId()),
+                "file-downloads.xlsx");
     }
 
     // FILE_DOWNLOADS_PAGE

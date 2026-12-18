@@ -112,7 +112,7 @@ written by Hibernate in the JVM's zone; `created_by` / `updated_by` are foreign 
 the magic-number columns described in [arch.md](arch.md#magic-number-columns).
 
 <!-- generated from information_schema by SchemaDocumentationTest: do not edit below this line -->
-_As of migration `V3.28`. Types and defaults are PostgreSQL's own; every table is in the `public` schema of a `UTF8` database with ICU's root collation ([deployment.md](deployment.md#creating-the-database-and-its-account))._
+_As of migration `V3.29`. Types and defaults are PostgreSQL's own; every table is in the `public` schema of a `UTF8` database with ICU's root collation ([deployment.md](deployment.md#creating-the-database-and-its-account))._
 
 ### `action_history`
 
@@ -432,6 +432,7 @@ _As of migration `V3.28`. Types and defaults are PostgreSQL's own; every table i
 | `checked_out_expires_at` | `timestamptz(0)` | yes |  |  |
 | `lock_token` | `varchar(64)` | yes |  |  |
 | `lock_reason` | `varchar(250)` | yes |  |  |
+| `search_hidden` | `boolean` | no | `false` |  |
 
 * **primary key** `id`
 * **unique** `uq_file_info_external_id` (`external_id`)
@@ -867,6 +868,8 @@ _As of migration `V3.28`. Types and defaults are PostgreSQL's own; every table i
 | `created_by_user_id` | `integer` | no |  |  |
 | `created_at` | `timestamptz(0)` | no |  |  |
 | `updated_at` | `timestamptz(0)` | yes |  |  |
+| `stage_number` | `integer` | no | `1` |  |
+| `stage_rule` | `varchar(10)` | no | `ALL` |  |
 
 * **primary key** `id`
 * **unique** `uq_ims_das_external_id` (`external_id`)
@@ -933,6 +936,7 @@ _As of migration `V3.28`. Types and defaults are PostgreSQL's own; every table i
 | `returned_reason` | `varchar(1000)` | yes |  |  |
 | `signed_file_info_id` | `integer` | yes |  |  |
 | `signed_file_details_id` | `integer` | yes |  |  |
+| `approval_mode` | `varchar(16)` | no | `SEQUENTIAL` |  |
 
 * **primary key** `id`
 * **unique** `uq_ims_dr_doc_rev` (`document_id`, `revision_number`)
@@ -1305,13 +1309,16 @@ _As of migration `V3.28`. Types and defaults are PostgreSQL's own; every table i
 | `created_by_user_id` | `integer` | no |  |  |
 | `created_at` | `timestamptz(0)` | no |  |  |
 | `updated_at` | `timestamptz(0)` | yes |  |  |
+| `supervisor_user_id` | `integer` | yes |  |  |
 
 * **primary key** `id`
 * **unique** `uq_org_unit_code_upper` (`upper(code)`)
 * **unique** `uq_org_unit_external_id` (`external_id`)
 * **foreign key** `fk_org_unit_created_by` `created_by_user_id` → `app_user` (`id`)
 * **foreign key** `fk_org_unit_parent` `parent_id` → `org_unit` (`id`)
+* **foreign key** `fk_org_unit_supervisor` `supervisor_user_id` → `app_user` (`id`), on delete set null
 * **index** `fk_org_unit_created_by` (`created_by_user_id`)
+* **index** `fk_org_unit_supervisor` (`supervisor_user_id`)
 * **index** `ix_org_unit_parent` (`parent_id`)
 * **index** `ix_org_unit_path` (`path`)
 
@@ -1638,6 +1645,21 @@ _As of migration `V3.28`. Types and defaults are PostgreSQL's own; every table i
 * **foreign key** `fk_user_folder_user` `user_id` → `app_user` (`id`), on delete cascade
 * **index** `fk_user_folder_folder` (`folder_id`)
 * **index** `ix_user_folder_user` (`user_id`)
+
+### `user_notification_preference`
+
+| Column | Type | Null | Default | Notes |
+|---|---|---|---|---|
+| `id` | `integer` | no |  | identity |
+| `user_id` | `integer` | no |  |  |
+| `webhook_enabled` | `boolean` | no | `false` |  |
+| `webhook_url` | `varchar(1000)` | yes |  |  |
+| `webhook_secret` | `varchar(255)` | yes |  |  |
+| `updated_at` | `timestamptz(0)` | no |  |  |
+
+* **primary key** `id`
+* **unique** `uq_unp_user` (`user_id`)
+* **foreign key** `fk_unp_user` `user_id` → `app_user` (`id`), on delete cascade
 
 ### `user_password_history`
 

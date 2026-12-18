@@ -3,13 +3,20 @@ package com.hnp.filemanagement.ims.document.web;
 import com.hnp.filemanagement.identity.security.UserDetailsImpl;
 import com.hnp.filemanagement.ims.ImsFeatureGuard;
 import com.hnp.filemanagement.ims.core.domain.ImsConfidentiality;
+import com.hnp.filemanagement.ims.core.domain.ImsExcelExportService;
 import com.hnp.filemanagement.ims.core.domain.ImsRecordEventService;
 import com.hnp.filemanagement.ims.core.domain.OrgUnitService;
+import com.hnp.filemanagement.ims.core.web.ImsPagination;
 import com.hnp.filemanagement.ims.document.domain.ImsControlledDocumentService;
 import com.hnp.filemanagement.ims.port.ImsDocumentPort;
 import com.hnp.filemanagement.ims.port.ImsIdentityPort;
+import com.hnp.filemanagement.shared.util.ExcelWorkbookBuilder;
 import com.hnp.filemanagement.shared.web.GlobalGeneralLogging;
 import com.hnp.filemanagement.shared.web.UiMessages;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
@@ -19,11 +26,16 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseBody;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * ISO 9001 §7.5 Controlled Document Register, Multi-Approver Review Workflow & Signature Stamping Controller.
@@ -38,6 +50,7 @@ public class ImsDocumentController {
     private final ImsRecordEventService eventService;
     private final ImsDocumentPort documentPort;
     private final ImsIdentityPort identityPort;
+    private final ImsExcelExportService excelExportService;
     private final GlobalGeneralLogging globalGeneralLogging;
     private final UiMessages messages;
 
@@ -47,6 +60,7 @@ public class ImsDocumentController {
                                  ImsRecordEventService eventService,
                                  ImsDocumentPort documentPort,
                                  ImsIdentityPort identityPort,
+                                 ImsExcelExportService excelExportService,
                                  GlobalGeneralLogging globalGeneralLogging,
                                  UiMessages messages) {
         this.featureGuard = featureGuard;
@@ -55,23 +69,68 @@ public class ImsDocumentController {
         this.eventService = eventService;
         this.documentPort = documentPort;
         this.identityPort = identityPort;
+        this.excelExportService = excelExportService;
         this.globalGeneralLogging = globalGeneralLogging;
         this.messages = messages;
     }
 
-    @PreAuthorize("hasAuthority('IMS_DOCUMENT_PAGE') || hasAuthority('ADMIN')")
-    @GetMapping
-    public String list(@AuthenticationPrincipal UserDetailsImpl principal, Model model) {
+    @PreAuthorize("hasAuthority('IMS_DOCUMENT_PAGE') || hasAuthority('IMS_DOCUMENT_SUBMIT_DRAFT') || hasAuthority('ADMIN')")
+    @GetMapping("/export.xlsx")
+    public ResponseEntity<byte[]> exportExcel(@RequestParam(name = "q", required = false) String q,
+                                              @RequestParam(name = "status", required = false) String status,
+                                              @RequestParam(name = "unitId", required = false) Integer unitId,
+                                              @AuthenticationPrincipal UserDetailsImpl principal) {
         featureGuard.requireEnabled();
-        model.addAttribute("documents", documentService.listVisible(principal.getId()));
-        model.addAttribute("units", orgUnitService.listActive());
-        model.addAttribute("writableFolders", documentPort.listWritableFolders(principal.getId()));
+        return ExcelWorkbookBuilder.toResponse(
+                excelExportService.exportControlledDocuments(principal.getId(), q, status, unitId),
+                "ims-controlled-documents.xlsx");
+    }
+
+    @PreAuthorize("hasAuthority('IMS_DOCUMENT_PAGE') || hasAuthority('IMS_DOCUMENT_SUBMIT_DRAFT') || hasAuthority('ADMIN')")
+    @GetMapping
+    public String list(@RequestParam(name = "q", required = false) String q,
+                       @RequestParam(name = "status", required = false) String status,
+                       @RequestParam(name = "unitId", required = false) Integer unitId,
+                       @RequestParam(name = "page", defaultValue = "1") int page,
+                       @RequestParam(name = "size", defaultValue = "15") int size,
+                       @AuthenticationPrincipal UserDetailsImpl principal,
+                       Model model) {
+        featureGuard.requireEnabled();
+        List<ImsControlledDocumentService.ControlledDocumentDTO> all = documentService.listVisible(principal.getId()).stream()
+                .filter(d -> (status == null || status.isBlank() || status.equalsIgnoreCase(d.status())))
+                .filter(d -> (unitId == null || unitId.equals(d.ownerUnitId())))
+                .filter(d -> ImsPagination.matches(q, d.code(), d.title(), d.ownerUnitName(), d.documentType(), d.status()))
+                .toList();
+        ImsPagination.PageSlice<ImsControlledDocumentService.ControlledDocumentDTO> slice =
+                ImsPagination.slice(all, page, size);
+
+        List<OrgUnitService.OrgUnitDTO> units = orgUnitService.listActive();
+        Integer userUnitId = identityPort.findUser(principal.getId())
+                .map(ImsIdentityPort.UserSummary::orgUnitId).orElse(null);
+        Integer previewUnitId = userUnitId != null ? userUnitId : (units.isEmpty() ? null : units.get(0).id());
+
+        model.addAttribute("documents", slice.items());
+        model.addAttribute("pageSlice", slice);
+        model.addAttribute("q", q == null ? "" : q);
+        model.addAttribute("selectedStatus", status == null ? "" : status);
+        model.addAttribute("selectedUnitId", unitId);
+        model.addAttribute("units", units);
+        model.addAttribute("userUnitId", userUnitId);
+        model.addAttribute("nextCodePreview", documentService.peekNextCode("PR", previewUnitId));
         model.addAttribute("imsRootFolderId", documentPort.configuredImsRootFolderId().orElse(null));
-        model.addAttribute("readableFiles", documentPort.listReadableFiles("", principal.getId(), 50));
         return "ims/documents-list.html";
     }
 
-    @PreAuthorize("hasAuthority('IMS_DOCUMENT_MANAGE') || hasAuthority('ADMIN')")
+    @PreAuthorize("hasAuthority('IMS_DOCUMENT_MANAGE') || hasAuthority('IMS_DOCUMENT_SUBMIT_DRAFT') || hasAuthority('IMS_DOCUMENT_PAGE') || hasAuthority('ADMIN')")
+    @GetMapping("/next-code")
+    @ResponseBody
+    public Map<String, String> nextCodePreview(@RequestParam(name = "documentType", defaultValue = "PR") String documentType,
+                                               @RequestParam(name = "ownerUnitId", required = false) Integer ownerUnitId) {
+        featureGuard.requireEnabled();
+        return Map.of("nextCode", documentService.peekNextCode(documentType, ownerUnitId));
+    }
+
+    @PreAuthorize("hasAuthority('IMS_DOCUMENT_MANAGE') || hasAuthority('IMS_DOCUMENT_SUBMIT_DRAFT') || hasAuthority('ADMIN')")
     @PostMapping
     public String create(@RequestParam("documentType") String documentType,
                          @RequestParam(name = "customCode", required = false) String customCode,
@@ -80,6 +139,7 @@ public class ImsDocumentController {
                          @RequestParam(name = "folderId", required = false) Integer folderId,
                          @RequestParam(name = "fileInfoId", required = false) Integer fileInfoId,
                          @RequestParam(name = "initialFileDetailsId", required = false) Integer initialFileDetailsId,
+                         @RequestParam(name = "documentFile", required = false) MultipartFile documentFile,
                          @RequestParam(name = "reviewCycleMonths", defaultValue = "12") int reviewCycleMonths,
                          @RequestParam(name = "confidentiality", defaultValue = "ORDINARY") ImsConfidentiality confidentiality,
                          @AuthenticationPrincipal UserDetailsImpl principal,
@@ -87,18 +147,57 @@ public class ImsDocumentController {
         featureGuard.requireEnabled();
         globalGeneralLogging.detail("create controlled document type=" + documentType);
         try {
-            ImsControlledDocumentService.ControlledDocumentDTO created = documentService.create(
-                    documentType, customCode, title, ownerUnitId, folderId, fileInfoId,
-                    initialFileDetailsId, reviewCycleMonths, confidentiality, principal.getId());
+            ImsControlledDocumentService.ControlledDocumentDTO created;
+            if (documentFile != null && !documentFile.isEmpty()) {
+                created = documentService.createWithUpload(
+                        documentType, customCode, title, ownerUnitId,
+                        documentFile.getOriginalFilename(), documentFile.getContentType(), documentFile.getBytes(),
+                        reviewCycleMonths, confidentiality, principal.getId());
+            } else {
+                created = documentService.create(
+                        documentType, customCode, title, ownerUnitId, folderId, fileInfoId,
+                        initialFileDetailsId, reviewCycleMonths, confidentiality, principal.getId());
+            }
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.document.created", created.code()));
             return "redirect:/ims/documents/" + created.externalId();
-        } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", e.getMessage());
+        } catch (IOException | RuntimeException e) {
+            flash.addFlashAttribute("imsError", resolveErrorMessage(e));
             return "redirect:/ims/documents";
         }
     }
 
-    @PreAuthorize("hasAuthority('IMS_DOCUMENT_PAGE') || hasAuthority('IMS_INBOX_PAGE') || hasAuthority('ADMIN')")
+    @PreAuthorize("hasAuthority('IMS_DOCUMENT_PUBLISH') || hasAuthority('ADMIN')")
+    @PostMapping("/legacy")
+    public String registerLegacy(@RequestParam("documentType") String documentType,
+                                 @RequestParam("existingCode") String existingCode,
+                                 @RequestParam("title") String title,
+                                 @RequestParam("ownerUnitId") int ownerUnitId,
+                                 @RequestParam(name = "revisionLabel", defaultValue = "Rev-01") String revisionLabel,
+                                 @RequestParam(name = "effectiveFrom", required = false) String effectiveFrom,
+                                 @RequestParam(name = "reviewCycleMonths", defaultValue = "12") int reviewCycleMonths,
+                                 @RequestParam(name = "confidentiality", defaultValue = "ORDINARY") ImsConfidentiality confidentiality,
+                                 @RequestParam("documentFile") MultipartFile documentFile,
+                                 @AuthenticationPrincipal UserDetailsImpl principal,
+                                 RedirectAttributes flash) {
+        featureGuard.requireEnabled();
+        globalGeneralLogging.detail("register legacy pre-coded IMS document code=" + existingCode);
+        try {
+            LocalDate effDate = (effectiveFrom == null || effectiveFrom.isBlank()) ? null : LocalDate.parse(effectiveFrom.trim());
+            byte[] bytes = documentFile == null ? null : documentFile.getBytes();
+            String fileName = documentFile == null ? null : documentFile.getOriginalFilename();
+            String contentType = documentFile == null ? null : documentFile.getContentType();
+            ImsControlledDocumentService.ControlledDocumentDTO created = documentService.registerLegacyEffectiveDocument(
+                    documentType, existingCode, title, ownerUnitId, revisionLabel, effDate,
+                    reviewCycleMonths, confidentiality, fileName, contentType, bytes, principal.getId());
+            flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.document.legacyRegistered", created.code()));
+            return "redirect:/ims/documents/" + created.externalId();
+        } catch (IOException | RuntimeException e) {
+            flash.addFlashAttribute("imsError", resolveErrorMessage(e));
+            return "redirect:/ims/documents";
+        }
+    }
+
+    @PreAuthorize("hasAuthority('IMS_DOCUMENT_PAGE') || hasAuthority('IMS_APPROVED_DOCS_PAGE') || hasAuthority('IMS_INBOX_PAGE') || hasAuthority('ADMIN')")
     @GetMapping("/{externalId}")
     public String detail(@PathVariable("externalId") String externalId,
                          @AuthenticationPrincipal UserDetailsImpl principal,
@@ -108,44 +207,93 @@ public class ImsDocumentController {
         model.addAttribute("doc", doc);
         model.addAttribute("revisions", documentService.listRevisions(externalId, principal.getId()));
         model.addAttribute("events", eventService.historyOf(ImsControlledDocumentService.SUBJECT_TYPE, doc.id()));
-        model.addAttribute("readableFiles", documentPort.listReadableFiles("", principal.getId(), 50));
         model.addAttribute("users", identityPort.listActiveUsers());
         return "ims/document-detail.html";
     }
 
-    @PreAuthorize("hasAuthority('IMS_DOCUMENT_MANAGE') || hasAuthority('ADMIN')")
+    @PreAuthorize("hasAuthority('IMS_DOCUMENT_PAGE') || hasAuthority('IMS_APPROVED_DOCS_PAGE') || hasAuthority('IMS_INBOX_PAGE') || hasAuthority('ADMIN')")
+    @GetMapping("/{externalId}/revisions/{revExternalId}/download")
+    public ResponseEntity<byte[]> downloadRevision(@PathVariable("externalId") String externalId,
+                                                   @PathVariable("revExternalId") String revExternalId,
+                                                   @RequestParam(name = "signed", defaultValue = "false") boolean signed,
+                                                   @AuthenticationPrincipal UserDetailsImpl principal) {
+        featureGuard.requireEnabled();
+        ImsDocumentPort.DownloadedDocument dl = documentService.downloadRevision(externalId, revExternalId, signed, principal.getId());
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.parseMediaType(dl.contentType()));
+        headers.setContentDisposition(ContentDisposition.attachment()
+                .filename(dl.fileName(), StandardCharsets.UTF_8).build());
+        return ResponseEntity.ok().headers(headers).body(dl.bytes());
+    }
+
+    @PreAuthorize("hasAuthority('IMS_DOCUMENT_MANAGE') || hasAuthority('IMS_DOCUMENT_SUBMIT_DRAFT') || hasAuthority('ADMIN')")
     @PostMapping("/{externalId}/revisions")
     public String addRevision(@PathVariable("externalId") String externalId,
                               @RequestParam(name = "fileDetailsId", required = false) Integer fileDetailsId,
+                              @RequestParam(name = "documentFile", required = false) MultipartFile documentFile,
                               @RequestParam(name = "changeSummary", required = false) String changeSummary,
                               @AuthenticationPrincipal UserDetailsImpl principal,
                               RedirectAttributes flash) {
         featureGuard.requireEnabled();
         globalGeneralLogging.detail("add revision to controlled document externalId=" + externalId);
         try {
-            documentService.addRevision(externalId, fileDetailsId, changeSummary, principal.getId());
+            if (documentFile != null && !documentFile.isEmpty()) {
+                documentService.addRevisionWithUpload(externalId, documentFile.getOriginalFilename(),
+                        documentFile.getContentType(), documentFile.getBytes(), changeSummary, principal.getId());
+            } else {
+                documentService.addRevision(externalId, fileDetailsId, changeSummary, principal.getId());
+            }
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.document.revisionAdded"));
-        } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", e.getMessage());
+        } catch (IOException | RuntimeException e) {
+            flash.addFlashAttribute("imsError", resolveErrorMessage(e));
         }
         return "redirect:/ims/documents/" + externalId;
     }
 
-    @PreAuthorize("hasAuthority('IMS_DOCUMENT_MANAGE') || hasAuthority('ADMIN')")
+    @PreAuthorize("hasAuthority('IMS_DOCUMENT_MANAGE') || hasAuthority('IMS_DOCUMENT_SUBMIT_DRAFT') || hasAuthority('ADMIN')")
     @PostMapping("/{externalId}/revisions/{revExternalId}/update-draft")
     public String updateDraftRevision(@PathVariable("externalId") String externalId,
                                       @PathVariable("revExternalId") String revExternalId,
+                                      @RequestParam(name = "newTitle", required = false) String newTitle,
                                       @RequestParam(name = "fileDetailsId", required = false) Integer fileDetailsId,
+                                      @RequestParam(name = "documentFile", required = false) MultipartFile documentFile,
                                       @RequestParam(name = "changeSummary", required = false) String changeSummary,
                                       @AuthenticationPrincipal UserDetailsImpl principal,
                                       RedirectAttributes flash) {
         featureGuard.requireEnabled();
         globalGeneralLogging.detail("update draft revision externalId=" + revExternalId);
         try {
-            documentService.updateDraftRevision(externalId, revExternalId, fileDetailsId, changeSummary, principal.getId());
+            if (documentFile != null && !documentFile.isEmpty()) {
+                documentService.updateDraftRevisionWithUpload(externalId, revExternalId, newTitle,
+                        documentFile.getOriginalFilename(), documentFile.getContentType(), documentFile.getBytes(),
+                        changeSummary, principal.getId());
+            } else if (newTitle != null && !newTitle.isBlank()) {
+                documentService.updateDraftRevisionWithUpload(externalId, revExternalId, newTitle,
+                        null, null, null, changeSummary, principal.getId());
+            } else {
+                documentService.updateDraftRevision(externalId, revExternalId, fileDetailsId, changeSummary, principal.getId());
+            }
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.document.draftUpdated"));
+        } catch (IOException | RuntimeException e) {
+            flash.addFlashAttribute("imsError", resolveErrorMessage(e));
+        }
+        return "redirect:/ims/documents/" + externalId;
+    }
+
+    @PreAuthorize("hasAuthority('IMS_DOCUMENT_SUBMIT_DRAFT') || hasAuthority('IMS_DOCUMENT_MANAGE') || hasAuthority('IMS_DOCUMENT_PUBLISH') || hasAuthority('ADMIN')")
+    @PostMapping("/{externalId}/revisions/{revExternalId}/send-to-ims")
+    public String sendDraftToImsCheck(@PathVariable("externalId") String externalId,
+                                      @PathVariable("revExternalId") String revExternalId,
+                                      @RequestParam(name = "note", required = false) String note,
+                                      @AuthenticationPrincipal UserDetailsImpl principal,
+                                      RedirectAttributes flash) {
+        featureGuard.requireEnabled();
+        globalGeneralLogging.detail("send draft revision to IMS check externalId=" + revExternalId);
+        try {
+            documentService.sendDraftToImsCheck(externalId, revExternalId, note, principal.getId());
+            flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.document.sentToImsCheck"));
         } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", e.getMessage());
+            flash.addFlashAttribute("imsError", resolveErrorMessage(e));
         }
         return "redirect:/ims/documents/" + externalId;
     }
@@ -154,12 +302,15 @@ public class ImsDocumentController {
     @PostMapping("/{externalId}/revisions/{revExternalId}/submit")
     public String submitRevision(@PathVariable("externalId") String externalId,
                                  @PathVariable("revExternalId") String revExternalId,
+                                 @RequestParam(name = "approvalMode", defaultValue = "SEQUENTIAL") String approvalMode,
                                  @RequestParam(name = "approverUserIds", required = false) List<Integer> approverUserIds,
                                  @RequestParam(name = "approverRoles", required = false) List<String> approverRoles,
+                                 @RequestParam(name = "approverStages", required = false) List<Integer> approverStages,
+                                 @RequestParam(name = "approverStageRules", required = false) List<String> approverStageRules,
                                  @AuthenticationPrincipal UserDetailsImpl principal,
                                  RedirectAttributes flash) {
         featureGuard.requireEnabled();
-        globalGeneralLogging.detail("submit revision externalId=" + revExternalId);
+        globalGeneralLogging.detail("submit revision externalId=" + revExternalId + " mode=" + approvalMode);
         try {
             List<ImsControlledDocumentService.ApproverSpec> specs = new ArrayList<>();
             if (approverUserIds != null) {
@@ -169,13 +320,17 @@ public class ImsDocumentController {
                         continue;
                     }
                     String role = (approverRoles != null && i < approverRoles.size()) ? approverRoles.get(i) : null;
-                    specs.add(new ImsControlledDocumentService.ApproverSpec(uid, role));
+                    int stage = (approverStages != null && i < approverStages.size() && approverStages.get(i) != null)
+                            ? approverStages.get(i) : (i + 1);
+                    String rule = (approverStageRules != null && i < approverStageRules.size())
+                            ? approverStageRules.get(i) : "ALL";
+                    specs.add(new ImsControlledDocumentService.ApproverSpec(uid, role, stage, rule));
                 }
             }
-            documentService.submitRevisionForReview(externalId, revExternalId, specs, principal.getId());
+            documentService.submitRevisionForReview(externalId, revExternalId, approvalMode, specs, principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.document.revisionSubmitted"));
         } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", e.getMessage());
+            flash.addFlashAttribute("imsError", resolveErrorMessage(e));
         }
         return "redirect:/ims/documents/" + externalId;
     }
@@ -186,15 +341,17 @@ public class ImsDocumentController {
                               @PathVariable("revExternalId") String revExternalId,
                               @RequestParam("approverUserId") int approverUserId,
                               @RequestParam(name = "roleLabel", required = false) String roleLabel,
+                              @RequestParam(name = "stageNumber", defaultValue = "1") int stageNumber,
+                              @RequestParam(name = "stageRule", defaultValue = "ALL") String stageRule,
                               @AuthenticationPrincipal UserDetailsImpl principal,
                               RedirectAttributes flash) {
         featureGuard.requireEnabled();
-        globalGeneralLogging.detail("add approver userId=" + approverUserId + " to revision=" + revExternalId);
+        globalGeneralLogging.detail("add approver userId=" + approverUserId + " stage=" + stageNumber + " to revision=" + revExternalId);
         try {
-            documentService.addApproverStep(externalId, revExternalId, approverUserId, roleLabel, principal.getId());
+            documentService.addApproverStep(externalId, revExternalId, approverUserId, roleLabel, stageNumber, stageRule, principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.document.approverAdded"));
         } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", e.getMessage());
+            flash.addFlashAttribute("imsError", resolveErrorMessage(e));
         }
         return "redirect:/ims/documents/" + externalId;
     }
@@ -348,5 +505,12 @@ public class ImsDocumentController {
             flash.addFlashAttribute("imsError", e.getMessage());
         }
         return "redirect:/ims/documents/" + externalId;
+    }
+
+    private String resolveErrorMessage(Exception e) {
+        if (e instanceof com.hnp.filemanagement.shared.exception.InvalidDataException ide && ide.getMessageCode().isPresent()) {
+            return messages.get(ide.getMessageCode().get(), ide.getMessageArguments());
+        }
+        return e.getMessage();
     }
 }

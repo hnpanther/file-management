@@ -8,10 +8,13 @@ import com.hnp.filemanagement.shared.exception.DuplicateResourceException;
 import com.hnp.filemanagement.shared.exception.InvalidDataException;
 import com.hnp.filemanagement.shared.exception.ResourceNotFoundException;
 import com.hnp.filemanagement.identity.domain.RoleService;
+import com.hnp.filemanagement.identity.domain.UserExcelService;
 import com.hnp.filemanagement.file.domain.UploadPolicyService;
+import com.hnp.filemanagement.shared.util.ExcelWorkbookBuilder;
 import com.hnp.filemanagement.shared.web.GlobalGeneralLogging;
 import com.hnp.filemanagement.shared.web.UiMessages;
 import com.hnp.filemanagement.shared.validation.InsertValidation;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
@@ -56,15 +59,25 @@ public class RoleController {
     private final GlobalGeneralLogging globalGeneralLogging;
     private final RoleService roleService;
     private final UploadPolicyService uploadPolicyService;
+    private final UserExcelService userExcelService;
     private final UiMessages messages;
 
     public RoleController(GlobalGeneralLogging globalGeneralLogging, RoleService roleService,
-                          UploadPolicyService uploadPolicyService, FileManagementProperties properties,
+                          UploadPolicyService uploadPolicyService, UserExcelService userExcelService,
+                          FileManagementProperties properties,
                           UiMessages messages) {
         this.globalGeneralLogging = globalGeneralLogging;
         this.roleService = roleService;
         this.uploadPolicyService = uploadPolicyService;
+        this.userExcelService = userExcelService;
         this.messages = messages;
+    }
+
+    @PreAuthorize("hasAuthority('GET_ALL_ROLE_PAGE') || hasAuthority('ADMIN')")
+    @GetMapping("/roles/export.xlsx")
+    public ResponseEntity<byte[]> exportRolesExcel() {
+        globalGeneralLogging.detail("export roles excel");
+        return ExcelWorkbookBuilder.toResponse(userExcelService.exportRoles(), "roles.xlsx");
     }
 
     // ------------------------------------------------------------------ list and create

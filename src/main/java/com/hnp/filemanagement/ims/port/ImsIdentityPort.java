@@ -14,12 +14,13 @@ import java.util.Set;
  */
 public interface ImsIdentityPort {
 
-    record UserSummary(int id, String username, String fullName, Integer orgUnitId, boolean enabled) {
+    record UserSummary(int id, String username, String fullName, String personelCode, Integer orgUnitId, boolean enabled) {
         public String displayLabel() {
-            if (fullName != null && !fullName.isBlank()) {
-                return fullName + " (" + username + ")";
+            String base = (fullName != null && !fullName.isBlank()) ? fullName + " (" + username + ")" : username;
+            if (personelCode != null && !personelCode.isBlank()) {
+                return base + " [" + personelCode + "]";
             }
-            return username;
+            return base;
         }
     }
 
@@ -33,6 +34,12 @@ public interface ImsIdentityPort {
 
     List<UserSummary> listActiveUsers();
 
+    /** Searches active users by personnel code, full name, or username (case-insensitive). */
+    List<UserSummary> searchActiveUsers(String query, int limit);
+
+    /** Lists active users assigned to the given organizational unit. */
+    List<UserSummary> listUsersByOrgUnit(int orgUnitId);
+
     List<RoleSummary> listRoles();
 
     Set<Integer> roleIdsOf(int userId);
@@ -40,6 +47,9 @@ public interface ImsIdentityPort {
     boolean isAdmin(int userId);
 
     boolean hasAuthority(int userId, String authorityName);
+
+    /** Returns active user ids holding the given authority (excluding disabled accounts). */
+    List<Integer> findActiveUserIdsWithAuthority(String authorityName);
 
     void setUserOrgUnit(int userId, Integer orgUnitId);
 }

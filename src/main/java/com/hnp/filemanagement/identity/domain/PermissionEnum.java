@@ -406,6 +406,12 @@ public enum PermissionEnum {
     // ImsTaskController @PostMapping("/ims/tasks/{externalId}/**")
     IMS_TASK_ACTION,
 
+    // ImsDocumentController @GetMapping("/ims/approved-documents") - approved/effective IMS documents per unit
+    IMS_APPROVED_DOCS_PAGE,
+
+    // ImsDocumentController @PostMapping("/ims/documents/submit-draft") - submit own draft document for IMS coding
+    IMS_DOCUMENT_SUBMIT_DRAFT,
+
     // ImsAuditController @GetMapping("/ims/audits/**")
     IMS_AUDIT_PAGE,
 

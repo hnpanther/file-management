@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl" xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+    <th:block th:replace="~{fragments.html :: head-assets}"></th:block>
+    <title th:text="#{nav.ims.approvedDocuments}">اسناد مصوب IMS</title>
+</head>
+<body>
+<div th:replace="~{navbar.html :: navbar}"></div>
+<main class="container-fluid app-content workspace-page">
+    <header class="page-header">
+        <div>
+            <div class="page-kicker" th:text="#{nav.section.ims}">سامانه مدیریت یکپارچه (IMS)</div>
+            <h1 th:text="#{nav.ims.approvedDocuments}">کتابخانه اسناد مصوب و نافذ IMS</h1>
+            <p class="page-description">مشاهده و دریافت جدیدترین نسخه نافذ (EFFECTIVE) روش‌های اجرایی، دستورالعمل‌ها، فرم‌ها و آیین‌نامه‌های واحد سازمانی شما.</p>
+        </div>
+        <a th:href="@{/ims/approved-documents/export.xlsx(unitId=${selectedUnitId},allUnits=${allUnits},documentType=${selectedType},q=${q})}"
+           class="btn btn-outline-secondary btn-sm">
+            <i class="bi bi-file-earmark-excel" aria-hidden="true"></i>
+            <span th:text="#{excel.export}">خروجی اکسل</span>
+        </a>
+    </header>
+
+    <section class="card mb-4">
+        <div class="card-body">
+            <form th:action="@{/ims/approved-documents}" method="get" class="grid grid-cols-1 gap-3 md:grid-cols-12 items-end">
+                <div class="md:col-span-4">
+                    <label class="text-xs font-medium">جستجو در کد، عنوان یا واحد</label>
+                    <input type="search" name="q" th:value="${q}" class="form-control !py-1.5 text-sm" placeholder="مثلاً PR-MNT یا کمپرسور...">
+                </div>
+                <div class="md:col-span-3">
+                    <label class="text-xs font-medium">واحد سازمانی</label>
+                    <select name="unitId" class="form-control !py-1.5 text-sm">
+                        <option value="">— همه واحدهای قابل مشاهده —</option>
+                        <option th:each="u : ${units}" th:value="${u.id()}"
+                                th:selected="${selectedUnitId != null and selectedUnitId == u.id()}"
+                                th:text="${u.code() + ' — ' + u.name()}"></option>
+                    </select>
+                </div>
+                <div class="md:col-span-2">
+                    <label class="text-xs font-medium">نوع سند</label>
+                    <select name="documentType" class="form-control !py-1.5 text-sm">
+                        <option value="">همه انواع</option>
+                        <option value="PR" th:selected="${selectedType == 'PR'}">PR — روش اجرایی</option>
+                        <option value="WI" th:selected="${selectedType == 'WI'}">WI — دستورالعمل</option>
+                        <option value="BL" th:selected="${selectedType == 'BL'}">BL — آیین‌نامه</option>
+                        <option value="FR" th:selected="${selectedType == 'FR'}">FR — فرم</option>
+                        <option value="PL" th:selected="${selectedType == 'PL'}">PL — خط‌مشی</option>
+                        <option value="ST" th:selected="${selectedType == 'ST'}">ST — استاندارد</option>
+                    </select>
+                </div>
+                <div class="md:col-span-3 flex gap-2">
+                    <input type="hidden" name="allUnits" value="true">
+                    <button type="submit" class="btn btn-primary btn-sm">فیلتر و جستجو</button>
+                    <a th:href="@{/ims/approved-documents}" class="btn btn-outline-secondary btn-sm">بازنشانی</a>
+                </div>
+            </form>
+        </div>
+    </section>
+
+    <section class="card">
+        <div class="card-body">
+            <p th:if="${#lists.isEmpty(documents)}" class="text-sm text-ink-500">هیچ سند نافذ (EFFECTIVE) منطبق با فیلتر انتخابی یافت نشد.</p>
+            <div th:unless="${#lists.isEmpty(documents)}" class="overflow-x-auto">
+                <table class="table">
+                    <thead>
+                    <tr>
+                        <th>کد یکتا</th>
+                        <th>نوع</th>
+                        <th>عنوان سند</th>
+                        <th>واحد مالک</th>
+                        <th>نسخه نافذ</th>
+                        <th>تاریخ نفوذ</th>
+                        <th>دریافت فایل</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr th:each="d : ${documents}">
+                        <td class="technical" dir="ltr">
+                            <a th:href="@{/ims/documents/{id}(id=${d.externalId()})}" class="font-semibold text-brand-700" th:text="${d.code()}"></a>
+                        </td>
+                        <td class="technical text-xs" th:text="${d.documentType()}"></td>
+                        <td><a th:href="@{/ims/documents/{id}(id=${d.externalId()})}" th:text="${d.title()}"></a></td>
+                        <td th:text="${d.ownerUnitName() != null ? d.ownerUnitName() : '-'}"></td>
+                        <td class="technical" dir="ltr"><span class="badge badge-success" th:text="${d.effectiveRevisionLabel()}"></span></td>
+                        <td class="technical text-xs" dir="ltr" th:text="${d.effectiveFrom() != null ? @jalali.format(d.effectiveFrom()) : '-'}"></td>
+                        <td class="flex flex-wrap gap-1">
+                            <a th:if="${d.hasEffectiveSignedFile() and d.effectiveRevisionExternalId() != null}"
+                               th:href="@{/ims/documents/{d}/revisions/{r}/download(d=${d.externalId()},r=${d.effectiveRevisionExternalId()},signed=true)}"
+                               class="btn btn-sm btn-primary">نسخه امضاشده</a>
+                            <a th:if="${d.hasEffectiveFile() and d.effectiveRevisionExternalId() != null}"
+                               th:href="@{/ims/documents/{d}/revisions/{r}/download(d=${d.externalId()},r=${d.effectiveRevisionExternalId()})}"
+                               class="btn btn-sm btn-outline-secondary">دانلود سند</a>
+                            <a th:href="@{/ims/documents/{id}(id=${d.externalId()})}" class="btn btn-sm btn-outline-secondary">جزئیات</a>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+            <th:block th:replace="~{fragments.html :: ims-pagination('/ims/approved-documents', ${q}, ${pageSlice})}"></th:block>
+        </div>
+    </section>
+</main>
+<th:block th:replace="~{fragments.html :: scripts}"></th:block>
+</body>
+</html>

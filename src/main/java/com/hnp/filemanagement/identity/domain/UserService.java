@@ -123,7 +123,7 @@ public class UserService {
         user.setFirstName(userDTO.getFirstName());
         user.setLastName(userDTO.getLastName());
         user.setEmail(userDTO.getEmail());
-        user.setEnabled(1);
+        user.setEnabled(userDTO.getEnabled() != null && userDTO.getEnabled() == 0 ? 0 : 1);
         user.setState(1);
         user.setLoginType(loginType);
         user.setMustChangePassword(loginType != PasswordPolicyService.LOGIN_TYPE_AD_ONLY

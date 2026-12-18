@@ -35,13 +35,21 @@ public class ImsDocumentApprovalStep extends AbstractEntity {
     @Column(name = "step_order", nullable = false)
     private int stepOrder = 1;
 
+    /** 1-based stage index: in SEQUENTIAL mode, stage N+1 activates only after stage N completes. */
+    @Column(name = "stage_number", nullable = false)
+    private int stageNumber = 1;
+
+    /** Stage completion rule: ALL (every active approver in stage must approve) or ANY (first approval completes stage). */
+    @Column(name = "stage_rule", nullable = false, length = 16)
+    private String stageRule = "ALL";
+
     @Column(name = "role_label", nullable = false, length = 120)
     private String roleLabel;
 
     @Column(name = "approver_user_id", nullable = false)
     private Integer approverUserId;
 
-    /** PENDING, APPROVED, RETURNED, REPLACED, REMOVED */
+    /** WAITING, PENDING, APPROVED, RETURNED, SKIPPED, REPLACED, REMOVED */
     @Column(name = "status", nullable = false, length = 20)
     private String status;
 

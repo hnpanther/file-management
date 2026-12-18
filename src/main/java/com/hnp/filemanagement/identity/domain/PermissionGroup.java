@@ -140,8 +140,8 @@ public enum PermissionGroup {
     API_V1(API_HEALTH_TEST, API_SAVE_NEW_FILE, API_DELETE_FILE_DETAILS, API_DOWNLOAD_FILE,
             API_GET_METADATA, API_SET_METADATA, API_SEARCH_METADATA, API_SEARCH_FILE_CONTENTS),
 
-    /** IMS core workspace: dashboard, task inbox, and task execution/delegation/extensions (roadmap 8.15). */
-    IMS_CORE(IMS_DASHBOARD_PAGE, IMS_INBOX_PAGE, IMS_TASK_ACTION),
+    /** IMS core workspace: dashboard, task inbox, approved unit documents library, and draft submission (granted to USER). */
+    IMS_CORE(IMS_DASHBOARD_PAGE, IMS_INBOX_PAGE, IMS_TASK_ACTION, IMS_APPROVED_DOCS_PAGE, IMS_DOCUMENT_SUBMIT_DRAFT),
 
     /** IMS internal & external audits, sessions, findings, approvals, and confidentiality tiers (roadmap 8.16). */
     IMS_AUDIT(IMS_AUDIT_PAGE, IMS_AUDIT_MANAGE, IMS_AUDIT_APPROVE, IMS_FINDING_MANAGE,

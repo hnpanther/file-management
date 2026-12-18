@@ -14,6 +14,10 @@
             <h1 th:text="#{nav.ims.templates}">فرم‌ساز نسخه‌بندی‌شده و تولید خودکار اسناد Word (.docx)</h1>
             <p class="page-description">فیلدهای فرم را تعریف کنید، قالب Word با تگ‌های <code>{{field_key}}</code> بارگذاری کنید، و با هر بار تکمیل فرم، فایل Word تکمیل‌شده مستقیماً در پوشه DMS ذخیره شود.</p>
         </div>
+        <a th:href="@{/ims/templates/export.xlsx(q=${q})}" class="btn btn-outline-secondary btn-sm">
+            <i class="bi bi-file-earmark-excel" aria-hidden="true"></i>
+            <span th:text="#{excel.export}">خروجی اکسل</span>
+        </a>
     </header>
 
     <div th:if="${imsSuccess != null}" class="alert alert-success" role="status" th:text="${imsSuccess}"></div>
@@ -51,6 +55,7 @@
         <section class="card">
             <div class="card-body">
                 <h2 class="mb-3 text-base font-semibold">قالب‌های تعریف‌شده</h2>
+                <th:block th:replace="~{fragments.html :: ims-search-bar('/ims/templates', ${q}, 'جستجو در کلید، عنوان یا نوع قالب...')}"></th:block>
                 <p th:if="${#lists.isEmpty(templates)}" class="text-sm text-ink-500">هنوز قالبی ایجاد نشده است.</p>
                 <div th:unless="${#lists.isEmpty(templates)}" class="overflow-x-auto">
                 <table class="table table-sm">
@@ -68,6 +73,7 @@
                     </tbody>
                 </table>
                 </div>
+                <th:block th:replace="~{fragments.html :: ims-pagination('/ims/templates', ${q}, ${pageSlice})}"></th:block>
             </div>
         </section>
 

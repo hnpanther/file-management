@@ -261,6 +261,7 @@ public class PostgresContentSearch implements ContentSearch {
     static String conditions(SearchCriteria criteria, FolderReadScope scope) {
         List<String> conditions = new ArrayList<>();
         conditions.add(criteria.allVersions() ? "TRUE" : "d.version = fi.last_version");
+        conditions.add("fi.search_hidden = FALSE");
         conditions.add(FileContentRepository.readable(scope, "fo"));
         if (criteria.folderPath() != null) {
             // The folder and everything below it: the range of paths that begin with its own - a path is

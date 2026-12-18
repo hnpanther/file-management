@@ -3,11 +3,15 @@ package com.hnp.filemanagement.ims.core.web;
 import com.hnp.filemanagement.identity.security.UserDetailsImpl;
 import com.hnp.filemanagement.ims.ImsFeatureGuard;
 import com.hnp.filemanagement.ims.core.domain.ImsCalendarService;
+import com.hnp.filemanagement.ims.core.domain.ImsExcelExportService;
 import com.hnp.filemanagement.ims.core.domain.ImsStandardService;
 import com.hnp.filemanagement.ims.core.domain.OrgUnitService;
+import com.hnp.filemanagement.ims.document.domain.ImsUserSignatureService;
 import com.hnp.filemanagement.ims.port.ImsIdentityPort;
+import com.hnp.filemanagement.shared.util.ExcelWorkbookBuilder;
 import com.hnp.filemanagement.shared.web.GlobalGeneralLogging;
 import com.hnp.filemanagement.shared.web.UiMessages;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
@@ -20,10 +24,14 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
- * IMS foundational administration: organizational units, role unit grants, standards/editions/clauses,
- * basic data lookups, and Jalali work calendar holidays (roadmap 8.14 & 8.15).
+ * IMS foundational administration: organizational units, unit supervisors & members, role unit
+ * grants, admin-only user signature registry, standards/editions/clauses, lookups, and Jalali holidays.
  */
 @Controller
 @RequestMapping("/ims/settings")
@@ -34,7 +42,9 @@ public class ImsSettingsController {
     private final OrgUnitService orgUnitService;
     private final ImsStandardService standardService;
     private final ImsCalendarService calendarService;
+    private final ImsUserSignatureService signatureService;
     private final ImsIdentityPort identityPort;
+    private final ImsExcelExportService excelExportService;
     private final GlobalGeneralLogging globalGeneralLogging;
     private final UiMessages messages;
 
@@ -42,25 +52,65 @@ public class ImsSettingsController {
                                  OrgUnitService orgUnitService,
                                  ImsStandardService standardService,
                                  ImsCalendarService calendarService,
+                                 ImsUserSignatureService signatureService,
                                  ImsIdentityPort identityPort,
+                                 ImsExcelExportService excelExportService,
                                  GlobalGeneralLogging globalGeneralLogging,
                                  UiMessages messages) {
         this.featureGuard = featureGuard;
         this.orgUnitService = orgUnitService;
         this.standardService = standardService;
         this.calendarService = calendarService;
+        this.signatureService = signatureService;
         this.identityPort = identityPort;
+        this.excelExportService = excelExportService;
         this.globalGeneralLogging = globalGeneralLogging;
         this.messages = messages;
     }
 
-    @GetMapping("/org-units")
-    public String orgUnits(Model model) {
+    @GetMapping("/org-units/export.xlsx")
+    public ResponseEntity<byte[]> exportOrgUnitsExcel(@RequestParam(name = "q", required = false) String q) {
         featureGuard.requireEnabled();
-        model.addAttribute("units", orgUnitService.listAll());
+        return ExcelWorkbookBuilder.toResponse(excelExportService.exportOrgUnits(q), "ims-org-units.xlsx");
+    }
+
+    @GetMapping("/standards/export.xlsx")
+    public ResponseEntity<byte[]> exportStandardsExcel(@RequestParam(name = "q", required = false) String q) {
+        featureGuard.requireEnabled();
+        return ExcelWorkbookBuilder.toResponse(excelExportService.exportStandards(q), "ims-standards.xlsx");
+    }
+
+    @GetMapping("/lookups/export.xlsx")
+    public ResponseEntity<byte[]> exportLookupsExcel(@RequestParam(name = "q", required = false) String q) {
+        featureGuard.requireEnabled();
+        return ExcelWorkbookBuilder.toResponse(excelExportService.exportLookupsAndHolidays(q), "ims-lookups-calendar.xlsx");
+    }
+
+    @GetMapping("/org-units")
+    public String orgUnits(@RequestParam(name = "q", required = false) String q,
+                           @RequestParam(name = "page", defaultValue = "1") int page,
+                           @RequestParam(name = "size", defaultValue = "15") int size,
+                           @AuthenticationPrincipal UserDetailsImpl principal,
+                           Model model) {
+        featureGuard.requireEnabled();
+        List<OrgUnitService.OrgUnitDetailDTO> allUnits = orgUnitService.listAllWithMembers();
+        List<OrgUnitService.OrgUnitDetailDTO> filtered = allUnits.stream()
+                .filter(u -> ImsPagination.matches(q, u.code(), u.name(), u.supervisorName()))
+                .toList();
+        ImsPagination.PageSlice<OrgUnitService.OrgUnitDetailDTO> slice = ImsPagination.slice(filtered, page, size);
+        List<ImsIdentityPort.UserSummary> users = identityPort.listActiveUsers();
+        Map<Integer, ImsUserSignatureService.SignatureDTO> sigMap = signatureService.listAll().stream()
+                .collect(Collectors.toMap(ImsUserSignatureService.SignatureDTO::userId, Function.identity(), (a, b) -> a));
+
+        model.addAttribute("units", slice.items());
+        model.addAttribute("allUnits", allUnits);
+        model.addAttribute("pageSlice", slice);
+        model.addAttribute("q", q == null ? "" : q);
         model.addAttribute("grants", orgUnitService.listGrants());
-        model.addAttribute("users", identityPort.listActiveUsers());
+        model.addAttribute("users", users);
         model.addAttribute("roles", identityPort.listRoles());
+        model.addAttribute("signatureMap", sigMap);
+        model.addAttribute("isAdmin", identityPort.isAdmin(principal.getId()));
         return "ims/settings-org-units.html";
     }
 
@@ -68,12 +118,13 @@ public class ImsSettingsController {
     public String createUnit(@RequestParam("code") String code,
                              @RequestParam("name") String name,
                              @RequestParam(name = "parentId", required = false) Integer parentId,
+                             @RequestParam(name = "supervisorUserId", required = false) Integer supervisorUserId,
                              @AuthenticationPrincipal UserDetailsImpl principal,
                              RedirectAttributes flash) {
         featureGuard.requireEnabled();
         globalGeneralLogging.detail("create org unit code=" + code);
         try {
-            orgUnitService.create(code, name, parentId, principal.getId());
+            orgUnitService.create(code, name, parentId, supervisorUserId, principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.orgUnit.created"));
         } catch (RuntimeException e) {
             flash.addFlashAttribute("imsError", e.getMessage());
@@ -89,6 +140,24 @@ public class ImsSettingsController {
         featureGuard.requireEnabled();
         globalGeneralLogging.detail("toggle org unit id=" + id + " active=" + active);
         orgUnitService.update(id, name, active, principal.getId());
+        return "redirect:/ims/settings/org-units";
+    }
+
+    @PostMapping("/org-units/{id}/supervisor")
+    public String updateSupervisor(@PathVariable("id") int id,
+                                   @RequestParam("name") String name,
+                                   @RequestParam(name = "supervisorUserId", required = false) Integer supervisorUserId,
+                                   @RequestParam(name = "active", defaultValue = "true") boolean active,
+                                   @AuthenticationPrincipal UserDetailsImpl principal,
+                                   RedirectAttributes flash) {
+        featureGuard.requireEnabled();
+        globalGeneralLogging.detail("update org unit supervisor id=" + id + " supervisor=" + supervisorUserId);
+        try {
+            orgUnitService.update(id, name, supervisorUserId, active, principal.getId());
+            flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.orgUnit.updated"));
+        } catch (RuntimeException e) {
+            flash.addFlashAttribute("imsError", e.getMessage());
+        }
         return "redirect:/ims/settings/org-units";
     }
 
@@ -128,11 +197,20 @@ public class ImsSettingsController {
     }
 
     @GetMapping("/standards")
-    public String standards(Model model) {
+    public String standards(@RequestParam(name = "q", required = false) String q,
+                            @RequestParam(name = "page", defaultValue = "1") int page,
+                            @RequestParam(name = "size", defaultValue = "20") int size,
+                            Model model) {
         featureGuard.requireEnabled();
+        var filteredClauses = standardService.listClauses(null).stream()
+                .filter(c -> ImsPagination.matches(q, c.code(), c.title(), c.description()))
+                .toList();
+        var clauseSlice = ImsPagination.slice(filteredClauses, page, size);
         model.addAttribute("standards", standardService.listStandards());
         model.addAttribute("editions", standardService.listEditions());
-        model.addAttribute("clauses", standardService.listClauses(null));
+        model.addAttribute("clauses", clauseSlice.items());
+        model.addAttribute("pageSlice", clauseSlice);
+        model.addAttribute("q", q == null ? "" : q);
         return "ims/settings-standards.html";
     }
 
@@ -189,9 +267,18 @@ public class ImsSettingsController {
     }
 
     @GetMapping("/lookups")
-    public String lookups(Model model) {
+    public String lookups(@RequestParam(name = "q", required = false) String q,
+                          @RequestParam(name = "page", defaultValue = "1") int page,
+                          @RequestParam(name = "size", defaultValue = "20") int size,
+                          Model model) {
         featureGuard.requireEnabled();
-        model.addAttribute("lookups", calendarService.listAllLookups());
+        var filtered = calendarService.listAllLookups().stream()
+                .filter(l -> ImsPagination.matches(q, l.category(), l.stableKey(), l.labelFa(), l.labelEn()))
+                .toList();
+        var slice = ImsPagination.slice(filtered, page, size);
+        model.addAttribute("lookups", slice.items());
+        model.addAttribute("pageSlice", slice);
+        model.addAttribute("q", q == null ? "" : q);
         model.addAttribute("holidays", calendarService.listHolidays());
         return "ims/settings-lookups.html";
     }

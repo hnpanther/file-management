@@ -224,12 +224,15 @@ class ImsDocumentApprovalAndRootFolderTest extends DatabaseSupport {
         documentService.removeApproverStep(doc.externalId(), rev.externalId(), stepC.externalId(),
                 "عدم نیاز به امضای مرحله ۳", admin.getId());
 
-        // 8. Approver A uploads a real PNG signature image (and non-image bytes are rejected!)
+        // 8. Non-admin cannot upload signatures (admin-only policy); admin uploads valid PNG (invalid bytes rejected!)
         assertThatThrownBy(() -> signatureService.saveSignature(
-                approverA.getId(), "مدیر فنی", "not-an-image".getBytes(StandardCharsets.UTF_8), approverA.getId()))
+                approverA.getId(), "مدیر فنی", createSampleSignaturePng(), approverA.getId()))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> signatureService.saveSignature(
+                approverA.getId(), "مدیر فنی", "not-an-image".getBytes(StandardCharsets.UTF_8), admin.getId()))
                 .isInstanceOf(InvalidDataException.class);
         byte[] pngSig = createSampleSignaturePng();
-        signatureService.saveSignature(approverA.getId(), "مدیر نگهداری و تعمیرات", pngSig, approverA.getId());
+        signatureService.saveSignature(approverA.getId(), "مدیر نگهداری و تعمیرات", pngSig, admin.getId());
 
         // 9. Approver A approves, then Approver D approves -> revision auto-advances to APPROVED!
         ImsControlledDocumentService.ApprovalStepDTO stepA2 = cycle2Steps.get(0);

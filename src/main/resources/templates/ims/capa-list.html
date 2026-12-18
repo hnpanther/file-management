@@ -14,6 +14,10 @@
             <h1 th:text="#{nav.ims.capa}">اقدامات اصلاحی و بهبود (CAPA — ISO 9001 §10.2)</h1>
             <p class="page-description">مدیریت پرونده‌های عدم انطباق و فرصت بهبود، تحلیل علل ریشه‌ای، وظایف اقدام، صحه‌سنجی مستقل و اثربخشی.</p>
         </div>
+        <a th:href="@{/ims/capa/export.xlsx(q=${q})}" class="btn btn-outline-secondary btn-sm">
+            <i class="bi bi-file-earmark-excel" aria-hidden="true"></i>
+            <span th:text="#{excel.export}">خروجی اکسل</span>
+        </a>
     </header>
 
     <div th:if="${imsSuccess != null}" class="alert alert-success" role="status" th:text="${imsSuccess}"></div>
@@ -64,6 +68,7 @@
 
     <section class="card">
         <div class="card-body">
+            <th:block th:replace="~{fragments.html :: ims-search-bar('/ims/capa', ${q}, 'جستجو در کد، عنوان، واحد یا مسئول CAPA...')}"></th:block>
             <p th:if="${#lists.isEmpty(cases)}" class="text-sm text-ink-500">پرونده‌ای ثبت نشده است.</p>
             <div th:unless="${#lists.isEmpty(cases)}" class="overflow-x-auto">
             <table class="table">
@@ -84,6 +89,7 @@
                 </tbody>
             </table>
             </div>
+            <th:block th:replace="~{fragments.html :: ims-pagination('/ims/capa', ${q}, ${pageSlice})}"></th:block>
         </div>
     </section>
 </main>

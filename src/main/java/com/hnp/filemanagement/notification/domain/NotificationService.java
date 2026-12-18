@@ -1,11 +1,16 @@
 package com.hnp.filemanagement.notification.domain;
 
 import com.hnp.filemanagement.notification.persistence.NotificationRepository;
+import com.hnp.filemanagement.notification.persistence.UserNotificationPreferenceRepository;
+import com.hnp.filemanagement.shared.exception.InvalidDataException;
 import com.hnp.filemanagement.shared.exception.ResourceNotFoundException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.net.URI;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -13,21 +18,31 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Shared in-app notification inbox service (roadmap 13.3 + 8.15).
+ * Shared in-app notification inbox service (roadmap 13.3 + 8.15) with optional per-user webhook
+ * notification delivery.
  *
  * <p>Notifications are written inside the originating business transaction so a rolled-back action
- * never leaves a phantom alert. An optional {@code dedupeKey} guarantees idempotency across retries
- * and scheduled reminders.
+ * never leaves a phantom alert. When the recipient has enabled their personal notification webhook,
+ * delivery is dispatched asynchronously after the database transaction commits.
  */
 @Service
 @Transactional(readOnly = true)
 public class NotificationService {
 
+    public record PreferenceDTO(boolean webhookEnabled, String webhookUrl, boolean hasSecret, Instant updatedAt) {}
+
     private final NotificationRepository repository;
+    private final UserNotificationPreferenceRepository preferenceRepository;
+    private final NotificationWebhookDispatcher webhookDispatcher;
     private final Clock clock;
 
-    public NotificationService(NotificationRepository repository, Clock clock) {
+    public NotificationService(NotificationRepository repository,
+                               UserNotificationPreferenceRepository preferenceRepository,
+                               NotificationWebhookDispatcher webhookDispatcher,
+                               Clock clock) {
         this.repository = repository;
+        this.preferenceRepository = preferenceRepository;
+        this.webhookDispatcher = webhookDispatcher;
         this.clock = clock;
     }
 
@@ -50,7 +65,68 @@ public class NotificationService {
         n.setRead(false);
         n.setCreatedAt(Instant.now(clock));
         repository.save(n);
-        return NotificationDTO.from(n);
+        NotificationDTO dto = NotificationDTO.from(n);
+
+        preferenceRepository.findByUserId(recipientUserId).ifPresent(pref -> {
+            if (pref.isWebhookEnabled() && pref.getWebhookUrl() != null && !pref.getWebhookUrl().isBlank()) {
+                String url = pref.getWebhookUrl();
+                String secret = pref.getWebhookSecret();
+                if (TransactionSynchronizationManager.isSynchronizationActive()) {
+                    TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            webhookDispatcher.dispatchAsync(url, secret, dto, recipientUserId);
+                        }
+                    });
+                } else {
+                    webhookDispatcher.dispatchAsync(url, secret, dto, recipientUserId);
+                }
+            }
+        });
+        return dto;
+    }
+
+    public PreferenceDTO getPreference(int userId) {
+        return preferenceRepository.findByUserId(userId)
+                .map(p -> new PreferenceDTO(p.isWebhookEnabled(), p.getWebhookUrl(),
+                        p.getWebhookSecret() != null && !p.getWebhookSecret().isBlank(), p.getUpdatedAt()))
+                .orElse(new PreferenceDTO(false, "", false, null));
+    }
+
+    @Transactional
+    public PreferenceDTO savePreference(int userId, boolean webhookEnabled, String webhookUrl, String webhookSecret) {
+        String cleanUrl = webhookUrl == null ? "" : webhookUrl.trim();
+        if (webhookEnabled) {
+            if (cleanUrl.isEmpty()) {
+                throw new InvalidDataException("webhook URL is required when webhook notification is enabled",
+                        "notifications.webhook.error.urlRequired");
+            }
+            try {
+                URI uri = URI.create(cleanUrl);
+                String scheme = uri.getScheme();
+                if (scheme == null || (!scheme.equalsIgnoreCase("http") && !scheme.equalsIgnoreCase("https"))
+                        || uri.getHost() == null || uri.getHost().isBlank()) {
+                    throw new InvalidDataException("webhook URL must be a valid http:// or https:// address",
+                            "notifications.webhook.error.invalidUrl");
+                }
+            } catch (IllegalArgumentException e) {
+                throw new InvalidDataException("webhook URL is not valid", "notifications.webhook.error.invalidUrl");
+            }
+        }
+        UserNotificationPreference pref = preferenceRepository.findByUserId(userId).orElseGet(() -> {
+            UserNotificationPreference created = new UserNotificationPreference();
+            created.setUserId(userId);
+            return created;
+        });
+        pref.setWebhookEnabled(webhookEnabled);
+        pref.setWebhookUrl(cleanUrl.isEmpty() ? null : truncate(cleanUrl, 500));
+        if (webhookSecret != null && !webhookSecret.isBlank()) {
+            pref.setWebhookSecret(truncate(webhookSecret.trim(), 200));
+        }
+        pref.setUpdatedAt(Instant.now(clock));
+        preferenceRepository.save(pref);
+        return new PreferenceDTO(pref.isWebhookEnabled(), pref.getWebhookUrl(),
+                pref.getWebhookSecret() != null && !pref.getWebhookSecret().isBlank(), pref.getUpdatedAt());
     }
 
     public long unreadCount(int userId) {

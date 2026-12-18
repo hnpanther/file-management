@@ -65,6 +65,32 @@ public class HostIdentityAdapter implements ImsIdentityPort {
     }
 
     @Override
+    public List<UserSummary> searchActiveUsers(String query, int limit) {
+        String q = query == null ? "" : query.trim().toLowerCase();
+        int bounded = Math.max(1, Math.min(limit, 100));
+        return userRepository.findAll(Sort.by("username")).stream()
+                .filter(u -> u.getEnabled() == 1)
+                .filter(u -> q.isEmpty()
+                        || containsIgnoreCase(u.getUsername(), q)
+                        || containsIgnoreCase(u.getFirstName(), q)
+                        || containsIgnoreCase(u.getLastName(), q)
+                        || containsIgnoreCase((u.getFirstName() == null ? "" : u.getFirstName()) + " "
+                                + (u.getLastName() == null ? "" : u.getLastName()), q)
+                        || containsIgnoreCase(u.getPersonelCode() == null ? null : String.valueOf(u.getPersonelCode()), q))
+                .limit(bounded)
+                .map(HostIdentityAdapter::toSummary)
+                .toList();
+    }
+
+    @Override
+    public List<UserSummary> listUsersByOrgUnit(int orgUnitId) {
+        return userRepository.findAll(Sort.by("username")).stream()
+                .filter(u -> u.getEnabled() == 1 && Integer.valueOf(orgUnitId).equals(u.getOrgUnitId()))
+                .map(HostIdentityAdapter::toSummary)
+                .toList();
+    }
+
+    @Override
     public List<RoleSummary> listRoles() {
         return roleRepository.findAll(Sort.by("roleName")).stream()
                 .map(r -> new RoleSummary(r.getId(), r.getRoleName()))
@@ -100,6 +126,15 @@ public class HostIdentityAdapter implements ImsIdentityPort {
     }
 
     @Override
+    public List<Integer> findActiveUserIdsWithAuthority(String authorityName) {
+        return userRepository.findAll(Sort.by("id")).stream()
+                .filter(u -> u.getEnabled() == 1)
+                .map(User::getId)
+                .filter(uid -> hasAuthority(uid, authorityName))
+                .toList();
+    }
+
+    @Override
     @Transactional
     public void setUserOrgUnit(int userId, Integer orgUnitId) {
         User user = userRepository.findById(userId)
@@ -107,11 +142,16 @@ public class HostIdentityAdapter implements ImsIdentityPort {
         user.setOrgUnitId(orgUnitId);
     }
 
+    private static boolean containsIgnoreCase(String value, String needleLower) {
+        return value != null && value.toLowerCase().contains(needleLower);
+    }
+
     private static UserSummary toSummary(User u) {
         String first = u.getFirstName() == null ? "" : u.getFirstName().trim();
         String last = u.getLastName() == null ? "" : u.getLastName().trim();
         String full = (first + " " + last).trim();
+        String pcode = u.getPersonelCode() == null ? null : String.valueOf(u.getPersonelCode());
         return new UserSummary(u.getId(), u.getUsername(), full.isEmpty() ? u.getUsername() : full,
-                u.getOrgUnitId(), u.getEnabled() == 1);
+                pcode, u.getOrgUnitId(), u.getEnabled() == 1);
     }
 }

@@ -2,11 +2,14 @@ package com.hnp.filemanagement.ims.document.web;
 
 import com.hnp.filemanagement.identity.security.UserDetailsImpl;
 import com.hnp.filemanagement.ims.ImsFeatureGuard;
+import com.hnp.filemanagement.ims.core.domain.ImsExcelExportService;
 import com.hnp.filemanagement.ims.core.domain.OrgUnitService;
+import com.hnp.filemanagement.ims.core.web.ImsPagination;
 import com.hnp.filemanagement.ims.document.domain.DocxTemplateEngine;
 import com.hnp.filemanagement.ims.document.domain.ImsControlledDocumentService;
 import com.hnp.filemanagement.ims.document.domain.ImsFormTemplateService;
 import com.hnp.filemanagement.ims.port.ImsDocumentPort;
+import com.hnp.filemanagement.shared.util.ExcelWorkbookBuilder;
 import com.hnp.filemanagement.shared.web.GlobalGeneralLogging;
 import com.hnp.filemanagement.shared.web.UiMessages;
 import jakarta.servlet.http.HttpServletRequest;
@@ -49,6 +52,7 @@ public class ImsFormTemplateController {
     private final ImsControlledDocumentService controlledDocumentService;
     private final OrgUnitService orgUnitService;
     private final ImsDocumentPort documentPort;
+    private final ImsExcelExportService excelExportService;
     private final GlobalGeneralLogging globalGeneralLogging;
     private final UiMessages messages;
 
@@ -57,6 +61,7 @@ public class ImsFormTemplateController {
                                      ImsControlledDocumentService controlledDocumentService,
                                      OrgUnitService orgUnitService,
                                      ImsDocumentPort documentPort,
+                                     ImsExcelExportService excelExportService,
                                      GlobalGeneralLogging globalGeneralLogging,
                                      UiMessages messages) {
         this.featureGuard = featureGuard;
@@ -64,15 +69,36 @@ public class ImsFormTemplateController {
         this.controlledDocumentService = controlledDocumentService;
         this.orgUnitService = orgUnitService;
         this.documentPort = documentPort;
+        this.excelExportService = excelExportService;
         this.globalGeneralLogging = globalGeneralLogging;
         this.messages = messages;
     }
 
     @PreAuthorize("hasAuthority('IMS_DOCUMENT_PAGE') || hasAuthority('ADMIN')")
-    @GetMapping
-    public String list(@AuthenticationPrincipal UserDetailsImpl principal, Model model) {
+    @GetMapping("/export.xlsx")
+    public ResponseEntity<byte[]> exportExcel(@RequestParam(name = "q", required = false) String q,
+                                              @AuthenticationPrincipal UserDetailsImpl principal) {
         featureGuard.requireEnabled();
-        model.addAttribute("templates", templateService.listTemplates(principal.getId()));
+        return ExcelWorkbookBuilder.toResponse(
+                excelExportService.exportFormTemplates(principal.getId(), q),
+                "ims-form-templates.xlsx");
+    }
+
+    @PreAuthorize("hasAuthority('IMS_DOCUMENT_PAGE') || hasAuthority('ADMIN')")
+    @GetMapping
+    public String list(@RequestParam(name = "q", required = false) String q,
+                       @RequestParam(name = "page", defaultValue = "1") int page,
+                       @RequestParam(name = "size", defaultValue = "15") int size,
+                       @AuthenticationPrincipal UserDetailsImpl principal,
+                       Model model) {
+        featureGuard.requireEnabled();
+        var filtered = templateService.listTemplates(principal.getId()).stream()
+                .filter(t -> ImsPagination.matches(q, t.templateKey(), t.title(), t.documentType(), t.ownerUnitName()))
+                .toList();
+        var slice = ImsPagination.slice(filtered, page, size);
+        model.addAttribute("templates", slice.items());
+        model.addAttribute("pageSlice", slice);
+        model.addAttribute("q", q == null ? "" : q);
         model.addAttribute("submissions", templateService.listSubmissions(principal.getId()));
         model.addAttribute("units", orgUnitService.listActive());
         model.addAttribute("writableFolders", documentPort.listWritableFolders(principal.getId()));

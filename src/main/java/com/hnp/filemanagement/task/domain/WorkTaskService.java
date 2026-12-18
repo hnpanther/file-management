@@ -66,6 +66,15 @@ public class WorkTaskService {
                                   String title, String description, Integer assigneeUserId,
                                   Integer verifierUserId, WorkTaskPriority priority, Instant dueAt,
                                   String linkUrl, int principalId) {
+        return createTask(subjectType, subjectId, orgUnitId, kind, title, description,
+                assigneeUserId, verifierUserId, priority, dueAt, linkUrl, true, principalId);
+    }
+
+    @Transactional
+    public WorkTaskDTO createTask(String subjectType, int subjectId, Integer orgUnitId, String kind,
+                                  String title, String description, Integer assigneeUserId,
+                                  Integer verifierUserId, WorkTaskPriority priority, Instant dueAt,
+                                  String linkUrl, boolean notifyAssignee, int principalId) {
         if (title == null || title.isBlank()) {
             throw new InvalidDataException("task title is required", "ims.error.requiredField");
         }
@@ -92,7 +101,7 @@ public class WorkTaskService {
         actionHistoryService.saveActionHistory(EntityEnum.WorkTask, task.getId(), ActionEnum.CREATE, principalId,
                 "CREATE WORK TASK", "Create task " + task.getExternalId() + " for " + subjectType + "#" + subjectId);
 
-        if (assigneeUserId != null) {
+        if (notifyAssignee && assigneeUserId != null) {
             notificationService.notifyUser(assigneeUserId, NotificationKind.TASK_ASSIGNED,
                     "وظیفه جدید: " + task.getTitle(),
                     description, subjectType, subjectId,
@@ -109,6 +118,20 @@ public class WorkTaskService {
 
     public List<WorkTaskDTO> listInbox(int userId) {
         return toDtos(taskRepository.findInboxForUser(userId));
+    }
+
+    public long countOpenInbox(int userId) {
+        return taskRepository.findInboxForUser(userId).stream()
+                .filter(t -> !t.getStatus().isTerminal())
+                .filter(t -> {
+                    if (t.getStatus() == WorkTaskStatus.SUBMITTED) {
+                        return Integer.valueOf(userId).equals(t.getVerifierUserId());
+                    }
+                    // OPEN, IN_PROGRESS, or RETURNED: actionable for assignee or active delegate (not creator/verifier alone)
+                    return !Integer.valueOf(userId).equals(t.getVerifierUserId())
+                            || Integer.valueOf(userId).equals(t.getAssigneeUserId());
+                })
+                .count();
     }
 
     public WorkTaskDTO getByExternalId(String externalId) {

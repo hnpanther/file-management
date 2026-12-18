@@ -37,6 +37,9 @@ public interface ImsDocumentPort {
     /** Result of storing a generated document (e.g., filled Word template or issued audit report) in DMS. */
     record StoredDocument(int fileInfoId, int fileDetailsId, String fileName, int version) {}
 
+    /** Downloaded bytes and metadata for an IMS controlled document revision. */
+    record DownloadedDocument(String fileName, String contentType, byte[] bytes) {}
+
     /**
      * Verifies that the given file (and optional revision belonging to it) exists and is readable by
      * {@code principalId}, throwing an appropriate domain/access exception otherwise.
@@ -49,8 +52,22 @@ public interface ImsDocumentPort {
      */
     DocumentRef resolveForViewer(Integer fileInfoId, Integer fileDetailsId, int principalId);
 
+    /**
+     * Resolves an IMS-managed controlled document revision for a viewer who already passed IMS scope
+     * authorization (e.g. an org-unit member or assigned approver). If the file lives inside the
+     * configured IMS root folder, IMS scope governs visibility; otherwise DMS folder access applies.
+     */
+    DocumentRef resolveControlledForViewer(Integer fileInfoId, Integer fileDetailsId, int principalId);
+
     /** Reads raw bytes of a stored revision (e.g., a {@code .docx} Word template) with read-access check. */
     byte[] readRevisionBytes(int fileDetailsId, int principalId);
+
+    /**
+     * Downloads a controlled document revision after IMS scope has already been verified. If the file
+     * is stored inside the configured IMS root folder, IMS scope authorizes the download; otherwise
+     * standard DMS folder read access is required.
+     */
+    DownloadedDocument downloadControlledRevision(int fileDetailsId, int principalId);
 
     /**
      * Stores a newly generated file (or adds a new version if a file with the same base name already
@@ -59,6 +76,16 @@ public interface ImsDocumentPort {
      */
     StoredDocument storeGeneratedFile(int folderId, String fileNameWithExt, String contentType,
                                       byte[] content, String description, int principalId);
+
+    /** Stores a file in DMS with explicit control over whether it is hidden from DMS search while DRAFT. */
+    StoredDocument storeGeneratedFile(int folderId, String fileNameWithExt, String contentType,
+                                      byte[] content, String description, boolean hiddenFromSearch, int principalId);
+
+    /** Sets or clears {@code file_info.search_hidden} (e.g. reveals a controlled document once published EFFECTIVE). */
+    void setFileSearchHidden(int fileInfoId, boolean hidden);
+
+    /** Moves a replaced draft file to the Recycle Bin when an author replaces the file in DRAFT state. */
+    void deleteDraftFile(int fileInfoId, int principalId);
 
     /** Lists non-system folders the caller may write into, for document/template target pickers. */
     List<FolderOption> listWritableFolders(int principalId);
@@ -76,9 +103,21 @@ public interface ImsDocumentPort {
     Optional<Integer> configuredImsRootFolderId();
 
     /**
+     * Returns the configured IMS root folder id, or throws an {@code InvalidDataException} instructing
+     * the user to contact the system administrator to configure it in General Settings.
+     */
+    int requireImsRootFolderId();
+
+    /**
      * Resolves or creates a child subfolder (e.g. {@code Audit-Reports}, {@code Controlled-Documents},
      * {@code Forms}) directly under the configured IMS root folder, returning empty when no IMS root
      * folder is configured.
      */
     Optional<Integer> ensureImsSubfolder(String subfolderName, int principalId);
+
+    /**
+     * Resolves or creates a hierarchical folder path under the configured IMS root folder
+     * (e.g. {@code Home / IMS / Engineering / Maintenance}), returning empty when no IMS root is set.
+     */
+    Optional<Integer> ensureImsHierarchy(List<String> segments, int principalId);
 }

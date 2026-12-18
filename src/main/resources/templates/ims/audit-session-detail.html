@@ -103,24 +103,21 @@
     <div class="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <section class="card">
             <div class="card-body">
-                <h2 class="mb-3 text-base font-semibold">مستندات و شواهد پیوندداده‌شده (DMS)</h2>
+                <h2 class="mb-3 text-base font-semibold">مستندات و شواهد ممیزی (بارگذاری مستقیم)</h2>
                 <form sec:authorize="hasAuthority('IMS_AUDIT_MANAGE') || hasAuthority('ADMIN')"
-                      th:action="@{/ims/audits/sessions/{id}/links(id=${auditSession.externalId()})}" method="post" class="flex flex-col gap-2 mb-4">
-                    <select name="fileInfoId" class="form-control" onchange="document.getElementById('link-rev-id').value = this.selectedOptions[0].dataset.rev || ''">
-                        <option value="" data-rev="">— انتخاب فایل از DMS —</option>
-                        <option th:each="rf : ${readableFiles}" th:value="${rf.fileInfoId()}" th:attr="data-rev=${rf.fileDetailsId()}"
-                                th:text="${rf.fileName() + ' (v' + rf.version() + ')'}"></option>
-                    </select>
-                    <input type="hidden" name="fileDetailsId" id="link-rev-id">
+                      th:action="@{/ims/audits/sessions/{id}/links(id=${auditSession.externalId()})}"
+                      method="post" enctype="multipart/form-data" class="flex flex-col gap-2 mb-4">
+                    <input type="file" name="evidenceFile" required class="form-control text-xs">
+                    <p class="text-[0.7rem] text-ink-500">فایل مستقیماً در پوشهٔ ممیزی واحد زیر پوشهٔ IMS ذخیره و به این جلسه متصل می‌شود.</p>
                     <div class="grid grid-cols-2 gap-2">
                         <select name="purpose" class="form-control">
                             <option value="EVIDENCE">EVIDENCE (شاهد عینی)</option>
                             <option value="REQUIREMENT">REQUIREMENT (الزام/مرجع)</option>
                             <option value="RELATED">RELATED (مرتبط)</option>
                         </select>
-                        <input type="text" name="note" class="form-control" placeholder="توضیح پیوند">
+                        <input type="text" name="note" class="form-control" placeholder="توضیح مستند">
                     </div>
-                    <button type="submit" class="btn btn-primary btn-sm self-start">پیوند مستند</button>
+                    <button type="submit" class="btn btn-primary btn-sm self-start">بارگذاری و پیوست مستند</button>
                 </form>
                 <ul class="divide-y divide-ink-100 text-sm">
                     <li th:each="l : ${links}" class="py-2 flex items-center justify-between gap-2">
@@ -146,12 +143,8 @@
                 <h2 class="mb-3 text-base font-semibold">نسخه‌های فریز‌شده گزارش رسمی ممیزی</h2>
                 <form sec:authorize="hasAuthority('IMS_AUDIT_APPROVE') || hasAuthority('ADMIN')"
                       th:action="@{/ims/audits/sessions/{id}/reports(id=${auditSession.externalId()})}" method="post" class="flex flex-col gap-2 mb-4">
-                    <div class="grid grid-cols-2 gap-2">
+                    <div class="grid grid-cols-1 gap-2">
                         <input type="text" name="formCode" class="form-control technical" dir="ltr" value="FR-IMS-AUD-001" placeholder="کد فرم">
-                        <select name="targetFolderId" class="form-control">
-                            <option value="">— ذخیره فایل Word در پوشه (اختیاری) —</option>
-                            <option th:each="f : ${writableFolders}" th:value="${f.id()}" th:text="${f.pathLabel()}"></option>
-                        </select>
                     </div>
                     <input type="text" name="reason" class="form-control" placeholder="علت صدور / بازنگری گزارش">
                     <button type="submit" class="btn btn-primary btn-sm self-start">صدور و فریز نسخه جدید گزارش</button>

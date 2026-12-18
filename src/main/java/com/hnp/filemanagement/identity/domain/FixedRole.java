@@ -53,7 +53,8 @@ public enum FixedRole {
             PermissionGroup.FILE_DELETE,
             PermissionGroup.TRASH,
             PermissionGroup.FOLDER_MANAGE,
-            PermissionGroup.SHARE_LINKS));
+            PermissionGroup.SHARE_LINKS,
+            PermissionGroup.IMS_CORE));
 
     /** The role's name as stored in {@code role.role_name}. */
     public String roleName() {

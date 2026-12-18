@@ -69,6 +69,7 @@ public class FileController {
     private final FileHistoryService fileHistoryService;
     private final ContentExtractionService contentExtractionService;
     private final FileLockService fileLockService;
+    private final com.hnp.filemanagement.file.domain.FileExcelExportService fileExcelExportService;
 
     private final int defaultPageSize;
 
@@ -77,7 +78,8 @@ public class FileController {
                           UiMessages messages, FileHistoryService fileHistoryService,
                           FileDownloadService fileDownloadService, DownloadAudit downloadAudit,
                           ContentExtractionService contentExtractionService,
-                          FileLockService fileLockService) {
+                          FileLockService fileLockService,
+                          com.hnp.filemanagement.file.domain.FileExcelExportService fileExcelExportService) {
         this.globalGeneralLogging = globalGeneralLogging;
         this.fileService = fileService;
         this.uploadPolicyService = uploadPolicyService;
@@ -88,6 +90,17 @@ public class FileController {
         this.downloadAudit = downloadAudit;
         this.contentExtractionService = contentExtractionService;
         this.fileLockService = fileLockService;
+        this.fileExcelExportService = fileExcelExportService;
+    }
+
+    @PreAuthorize("hasAuthority('GET_ALL_FILE_INFO_PAGE') || hasAuthority('ADMIN')")
+    @GetMapping("file-info/export.xlsx")
+    public ResponseEntity<byte[]> exportFilesExcel(@AuthenticationPrincipal UserDetailsImpl userDetails,
+                                                   @RequestParam(name = "search", required = false) String search) {
+        globalGeneralLogging.detail("export files excel search=" + search);
+        return com.hnp.filemanagement.shared.util.ExcelWorkbookBuilder.toResponse(
+                fileExcelExportService.exportFileList(search, userDetails.getId()),
+                "files.xlsx");
     }
 
     /** Whether this person holds the permission, ADMIN counting as every permission. */

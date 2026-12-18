@@ -4,21 +4,27 @@ import com.hnp.filemanagement.identity.security.UserDetailsImpl;
 import com.hnp.filemanagement.ims.ImsFeatureGuard;
 import com.hnp.filemanagement.ims.audit.domain.ImsAuditService;
 import com.hnp.filemanagement.ims.capa.domain.ImsCapaService;
+import com.hnp.filemanagement.ims.core.domain.ImsExcelExportService;
 import com.hnp.filemanagement.ims.document.domain.ImsControlledDocumentService;
 import com.hnp.filemanagement.ims.document.domain.ImsFormTemplateService;
 import com.hnp.filemanagement.ims.document.domain.ImsUserSignatureService;
 import com.hnp.filemanagement.ims.port.ImsIdentityPort;
 import com.hnp.filemanagement.notification.domain.NotificationService;
+import com.hnp.filemanagement.shared.util.ExcelWorkbookBuilder;
 import com.hnp.filemanagement.task.domain.WorkTaskDTO;
 import com.hnp.filemanagement.task.domain.WorkTaskService;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseBody;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * IMS workspace overview dashboard and unified task inbox (roadmap 8.15).
@@ -36,6 +42,7 @@ public class ImsDashboardController {
     private final WorkTaskService workTaskService;
     private final NotificationService notificationService;
     private final ImsIdentityPort identityPort;
+    private final ImsExcelExportService excelExportService;
 
     public ImsDashboardController(ImsFeatureGuard featureGuard,
                                   ImsAuditService auditService,
@@ -45,7 +52,8 @@ public class ImsDashboardController {
                                   ImsUserSignatureService signatureService,
                                   WorkTaskService workTaskService,
                                   NotificationService notificationService,
-                                  ImsIdentityPort identityPort) {
+                                  ImsIdentityPort identityPort,
+                                  ImsExcelExportService excelExportService) {
         this.featureGuard = featureGuard;
         this.auditService = auditService;
         this.capaService = capaService;
@@ -55,6 +63,17 @@ public class ImsDashboardController {
         this.workTaskService = workTaskService;
         this.notificationService = notificationService;
         this.identityPort = identityPort;
+        this.excelExportService = excelExportService;
+    }
+
+    @PreAuthorize("hasAuthority('IMS_INBOX_PAGE') || hasAuthority('ADMIN')")
+    @GetMapping("/inbox/export.xlsx")
+    public ResponseEntity<byte[]> exportInboxExcel(@RequestParam(name = "q", required = false) String q,
+                                                   @AuthenticationPrincipal UserDetailsImpl principal) {
+        featureGuard.requireEnabled();
+        return ExcelWorkbookBuilder.toResponse(
+                excelExportService.exportInbox(principal.getId(), q),
+                "ims-inbox.xlsx");
     }
 
     @PreAuthorize("hasAuthority('IMS_DASHBOARD_PAGE') || hasAuthority('ADMIN')")
@@ -83,14 +102,51 @@ public class ImsDashboardController {
 
     @PreAuthorize("hasAuthority('IMS_INBOX_PAGE') || hasAuthority('ADMIN')")
     @GetMapping("/inbox")
-    public String inbox(@AuthenticationPrincipal UserDetailsImpl principal, Model model) {
+    public String inbox(@RequestParam(name = "q", required = false) String q,
+                        @RequestParam(name = "page", defaultValue = "1") int page,
+                        @RequestParam(name = "size", defaultValue = "15") int size,
+                        @AuthenticationPrincipal UserDetailsImpl principal,
+                        Model model) {
         featureGuard.requireEnabled();
         int uid = principal.getId();
-        model.addAttribute("tasks", workTaskService.listInbox(uid));
-        model.addAttribute("pendingDocApprovals", documentService.listPendingApprovalsForUser(uid));
+        // Exclude DOCUMENT_APPROVAL tasks from the generic task list because they are displayed
+        // with full approve/return controls in pendingDocApprovals (prevents duplicate items in inbox).
+        List<WorkTaskDTO> allTasks = workTaskService.listInbox(uid).stream()
+                .filter(t -> !"DOCUMENT_APPROVAL".equals(t.kind()))
+                .filter(t -> ImsPagination.matches(q, t.title(), t.description(), t.kind(), t.status().name()))
+                .toList();
+        List<ImsControlledDocumentService.PendingApprovalDTO> pendingApprovals = documentService.listPendingApprovalsForUser(uid).stream()
+                .filter(a -> ImsPagination.matches(q, a.documentCode(), a.documentTitle(), a.roleLabel(), a.revisionLabel()))
+                .toList();
+        ImsPagination.PageSlice<WorkTaskDTO> taskSlice = ImsPagination.slice(allTasks, page, size);
+
+        model.addAttribute("tasks", taskSlice.items());
+        model.addAttribute("pageSlice", taskSlice);
+        model.addAttribute("q", q == null ? "" : q);
+        model.addAttribute("pendingDocApprovals", pendingApprovals);
         model.addAttribute("mySignature", signatureService.findByUserId(uid).orElse(null));
         model.addAttribute("users", identityPort.listActiveUsers());
         model.addAttribute("currentUserId", uid);
         return "ims/inbox.html";
+    }
+
+    /**
+     * Live AJAX search over active users by personnel code, first/last name, or username — used by
+     * approver pickers and delegation selectors across IMS forms.
+     */
+    @PreAuthorize("hasAuthority('IMS_INBOX_PAGE') || hasAuthority('IMS_DOCUMENT_MANAGE') || hasAuthority('IMS_DOCUMENT_PUBLISH') || hasAuthority('IMS_AUDIT_MANAGE') || hasAuthority('IMS_CAPA_MANAGE') || hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')")
+    @GetMapping("/users/search")
+    @ResponseBody
+    public List<Map<String, Object>> searchUsers(@RequestParam(name = "q", defaultValue = "") String q,
+                                                 @RequestParam(name = "limit", defaultValue = "25") int limit) {
+        featureGuard.requireEnabled();
+        return identityPort.searchActiveUsers(q, limit).stream()
+                .map(u -> Map.<String, Object>of(
+                        "id", u.id(),
+                        "username", u.username() != null ? u.username() : "",
+                        "personelCode", u.personelCode() != null ? u.personelCode() : "",
+                        "label", u.displayLabel()
+                ))
+                .toList();
     }
 }

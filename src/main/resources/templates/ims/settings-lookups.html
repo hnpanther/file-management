@@ -13,6 +13,10 @@
             <h1 th:text="#{nav.ims.settings.lookups}">داده‌های پایه و تقویم کاری</h1>
             <p class="page-description">فهرست داده‌های پایه (کلید پایدار + عنوان فارسی) و روزهای تعطیل تقویم کاری برای محاسبه مهلت‌های کاری.</p>
         </div>
+        <a th:href="@{/ims/settings/lookups/export.xlsx(q=${q})}" class="btn btn-outline-secondary btn-sm">
+            <i class="bi bi-file-earmark-excel" aria-hidden="true"></i>
+            <span th:text="#{excel.export}">خروجی اکسل</span>
+        </a>
     </header>
 
     <div th:if="${imsSuccess != null}" class="alert alert-success" role="status" th:text="${imsSuccess}"></div>
@@ -29,7 +33,10 @@
                     <input type="text" name="labelEn" class="form-control technical" dir="ltr" placeholder="5-Why Analysis">
                     <button type="submit" class="btn btn-primary btn-sm sm:col-span-2">افزودن داده پایه</button>
                 </form>
-                <div class="overflow-x-auto mt-4">
+                <div class="mt-4">
+                    <th:block th:replace="~{fragments.html :: ims-search-bar('/ims/settings/lookups', ${q}, 'جستجو در داده‌های پایه...')}"></th:block>
+                </div>
+                <div class="overflow-x-auto mt-2">
                 <table class="table table-sm">
                     <thead><tr><th>دسته</th><th>کلید</th><th>عنوان فارسی</th></tr></thead>
                     <tbody>
@@ -41,6 +48,7 @@
                     </tbody>
                 </table>
                 </div>
+                <th:block th:replace="~{fragments.html :: ims-pagination('/ims/settings/lookups', ${q}, ${pageSlice})}"></th:block>
             </div>
         </section>
 

@@ -1,224 +1,286 @@
 # Integrated Management System (IMS) Module
 
-> Modular, ISO-aligned Integrated Management System built inside `file-management` (roadmap Phase 8 & 13.3).
-> Designed as a **self-contained modular monolith bounded context** so that it shares identity, permissions,
-> and document storage today while remaining straightforward to extract into an independent microservice if needed.
+The **Integrated Management System (IMS)** module provides a standards-aligned, 100% self-hosted quality, audit, CAPA, controlled document, and form-automation workspace inside the `file-management` platform, covering:
+
+* **ISO 9001:2015 §7.5** — Controlled Document Register, Revision Lifecycle, Multi-Stage Approval Workflow (`SEQUENTIAL` / `PARALLEL`, per-stage `ALL` / `ANY`), Admin-Managed Electronic Signatures with Apache POI `.docx` Stamping, Dedicated Approved Document Library, and Legacy Pre-Coded Document Import.
+* **ISO 19011:2018** — Internal & External Audit Programmes, Audit Sessions, Findings (`MAJ`, `MIN`, `OFI`, `PO`, `REFERENCE`), Direct Evidence File Uploads, and Frozen Revisioned Audit Reports.
+* **ISO 9001:2015 §10.2** — CAPA (Corrective Action & Improvement) Cases, Root Cause Analysis, Task Assignment with Deadline Extensions & Delegation, Verifier Independence (`SEC-06`), and Effectiveness Evaluation.
+* **Versioned Form Builder & Word (`.docx`) Template Automation** — Author reusable forms + `.docx` templates containing `{{field_key}}` placeholders that generate controlled Word files directly into DMS.
+* **Unified Work Task Inbox & Personal Notification Webhooks** — Real-time top-bar Task Inbox badge (`کارتابل وظایف`), Notification Bell, and per-user asynchronous signed HTTP POST notification webhooks.
+
+All IMS code lives under `com.hnp.filemanagement.ims` behind strict Hexagonal Architecture ports so the module can be extracted into a standalone microservice later without rewriting business logic.
 
 ---
 
-## 1. Standards & Organizational Scope
+## 1. Architecture & Extraction Boundary
 
-The IMS module covers core organizational management-system workflows aligned with international standards:
-
-| Standard / Clause | Capability in IMS |
-|---|---|
-| **ISO 19011** (Auditing) | Annual/periodic Audit Programmes (`INTERNAL` / `EXTERNAL`), Audit Sessions, Audit Teams, Findings (`MAJ`, `MIN`, `OFI`, `PO`, `REFERENCE` — where `REFERENCE` is never counted as a nonconformity), approved-finding amendments with mandatory reason, and immutable frozen Audit Report snapshots exported as RTL `.docx` files in DMS. |
-| **ISO 9001 §10.2** (Nonconformity & Corrective Action / CAPA) | Corrective Action & Improvement Cases (`NONCONFORMITY` / `IMPROVEMENT`), idempotent creation from approved findings (`CAPA-AC-01`), Root Cause Analysis (`5-WHY`, `FISHBONE`, `FAULT-TREE`), Action Tasks (`WorkTask`) with **independent verification (`SEC-06`)**, and multi-round weighted Effectiveness Assessments with automatic reopening (`REOPENED`) preserving prior rounds. |
-| **ISO 9001 §7.5** (Documented Information) | Controlled Documents with system-wide unique atomic codes (`PR`/`WI`/`BL`/`FR`/`PL`/`ST`), lifecycle `DRAFT → IN_REVIEW → APPROVED → EFFECTIVE → SUPERSEDED / OBSOLETE`, database-enforced **single `EFFECTIVE` revision** (`uq_ims_dr_one_effective`), periodic review cycles, and immutable DMS evidence links protected against recycle-bin purge (`DMS-INT-07`). |
-| **Versioned Forms & Word (`.docx`) Templates** | Versioned JSON form schemas (`ims_form_template` / `ims_form_template_version`), automatic placeholder detection (`{{field}}` and repeating table rows `{{#group}}...{{/group}}`), starter RTL `.docx` generation, server-side validation, and automatic generation of filled `.docx` documents stored directly into DMS folders (with SHA-256, folder access, history, and optional Controlled Document revision attachment). |
-| **Shared Inbox & Work Tasks** | Unified In-App Notification Inbox (`/notifications`, bell icon in top bar, idempotent `dedupe_key`) and unified Work Task Engine (`/ims/inbox`, computed overdue, deadline extensions preserving `original_due_at`, delegation audit trail, optimistic locking). |
-
----
-
-## 2. Modular Architecture & Microservice Extraction Readiness
-
-IMS is strictly isolated behind **Ports and Adapters** so that domain logic never depends on DMS or Identity internals:
-
-```text
-com.hnp.filemanagement
-├── notification/              Shared in-app notification inbox (reused by DMS & IMS)
-├── task/                      Shared work task engine (reused by IMS & future DMS workflows)
-└── ims/                       Self-contained IMS bounded context
-    ├── ImsProperties.java     Configuration & feature switch (filemanagement.ims.*)
-    ├── ImsFeatureGuard.java   Returns 404 on /ims/** and hides sidebar when disabled
-    ├── port/                  Outbound Ports (ONLY contract between IMS and host)
-    │   ├── ImsDocumentPort    Read/verify DMS files, DOC-LINK redaction, store generated .docx
-    │   ├── ImsIdentityPort    User summaries, role lookups, authority checks, org unit assignment
-    │   └── ImsAuditPort       Bridges mutations into host action_history
-    ├── adapter/               In-process Host Adapters (replace with HTTP/gRPC clients on extraction)
-    │   ├── DmsDocumentAdapter
-    │   ├── HostIdentityAdapter
-    │   ├── HostAuditAdapter
-    │   └── ImsTrashPurgeGuard Implements trash.TrashPurgeGuard SPI (always active)
-    ├── core/                  Org units, unit scope grants, standards/clauses, lookups, calendar,
-    │                          atomic numbering, document links, append-only record events, dashboard/inbox
-    ├── audit/                 ISO 19011 Programmes, Sessions, Findings, Frozen Reports
-    ├── capa/                  ISO 9001 §10.2 CAPA Cases, Root Causes, Effectiveness Assessments
-    └── document/              Controlled Documents, DocxTemplateEngine, Versioned Forms & Submissions
+```
+com.hnp.filemanagement.ims
+├── ImsProperties / ImsFeatureGuard   # Feature toggle: filemanagement.ims.enabled=true
+├── port/                             # Outbound Hexagonal ports (ZERO DMS/Identity entity imports)
+│   ├── ImsDocumentPort               # Store, hide/reveal, delete draft, download, unit folders
+│   ├── ImsIdentityPort               # Users, personnel codes, roles, org units, admin checks
+│   └── ImsAuditPort                  # Immutable system action_history bridge
+├── adapter/                          # ONLY package allowed to touch DMS / Identity / Trash internals
+│   ├── DmsDocumentAdapter            # Bridges to FileService, FolderService, AppSettingService, DownloadRecorder
+│   ├── HostIdentityAdapter           # Bridges to UserRepository & RoleRepository
+│   ├── HostAuditAdapter              # Bridges to ActionHistoryService
+│   └── ImsTrashPurgeGuard            # Blocks Recycle Bin purge of any file linked to IMS or signed copy
+├── core/                             # OrgUnits (supervisors/members), Scope, Standards, Calendar, Numbering, Events
+├── audit/                            # ISO 19011 Programmes, Sessions, Findings, Evidence Uploads, Reports
+├── capa/                             # ISO 9001 §10.2 CAPA Cases, Root Causes, Tasks, Effectiveness
+└── document/                         # Controlled Documents, Multi-Stage Approvals, Signatures, Word Templates
 ```
 
-### Enforced Architectural Guarantees
-
-1. **Zero Reverse Coupling (`ImsModuleBoundaryTest`):** Automated test scans every `.java` file under `ims/` outside `ims/adapter/` and fails the build if any class imports `file.*`, `folder.*`, `identity.domain/persistence.*`, `trash.*`, or `storage.*`.
-2. **Scalar Cross-Module References:** IMS JPA entities hold scalar IDs (`fileInfoId`, `fileDetailsId`, `ownerUserId`, `roleId`) rather than JPA `@ManyToOne` associations to DMS or Identity entities. PostgreSQL still enforces real foreign keys in the monolith today.
-3. **Recycle-Bin Purge Guard SPI (`TrashPurgeGuard`):** The `trash` module defines a zero-IMS-dependency interface `TrashPurgeGuard`. `ImsTrashPurgeGuard` implements it and stays active **even when `filemanagement.ims.enabled=false`**, preventing permanent deletion of any DMS file/revision pinned as IMS evidence, controlled document revision, Word template, or generated form output.
-
-### Extracting IMS into a Standalone Microservice Later
-
-Because of the port/adapter seam, extracting IMS requires **zero changes to IMS domain services, entities, repositories, or controllers**:
-
-1. Move `com.hnp.filemanagement.ims` (excluding `ims/adapter/`), `notification/`, and `task/` into a new Spring Boot service with its own PostgreSQL schema (`V3.26` tables, dropping the cross-database FKs to `app_user`/`file_info`/`file_details`/`role`/`folder`).
-2. Replace `DmsDocumentAdapter`, `HostIdentityAdapter`, and `HostAuditAdapter` with REST/gRPC clients calling the DMS/Identity service (using existing external UUIDs and OAuth2/JWT or mTLS).
-3. Replace `ImsTrashPurgeGuard` with a lightweight reference check or event-replicated table in DMS.
+Architectural boundaries are enforced automatically on every build by:
+* `ImsModuleBoundaryTest` — fails if any class in `ims/**` outside `ims/adapter/**` imports `file.*`, `folder.*`, `identity.domain/persistence.*`, `storage.*`, or `trash.*`.
+* `EndpointGuardTest`, `PermissionNamesTest`, `PermissionGroupTest` — guarantee every HTTP endpoint declares `@PreAuthorize` backed by a registered `PermissionEnum` and `PermissionGroup`.
+* `UiResourceTest` — enforces 100% self-hosted offline operation (zero external CDNs or `/webjars/`).
 
 ---
 
-## 3. Navigation & Access Control
+## 2. Database Schema (Flyway Migrations)
 
-### Dedicated Sidebar Menu
-
-When `filemanagement.ims.enabled=true` and the signed-in user holds any IMS permission (or `ADMIN`), a collapsible **«سامانه مدیریت یکپارچه (IMS)»** section appears in the sidebar (`templates/navbar.html`) with dedicated submenus:
-
-- **Dashboard (`/ims`)** — KPI overview of programmes, open/overdue CAPA cases, active controlled documents, templates, and personal open tasks.
-- **Task Inbox (`/ims/inbox`)** — Assigned, delegated, and verification tasks with start, submit, independent verify/return, deadline extension, and delegation actions.
-- **Audits (`/ims/audits`)** — Audit programmes, sessions, findings, DMS evidence links, and frozen Word report revisions.
-- **CAPA (`/ims/capa`)** — Corrective action and improvement cases, root causes, action tasks, and effectiveness assessments.
-- **Controlled Documents (`/ims/documents`)** — System-wide unique document register and revision lifecycle.
-- **Form Builder & Word Templates (`/ims/templates`)** — Versioned form schemas, `.docx` templates, and generated documents.
-- **IMS Settings (`/ims/settings/org-units`, `/standards`, `/lookups`)** — Organizational unit hierarchy & role-unit grants, standards/editions/clauses, basic lookups, and Jalali work calendar holidays.
-
-User management, Roles, Permissions, and Folder Access stay in the shared **«کاربران و دسترسی‌ها»** section. Every IMS permission is registered in `PermissionEnum` and grouped into five `PermissionGroup`s on the shared Role edit page (automatically granted to `ADMIN` on startup, never added to `USER` by default):
-
-| PermissionGroup | Permissions |
-|---|---|
-| `IMS_CORE` | `IMS_DASHBOARD_PAGE`, `IMS_INBOX_PAGE`, `IMS_TASK_ACTION` |
-| `IMS_AUDIT` | `IMS_AUDIT_PAGE`, `IMS_AUDIT_MANAGE`, `IMS_AUDIT_APPROVE`, `IMS_FINDING_MANAGE`, `IMS_FINDING_APPROVE`, `IMS_READ_CONFIDENTIAL`, `IMS_READ_HIGHLY_CONFIDENTIAL` |
-| `IMS_CAPA` | `IMS_CAPA_PAGE`, `IMS_CAPA_MANAGE`, `IMS_CAPA_VERIFY`, `IMS_CAPA_EFFECTIVENESS` |
-| `IMS_DOCUMENT_CONTROL` | `IMS_DOCUMENT_PAGE`, `IMS_DOCUMENT_MANAGE`, `IMS_DOCUMENT_PUBLISH`, `IMS_FORM_TEMPLATE_MANAGE`, `IMS_FORM_SUBMIT` |
-| `IMS_ADMIN` | `IMS_SETTINGS_MANAGE` |
-
-### Three-Layer Record Security
-
-1. **Endpoint Permission:** Every IMS handler carries `@PreAuthorize(...)` (enforced by `EndpointGuardTest` and `PermissionNamesTest`); `/notifications` uses `@PreAuthorize("isAuthenticated()")` strictly scoped to the signed-in user.
-2. **Unit Scope + Participation + Confidentiality (`ImsScopeService`):**
-   - `org_unit` uses materialized paths (`/1/4/`). Role grants (`ims_role_unit_grant`) confer `READ` or `WRITE` on a unit (and optionally its sub-units).
-   - Direct participants (e.g., lead auditor, assigned auditor, case owner) reach their own records.
-   - Records marked `CONFIDENTIAL` or `HIGHLY_CONFIDENTIAL` additionally require `IMS_READ_CONFIDENTIAL` / `IMS_READ_HIGHLY_CONFIDENTIAL`.
-3. **Linked DMS Document Redaction (`DOC-LINK`):** Every DMS link is resolved through `ImsDocumentPort.resolveForViewer` using the viewer's DMS folder grants. Viewers without folder read access see only «سند محدود» — never the file name, folder path, or download link.
+* `V3.26__Ims_foundation.sql` — Core IMS tables (`org_unit`, `ims_role_unit_grant`, `ims_standard`, `ims_standard_edition`, `ims_clause`, `ims_lookup`, `ims_holiday`, `ims_code_sequence`, `ims_record_event`, `ims_document_link`, `notification`, `work_task`, `work_task_extension`, `work_task_delegation`, audit/CAPA/controlled-document/form-template tables).
+* `V3.28__Ims_document_approvals_and_signatures.sql` — Multi-approver steps (`ims_document_approval_step`), `ims_user_signature`, signed `.docx` references (`signed_file_info_id`, `signed_file_details_id`), and `review_cycle`.
+* `V3.29__Ims_enhancements.sql`:
+  * `file_info.search_hidden` (`BOOLEAN NOT NULL DEFAULT FALSE`) — hides `DRAFT` / `IN_REVIEW` IMS files from DMS search & full-text content search until published `EFFECTIVE`.
+  * `org_unit.supervisor_user_id` — optional unit supervisor reference.
+  * `ims_document_revision.approval_mode` (`SEQUENTIAL` | `PARALLEL`).
+  * `ims_document_approval_step.stage_number` (`INT >= 1`), `stage_rule` (`ALL` | `ANY`), and `WAITING` / `SKIPPED` lifecycle states.
+  * `user_notification_preference` — personal notification webhook configuration (`webhook_enabled`, `webhook_url`, `webhook_secret`).
 
 ---
 
-## 4. Word (`.docx`) Template Authoring Guide (Apache POI)
+## 3. Access Control & Organizational Unit Visibility
 
-`DocxTemplateEngine` is powered by the standard **Apache POI (`org.apache.poi:poi-ooxml`)** library
-(`XWPFDocument`) — **100% self-hosted inside the JVM** (no LibreOffice, no external API, no internet
-dependency) and hardened against path traversal, ZIP bombs (`ZipSecureFile` + entry/byte caps),
-duplicate OOXML entries (CVE-2025-31672), and XXE. It processes body paragraphs, tables (including
-nested tables), headers (`XWPFHeader`), and footers (`XWPFFooter`).
+IMS enforces **two-tier authorization**:
 
-### Supported Field Types in Form Schema (`JSON`)
+### Tier 1: Endpoint Permissions (`PermissionGroup`)
 
-```json
-{
-  "fields": [
-    {"key": "meeting_topic", "label": "موضوع جلسه", "type": "text", "required": true},
-    {"key": "summary", "label": "خلاصه مذاکرات", "type": "textarea", "required": false},
-    {"key": "meeting_date", "label": "تاریخ جلسه", "type": "jalali_date", "required": true},
-    {"key": "attendee_count", "label": "تعداد حاضرین", "type": "number", "required": true},
-    {"key": "category", "label": "نوع جلسه", "type": "select", "required": true, "options": ["بازنگری مدیریت", "کمیته کیفیت"]},
-    {"key": "approved", "label": "تصویب شد", "type": "checkbox", "required": false},
-    {
-      "key": "decisions",
-      "label": "مصوبات",
-      "type": "repeating_group",
-      "required": true,
-      "columns": [
-        {"key": "item", "label": "ردیف", "type": "text", "required": true},
-        {"key": "action", "label": "شرح مصوبه", "type": "text", "required": true}
-      ]
-    }
-  ]
-}
-```
-
-### Placeholder Syntax in Microsoft Word
-
-- **Scalar fields:** `{{field_key}}` anywhere in paragraphs, tables (including nested tables), headers, or footers. Even when Microsoft Word splits a placeholder across multiple internal `<w:r>` XML runs or spell-check markers, `DocxTemplateEngine` reassembles and replaces it via POI `XWPFRun` while preserving the first run's font/style (`CTRPr`). Multi-line text values (`\n` from `textarea` fields) are converted into real Word line breaks (`run.addBreak()`).
-- **Automatic system placeholders:**
-  - `{{submission_code}}` — atomic unique submission code (e.g., `FR_MIN-1405-001`)
-  - `{{submission_title}}` — submission title
-  - `{{submitted_by}}` — submitter display name
-  - `{{submitted_date_jalali}}` — formatted Jalali timestamp
-  - `{{template_key}}`, `{{template_title}}`, `{{document_type}}`
-- **Repeating table rows:** Place `{{#group_key}}` in the first cell and `{{/group_key}}` in the last cell of a Word table row, with `{{col_key}}` placeholders inside the cells. On submission, Apache POI clones the underlying `CTRow` once per submitted item row — preserving exact column widths, borders, cell shading, fonts, and RTL layout (if 0 rows are submitted, the template row is removed cleanly).
-- **Starter template download:** On any template page (`/ims/templates/{id}`), click **«دانلود قالب نمونه Word با فیلدهای فرم»** to download a valid RTL Persian `.docx` generated with Apache POI and pre-populated with all `{{placeholders}}`, customize it with corporate branding/logos/headers in MS Word, upload it back into the draft version, and click **Publish**.
-- **Version immutability:** Once a template version is `PUBLISHED`, editing the schema creates a new `DRAFT` version (`v+1`) so historical submissions remain permanently faithful to the version they were filled with.
-
----
-
-## 5. Step-by-Step Operational & User Workflows
-
-### 5.1 Initial Organization Setup (`/ims/settings/*` & `/settings/general`)
-
-1. **Dedicated IMS Root Folder (`/settings/general`):** Similar to `Home/Profiles`, an administrator can designate any top-level folder directly under `Home` (or create `Home/IMS` in one click) as the **IMS Root Folder** (`app_setting` key `ims.root-folder-id`). Once configured, it is protected from accidental deletion (`FolderTreeDeleteService`) and IMS automatically organizes outputs into subfolders (`Controlled-Documents`, `Audit-Reports`, `Forms`) whenever no custom target folder is specified.
-2. **Organizational Units (`/ims/settings/org-units`):** Build your company hierarchy (e.g. *مدیریت کیفیت*, *تولید*, *فناوری اطلاعات*). Units maintain materialized paths so sub-unit inheritance works automatically.
-3. **Role Unit Grants:** On the Org Units page, grant each role `READ` or `WRITE` scope on specific units (with optional *include sub-units*). Combine this with IMS permission groups on the shared Role edit page (`/roles`).
-4. **Standards & Clauses (`/ims/settings/standards`):** Register standards (e.g. `ISO 9001`), editions (`2015`), and clauses (`§7.5`, `§8.5`, `§10.2`) so audit findings and CAPA cases link directly to standard clauses.
-5. **Lookups & Jalali Work Calendar (`/ims/settings/lookups`):** Configure custom lookup values and register official Jalali holidays used in SLA / working-day calculations.
-
-### 5.2 ISO 19011 Audit Lifecycle (`/ims/audits`)
-
-1. **Create Programme:** Define the annual or periodic programme (`INTERNAL` or `EXTERNAL`), scope, and dates (using the self-hosted Jalali date picker).
-2. **Schedule Audit Session & Team:** Add sessions under the programme, assign the lead auditor and team members, target unit, and confidentiality level.
-3. **Record Findings & Attach DMS Evidence:** Log findings typed as `MAJ` (Major NC), `MIN` (Minor NC), `OFI`, `PO` (Positive Observation), or `REFERENCE` (informational only — never counted as a nonconformity). Attach supporting files from DMS via `DOC-LINK` (viewer redaction applies automatically).
-4. **Approve & Amend Findings:** Approvers (`IMS_FINDING_APPROVE`) approve findings; any post-approval amendment requires an explicit reason and is logged in the append-only event stream.
-5. **Issue Frozen Audit Report:** Click **Issue Report** to snapshot the audit into an immutable RTL `.docx` revision (stored in DMS when `filemanagement.ims.report-folder-id` or a folder is configured) and protected from Recycle Bin purge.
-6. **Convert Finding to CAPA:** Click **Create CAPA** on any approved finding to open a linked corrective action case idempotently (`CAPA-AC-01` — clicking twice never creates duplicates).
-
-### 5.3 ISO 9001 §10.2 CAPA Lifecycle (`/ims/capa`)
-
-1. **Open Case:** Created from an audit finding or directly as a `NONCONFORMITY` / `IMPROVEMENT` case.
-2. **Root Cause Analysis:** Record structured root causes (`5-WHY`, `FISHBONE`, `FAULT-TREE`).
-3. **Create Action Tasks:** Assign one or more `WorkTask` items with responsible person, verifier, and Jalali due date. Assigned users immediately receive an in-app notification (`/notifications`) and see the task in **Task Inbox (`/ims/inbox`)**.
-4. **Execute, Extend, Delegate & Verify:** Assignees start and submit tasks with completion notes (or request a deadline extension — preserving `original_due_at` — or delegate with full audit trail). A separate verifier (`IMS_CAPA_VERIFY`) verifies or returns the task; when `enforce-verifier-independence=true`, the executor cannot verify their own task (`ISO SEC-06`).
-5. **Effectiveness Assessment:** Once actions are verified, evaluators (`IMS_CAPA_EFFECTIVENESS`) score effectiveness (`0–100`). Scores at or above `effectiveness-min-score` (default `70`) close the case as `EFFECTIVE`; lower scores automatically reopen the case (`REOPENED`) for a new corrective round while preserving prior assessment history.
-
-### 5.4 ISO 9001 §7.5 Controlled Documents, Multi-Approver Review & Word Signatures (`/ims/documents`)
-
-1. **Register Document:** Choose document type (`PR`, `WI`, `BL`, `FR`, `PL`, `ST`), title, owner unit, and review cycle; the atomic numbering service assigns a unique system-wide code (e.g., `WI-MNT-001`) or verifies a custom code.
-2. **Draft & Multi-Approver Review (`DRAFT → IN_REVIEW → APPROVED → EFFECTIVE`):**
-   - An author creates a `DRAFT` revision and attaches the unsigned `.docx` (or other file) from DMS.
-   - The IMS Coordinator moves the revision to **`IN_REVIEW`** and assigns one or more ordered approvers (each with a role label such as *تأیید فنی*, *تضمین کیفیت*, *تصویب نهایی*). Each approver automatically receives a `WorkTask` in `/ims/inbox` and a bell notification.
-   - **Dynamic Mid-Cycle Changes:** If an approver leaves the organization, goes on leave, or needs to be added/skipped while `IN_REVIEW`, the IMS Coordinator can **Add**, **Replace** (old step preserved as `REPLACED` with reason, old task cancelled, replacement notified), or **Remove** (preserved as `REMOVED` with reason) pending steps at any time without losing audit history.
-   - **Return Loops:** Any approver can **Return** the document with mandatory feedback (flagged on `IN_REVIEW` and sent to the IMS Coordinator). The IMS Coordinator can then **Return to `DRAFT`** so the author can edit/upload a revised DMS file (`update-draft`) and start a new review cycle (`review_cycle + 1`), keeping prior cycle comments intact.
-   - Once every active approver in the current cycle approves, the revision automatically transitions to **`APPROVED`**.
-3. **Electronic Signatures Embedded in Final Word (`.docx`) Copy:**
-   - Approvers can upload a self-hosted PNG/JPEG signature image + job title on `/ims/inbox` (`ims_user_signature`).
-   - On `APPROVED` or `EFFECTIVE` `.docx` revisions (or automatically when checking *درج خودکار امضاها در Word* on publish), Apache POI (`DocxTemplateEngine.stampApprovalSignatures`) creates a separate signed copy (`{code}-{rev}-signed.docx`) embedding the RTL ISO 9001 approval table and each approver's actual signature image (or a crisp typographic electronic approval stamp if no image is uploaded) — keeping the original unsigned draft completely untouched.
-4. **Single `EFFECTIVE` Revision & Purge Protection:** Making a revision `EFFECTIVE` atomically supersedes any prior `EFFECTIVE` revision (`uq_ims_dr_one_effective`). Every DMS file/revision referenced by a controlled document (both unsigned and signed copies), audit evidence, form template, or generated submission is blocked from Recycle Bin purge by `ImsTrashPurgeGuard`.
-
-### 5.5 Form Builder & Word Document Generation (`/ims/templates`)
-
-1. **Create Template:** Define template key, title, document type, target DMS folder, optional linked Controlled Document, and JSON form schema.
-2. **Attach Word (`.docx`) Design:** Download the auto-generated RTL starter `.docx`, style it in Microsoft Word (keeping `{{field_key}}` and `{{#group}}...{{/group}}` markers), and upload it to the draft version. The UI lists all auto-detected placeholders so you can verify they match the schema.
-3. **Publish & Submit:** Publish the version (`PUBLISHED`), then submit filled forms (`/ims/templates/{id}/submit`). The server validates all fields, fills the `.docx` via Apache POI, stores the generated Word document in the target DMS folder (enforcing folder access, quotas, and SHA-256 checksums), and optionally attaches it as a revision on the linked Controlled Document.
-
----
-
-## 6. Configuration & Database Migration
-
-All IMS settings live in `application.properties` and can be overridden via environment variables:
-
-| Property | Env Variable | Default | Description |
+| Group | Permissions | Default in `USER` role? | Purpose |
 |---|---|---|---|
-| `filemanagement.ims.enabled` | `FILEMANAGEMENT_IMS_ENABLED` | `true` | Enables `/ims/**` routes and sidebar menu (`false` returns 404; purge guard remains active) |
-| `filemanagement.ims.report-folder-id` | `FILEMANAGEMENT_IMS_REPORT_FOLDER_ID` | *(empty)* | Optional default DMS folder ID where issued audit reports are stored as `.docx` revisions |
-| `filemanagement.ims.enforce-verifier-independence` | `FILEMANAGEMENT_IMS_ENFORCE_VERIFIER_INDEPENDENCE` | `true` | Blocks a CAPA task executor from verifying their own task (`ISO SEC-06`) |
-| `filemanagement.ims.effectiveness-min-score` | `FILEMANAGEMENT_IMS_EFFECTIVENESS_MIN_SCORE` | `70` | Minimum percentage score (`0–100`) required for an `EFFECTIVE` assessment |
-| `filemanagement.ims.notification-retention-days` | `FILEMANAGEMENT_IMS_NOTIFICATION_RETENTION_DAYS` | `180` | Days to retain read notifications (`0` keeps forever) |
+| `IMS_CORE` | `IMS_DASHBOARD_PAGE`, `IMS_INBOX_PAGE`, `IMS_TASK_ACTION`, `IMS_APPROVED_DOCS_PAGE`, `IMS_DOCUMENT_SUBMIT_DRAFT` | **Yes** (reconciled automatically on startup) | Every signed-in employee can open their Task Inbox (`/ims/inbox`), view & download their unit's Approved IMS Documents (`/ims/approved-documents`), view in-workflow documents of their own unit, and submit new drafts for coding. |
+| `IMS_AUDIT` | `IMS_AUDIT_PAGE`, `IMS_AUDIT_MANAGE`, `IMS_AUDIT_APPROVE`, `IMS_FINDING_MANAGE`, `IMS_FINDING_APPROVE` | No | Internal/external auditors and audit programme coordinators. |
+| `IMS_CAPA` | `IMS_CAPA_PAGE`, `IMS_CAPA_MANAGE`, `IMS_CAPA_VERIFY`, `IMS_CAPA_CLOSE` | No | CAPA coordinators and independent verifiers. |
+| `IMS_DOCUMENT` | `IMS_DOCUMENT_PAGE`, `IMS_DOCUMENT_MANAGE`, `IMS_DOCUMENT_PUBLISH`, `IMS_FORM_TEMPLATE_MANAGE`, `IMS_FORM_SUBMIT` | No | IMS document controllers and form template authors. |
+| `IMS_ADMIN` | `IMS_SETTINGS_MANAGE`, `IMS_READ_CONFIDENTIAL`, `IMS_READ_HIGHLY_CONFIDENTIAL` | No | Organizational unit setup, standards/clauses, lookups, holidays, confidentiality tiers. |
 
-Schema migrations: `src/main/resources/db/migration/V3.26__Ims_module.sql` and `V3.28__Ims_document_approval_workflow.sql` (documented in [docs/schema.md](schema.md)).
+> **Admin-Only Signatures:** Uploading or deleting user signature images (`POST /ims/signatures/upload`, `POST /ims/signatures/{userId}/delete`) is strictly restricted to `ADMIN` (`@PreAuthorize("hasAuthority('ADMIN')")` plus service-layer `identityPort.isAdmin(principalId)`). Regular users cannot forge or replace their own or others' signature images.
+
+### Tier 2: Organizational Unit Scope (`ImsScopeService`)
+
+1. **`ADMIN`** bypasses unit scope restrictions.
+2. **Confidentiality Gate:** Records marked `CONFIDENTIAL` or `HIGHLY_CONFIDENTIAL` additionally require `IMS_READ_CONFIDENTIAL` or `IMS_READ_HIGHLY_CONFIDENTIAL`.
+3. **Unit Membership Visibility (Automatic):** Any user assigned to an `org_unit` automatically has read access to:
+   * All `EFFECTIVE` (approved) controlled documents owned by their unit (via `/ims/approved-documents` and `/ims/documents/{externalId}`).
+   * All `DRAFT` / `IN_REVIEW` controlled documents owned by their unit (so unit members can follow in-flight documents).
+   * Any document they created/submitted for coding or are assigned as an approver on.
+4. **Role-to-Unit Grants:** Cross-unit roles (e.g., QA Managers or Internal Auditors) receive `READ` or `WRITE` grants on a parent unit with `include_below = true` on `/ims/settings/org-units`.
+5. **Controlled Document Downloads vs. General DMS Links:**
+   * Controlled documents stored under the configured IMS Root Folder are streamed via `GET /ims/documents/{ext}/revisions/{rev}/download` (with `?signed=true` for signed Word copies) after verifying `ImsScopeService.requireRead(...)`, and every download is logged by `DownloadRecorder`.
+   * Arbitrary DMS files linked via `ImsDocumentLinkService` outside the IMS Root Folder strictly obey DMS folder access (`DOC-LINK` redaction rule).
+
+---
+
+## 4. Dedicated IMS Root Folder & Hierarchical Unit Storage
+
+Before creating controlled documents or uploading audit evidence, an administrator must configure the dedicated top-level IMS folder in **General Settings (`/settings/general`)**:
+
+* Create or select a top-level folder under `Home` (e.g., `Home / IMS`).
+* The selected IMS root folder is protected from deletion (`DependencyResourceException`) while configured.
+* If no IMS root folder is configured, attempting to create a controlled document or upload audit evidence fails with a clear error asking the user to contact the system administrator (`ims.error.imsRootFolderNotConfigured`).
+* **Automatic Hierarchical Unit Folders:**
+  * Whenever an organizational unit is created (e.g., `Operations` → child `Maintenance`), IMS automatically creates the matching nested DMS folder path:
+    `Home / IMS / Operations / Maintenance`
+  * Controlled document files for that unit are stored automatically inside `Home / IMS / Operations / Maintenance` (no manual DMS folder selection required!).
+  * Audit evidence files and audit reports for that unit are stored automatically inside `Home / IMS / Operations / Maintenance / Audits` and `.../Audit-Reports`.
+
+### Hiding Draft IMS Files from DMS Search
+
+* When a new controlled document or revision file is uploaded in `DRAFT` status, `DmsDocumentAdapter` sets `file_info.search_hidden = true`.
+* Both DMS file search (`FileInfoRepository.search*`) and PostgreSQL full-text content search (`PostgresContentSearch`) filter `search_hidden = FALSE`, so draft / unapproved IMS documents never leak into general DMS search results.
+* When a revision is published to `EFFECTIVE`, `ImsControlledDocumentService.publishRevision` flips `search_hidden = false` on both the published file and its signed Word copy, making them immediately discoverable in DMS search and `/ims/approved-documents`.
+* **Draft File Replacement:** While a revision is in `DRAFT`, an author or IMS Manager (`IMS_DOCUMENT_MANAGE` / `ADMIN`) can update the title, change summary, and/or upload a replacement file. The old draft-only file is moved cleanly to the Recycle Bin (`deleteDraftFile`) and replaced with the new file, with both filenames recorded in `ims_record_event` and `action_history`.
+
+---
+
+## 5. Multi-Stage Controlled Document Approval Engine
+
+A controlled document revision follows the lifecycle:
+
+```
+DRAFT ──▶ PENDING_IMS_CHECK ──▶ IN_REVIEW (Stage 1 ──▶ Stage 2 ──▶ ... ──▶ Stage N) ──▶ APPROVED ──▶ EFFECTIVE ──▶ SUPERSEDED / OBSOLETE
+  ▲              │                  │
+  └──────────────┴──────────────────┘  (IMS Manager can return to DRAFT for editing at any point before EFFECTIVE)
+```
+
+### Author-to-IMS Handoff (`DRAFT → PENDING_IMS_CHECK`)
+
+1. A unit member with `IMS_DOCUMENT_SUBMIT_DRAFT` (included in default `USER` role) registers a document request and uploads/replaces draft files while the revision stays in `DRAFT`.
+2. When satisfied with the draft, the author clicks **Send to IMS Manager** (`POST /ims/documents/{ext}/revisions/{rev}/send-to-ims`), transitioning the revision from `DRAFT` to `PENDING_IMS_CHECK` and notifying all active IMS Managers (`IMS_DOCUMENT_MANAGE` / `IMS_DOCUMENT_PUBLISH`).
+3. While `PENDING_IMS_CHECK`, the regular author cannot modify the draft; the IMS Manager inspects it and either:
+   * **Returns to `DRAFT`** (`POST .../return-draft`) with mandatory feedback for the author to revise, OR
+   * **Launches the Multi-Stage Approval Workflow (`IN_REVIEW`)** by assigning stages, rules (`ALL` / `ANY`), and approvers.
+
+### Excel (`.xlsx`) Export Across All Lists & Bulk User Excel Import
+
+* Every IMS list (`/ims/documents`, `/ims/approved-documents`, `/ims/audits`, `/ims/capa`, `/ims/templates`, `/ims/inbox`, `/ims/settings/org-units`, `/ims/settings/standards`, `/ims/settings/lookups`) and core DMS list (`/users`, `/roles`, `/files/file-info`, `/files/history`, `/files/downloads`) provides a direct RTL `.xlsx` export (`/export.xlsx`) respecting the viewer's permissions, folder/unit scope, and active search filters.
+* Administrators (`SAVE_NEW_USER` / `ADMIN`) can download a ready-to-use Excel template (`GET /users/import/template.xlsx`) and bulk-import users (`POST /users/import`) with: personnel code, first name, last name, phone number, national code, username, password (optional for Active Directory-only users), authentication type (`0`/Both, `1`/Local, `2`/Active Directory), active/inactive status, personal profile folder creation (`Yes`/`No`), and optional email — with Persian digit normalization and per-row error reporting.
+
+### Approval Modes & Per-Stage Rules
+
+When the IMS Manager submits a `DRAFT` revision to `IN_REVIEW`, they choose:
+1. **Stage Progression Mode (`approvalMode`):**
+   * `SEQUENTIAL` *(default)* — Only the lowest stage (Stage 1) starts as `PENDING` and appears in those approvers' `/ims/inbox` and top-bar badge. Higher stages (Stage 2, Stage 3, ...) start as `WAITING` (dormant: zero inbox tasks and zero notifications until the preceding stage finishes).
+   * `PARALLEL` — Every stage starts as `PENDING` immediately.
+2. **Per-Stage Completion Rule (`stageRule`):**
+   * `ALL` *(default)* — Every active approver in that stage must approve before the stage completes.
+   * `ANY` — As soon as **any single approver** in that stage approves, all remaining `PENDING` peers in the same stage are automatically transitioned to `SKIPPED` (with their work tasks cancelled) and the workflow immediately advances to Stage `N+1`!
+3. **Mid-Cycle Governance (Employee Departure / Return / Re-work):**
+   * **Searchable Approver Picker (`GET /ims/users/search?q=...`):** Approvers can be searched live by **personnel code** (`personelCode`), **full name**, or **username**.
+   * **Replace Approver:** Any `PENDING`, `WAITING`, or `RETURNED` step can be replaced mid-cycle with a mandatory reason; the original row stays in history as `REPLACED`, its task is cancelled, and a replacement step is created in the same stage with the same `stageRule` and active/waiting state.
+   * **Remove Approver:** Any `PENDING`, `WAITING`, or `RETURNED` step can be removed with a mandatory reason; removing the final blocker automatically evaluates and advances the stage.
+   * **Add Approver:** Additional approvers can be added to any stage mid-cycle.
+   * **Return Feedback & Re-submission:** An approver can return a revision with mandatory comments; the IMS Manager can return the revision to `DRAFT` (cancelling open `PENDING`/`WAITING` steps), allow edits/file replacement, and re-submit into `reviewCycle + 1`.
+4. **Word (`.docx`) Electronic Signature Stamping (Apache POI):**
+   * The original draft `.docx` stays completely untouched (unsigned).
+   * On `APPROVED` or `EFFECTIVE`, clicking **Generate Signed Word Copy** (or ticking automatic stamping on Publish) uses Apache POI (`DocxTemplateEngine.stampApprovalSignatures`) to append an RTL approval & signature table embedding each approved signer's admin-uploaded PNG/JPEG signature image, role title, Jalali decision date, and comment, saving `{CODE}-{REV}-signed.docx` into the unit's DMS folder.
+   * Both the unsigned file and the signed copy are protected against Recycle Bin purge by `ImsTrashPurgeGuard`.
+
+---
+
+## 6. Worked End-to-End Examples
+
+### Example A: Initial Setup (Administrator)
+
+1. **Configure IMS Root Folder:**
+   Open **General Settings (`/settings/general`)**, click **Create & Select IMS Folder** with name `IMS` (creates `Home / IMS` and stores `ims.root-folder-id`).
+2. **Create Organizational Units & Supervisors:**
+   Open **IMS → Organizational Units (`/ims/settings/org-units`)**:
+   * Create parent unit: Code `OPS`, Name `Operations`, Supervisor `Ali Rezaei`.
+     → Automatically creates DMS folder `Home / IMS / Operations`.
+   * Create child unit: Code `MNT`, Name `Maintenance`, Parent `OPS`, Supervisor `Sara Karimi`.
+     → Automatically creates DMS folder `Home / IMS / Operations / Maintenance`.
+3. **Assign Users to Units:**
+   On the same page, assign `a.saljooghi` (personnel code `401012`) and `r.mohammadi` (`402015`) to `MNT`.
+   Both immediately appear in the **Members** column of `MNT`.
+4. **Upload User Signatures (Admin Only):**
+   In the **User Signatures Management** card on `/ims/settings/org-units`, upload transparent PNG signature images (≤ 512 KB) and titles (e.g., `Shift Supervisor`, `Maintenance Manager`) for approvers.
+
+---
+
+### Example B: Coding & Multi-Stage Approval of a New Procedure (`WI-MNT-001`)
+
+**Scenario:** An engineer in `Maintenance` drafts a new Work Instruction *"Compressor Maintenance Procedure"* that must be approved in **2 sequential stages**:
+* **Stage 1 (`ANY` — First approval suffices):** Shift Supervisor A (`a.saljooghi`) OR Shift Supervisor B (`r.mohammadi`).
+* **Stage 2 (`ALL` — Both must approve):** Maintenance Manager (`s.karimi`) AND QA Manager (`m.ahmadi`).
+
+**Steps:**
+
+1. **Submit Draft & Preview Next Code:**
+   * Open **IMS → Controlled Documents (`/ims/documents`)**.
+   * Select Document Type `WI` and Owner Unit `MNT — Maintenance`.
+   * The form automatically previews the probable next code (`WI-MNT-001`) via `GET /ims/documents/next-code?documentType=WI&ownerUnitId=...`.
+   * Enter Title *"Compressor Maintenance Procedure"*, attach `compressor-draft.docx`, and submit.
+   * **Result:** Document `WI-MNT-001` is created in `DRAFT`, `Rev-01` is created, and `WI-MNT-001-Rev-01.docx` is stored inside `Home / IMS / Operations / Maintenance` with `search_hidden = true` (invisible in DMS search!).
+2. **Optional Draft Replacement:**
+   * Before submission, the IMS Manager notices a typo, edits the title/summary, and uploads `compressor-draft-v2.docx` in the Draft Edit card.
+   * **Result:** The old draft file moves to the Recycle Bin, the new file replaces it (still `search_hidden = true`), and `UPDATE_DRAFT_REVISION` logs both filenames in the immutable audit trail.
+3. **Submit for Multi-Stage Sequential Review:**
+   * Select **Sequential (`SEQUENTIAL`)**.
+   * Add Stage `1`, Rule `ANY`, search `401012` → pick `a.saljooghi` (`Shift Supervisor 1`).
+   * Add Stage `1`, Rule `ANY`, search `mohammadi` → pick `r.mohammadi` (`Shift Supervisor 2`).
+   * Add Stage `2`, Rule `ALL`, search `karimi` → pick `s.karimi` (`Maintenance Manager`).
+   * Add Stage `2`, Rule `ALL`, search `ahmadi` → pick `m.ahmadi` (`QA Manager`).
+   * Click **Submit to IN_REVIEW**.
+   * **Result:**
+     * `a.saljooghi` and `r.mohammadi` are `PENDING` → each receives **exactly 1 notification** (and optional webhook POST), and their top-bar **Task Inbox** icon shows badge `1`.
+     * `s.karimi` and `m.ahmadi` are `WAITING` → **0 notifications, 0 inbox tasks** until Stage 1 finishes.
+4. **Stage 1 (`ANY`) Execution:**
+   * `a.saljooghi` clicks the top-bar Task Inbox icon (`/ims/inbox`), opens `WI-MNT-001`, downloads the draft, and clicks **Approve**.
+   * **Result:**
+     * `a.saljooghi`'s step becomes `APPROVED` (inbox badge drops to `0`).
+     * `r.mohammadi`'s step automatically becomes `SKIPPED` (task cancelled, inbox badge drops to `0`).
+     * Stage 2 activates automatically: `s.karimi` and `m.ahmadi` transition from `WAITING` → `PENDING`, each receives 1 notification, and their top-bar Task Inbox badge becomes `1`.
+5. **Mid-Cycle Replacement (Optional):**
+   * Suppose `m.ahmadi` goes on leave. The IMS Manager clicks **Replace** on her `PENDING` row, selects deputy `h.naderi`, and enters reason *"Annual leave"*.
+   * `m.ahmadi`'s row is preserved as `REPLACED` in history; `h.naderi` receives the active Stage 2 task.
+6. **Stage 2 (`ALL`) Completion & Publishing with Signature Stamping:**
+   * `s.karimi` approves → revision remains `IN_REVIEW` (because Stage 2 is `ALL`).
+   * `h.naderi` approves → all stages complete, revision automatically transitions to `APPROVED`!
+   * IMS Manager clicks **Publish (`EFFECTIVE`)** with **Auto-stamp Word signatures** checked.
+   * **Result:**
+     * `WI-MNT-001-Rev-01-signed.docx` is generated via Apache POI with the signature images of `a.saljooghi`, `s.karimi`, and `h.naderi`.
+     * Both `WI-MNT-001-Rev-01.docx` and `WI-MNT-001-Rev-01-signed.docx` flip to `search_hidden = false` (now searchable in DMS!).
+     * Every member of `MNT` (holding default `USER` role) sees `WI-MNT-001` on **IMS → Approved IMS Documents (`/ims/approved-documents`)** and can download either the signed or unsigned copy directly.
+
+---
+
+### Example C: Direct Import of Pre-Coded Legacy Documents
+
+When migrating an organization's existing approved binders (already coded and signed externally):
+
+1. Open **IMS → Controlled Documents (`/ims/documents`)**.
+2. In the **Direct Upload of Pre-Coded Legacy Document** card (`POST /ims/documents/legacy`, requires `IMS_DOCUMENT_PUBLISH` or `ADMIN`):
+   * Document Type: `PR`
+   * Existing Code: `PR-HR-014`
+   * Title: `Performance Evaluation Procedure`
+   * Owner Unit: `HR — Human Resources`
+   * Revision Label: `Rev-04`
+   * Effective Date: `1404/01/15` (Jalali date picker)
+   * Attach `PR-HR-014-Rev04.pdf` (or `.docx`) and submit.
+3. **Result:** The file is saved into `Home / IMS / Human Resources` (`search_hidden = false`), the document is immediately `ACTIVE` with `Rev-04` in `EFFECTIVE` status, and all `HR` unit members immediately see it in `/ims/approved-documents`.
+
+---
+
+### Example D: Direct Audit Evidence Upload & Frozen Audit Report (ISO 19011)
+
+1. Open **IMS → Audits (`/ims/audits`)**, create an Internal Audit Programme (`AUD-1405-001`), and add a session for `MNT — Maintenance`.
+2. Inside the Audit Session detail page (`/ims/audits/sessions/{ext}`):
+   * Record Findings (`MAJ`, `MIN`, `OFI`, `PO`, `REFERENCE`) linked to ISO standard clauses.
+   * In the **Direct Evidence Upload** card, choose any local file (checklist PDF, photo, log export) and submit — no pre-upload into DMS needed! The file is automatically stored in `Home / IMS / Operations / Maintenance / Audits` and linked to the session.
+   * Click **Issue Frozen Report Revision** — generates a revisioned Word (`.docx`) audit report stored automatically in `Home / IMS / Operations / Maintenance / Audit-Reports`.
+   * For approved `MAJ` / `MIN` / `OFI` findings, click **Open CAPA Case** to create a linked ISO 9001 §10.2 CAPA case automatically.
+
+---
+
+### Example E: Personal Notification Webhooks
+
+Any authenticated user can receive real-time push notifications to an internal bot, chat bridge (e.g., Mattermost, Rocket.Chat, Bale, Matrix, n8n), or ERP endpoint:
+
+1. Open **Notifications (`/notifications`)**.
+2. Under **Personal Notification Webhook Settings**:
+   * Enter Webhook URL: `https://hooks.internal.local/ims/a-saljooghi`
+   * Optional HMAC-SHA256 Secret: `my-shared-secret`
+   * Check **Enable webhook notifications** and click **Save**.
+3. Whenever a notification commits for that user, `NotificationWebhookDispatcher` sends an asynchronous HTTP POST:
+   * Headers: `Content-Type: application/json; charset=UTF-8`, `X-Notification-Event: USER_NOTIFICATION`, and (when secret is configured) `X-Notification-Signature: sha256=<hex-hmac-sha256>`.
+   * JSON body:
+     ```json
+     {
+       "event": "USER_NOTIFICATION",
+       "notificationId": "c8b2f8d4-...",
+       "recipientUserId": 42,
+       "kind": "DOCUMENT_REVIEW_REQUESTED",
+       "title": "درخواست تأیید سند: WI-MNT-001 (Rev-01)",
+       "body": "مرحله 1 — Shift Supervisor 1 — Compressor Maintenance Procedure",
+       "subjectType": "CONTROLLED_DOCUMENT",
+       "subjectId": 17,
+       "linkUrl": "/ims/documents/...",
+       "createdAt": "2026-12-18T17:30:00Z"
+     }
+     ```
+4. Webhook delivery runs asynchronously *after transaction commit* with a 5-second timeout and never blocks or rolls back IMS actions.
 
 ---
 
 ## 7. Automated Test Coverage
 
-| Test Suite | Coverage |
-|---|---|
-| `DocxTemplateEngineTest` | Apache POI `XWPFDocument` split MS Word runs, headers & footers, multi-line line breaks, repeating table rows (populated & empty), RTL Persian generation, XML character safety, ZIP traversal & XXE rejection |
-| `ImsModuleBoundaryTest` | Verifies zero unauthorized imports from DMS/Identity/Trash/Storage internals outside `ims/adapter/` |
-| `ImsFoundationAndSecurityTest` | Org-unit materialized paths, unit grants, confidentiality gates, standards/clauses, Jalali work calendar, atomic numbering, DOC-LINK redaction, `TrashPurgeGuard`, notification deduplication |
-| `ImsAuditCapaWorkflowTest` | ISO 19011 audit lifecycle, `REFERENCE` nonconformity exclusion, approved-finding amendments, frozen `.docx` report issuance, idempotent finding-to-CAPA creation, conservative NC guard, task extensions, verifier independence (`SEC-06`), effectiveness threshold & automatic reopening |
-| `ImsDocumentAndWordTemplateTest` | System-wide unique document codes, atomic single-`EFFECTIVE` revision superseding, versioned form schemas, `.docx` template upload/placeholder extraction, server-side validation, filled `.docx` storage in DMS, automatic controlled-document revision attachment |
-| `ImsDocumentApprovalAndRootFolderTest` | Dedicated `Home/IMS` root folder setting & delete protection, multi-approver review cycles, approver return to `IN_REVIEW`, coordinator return to `DRAFT` + draft file update, mid-cycle approver replacement & removal, PNG signature upload, Apache POI `.docx` signature image stamping, and signed-file purge protection |
-| `ImsWebAndNavigationTest` & `ImsDisabledToggleTest` | Endpoint authorization (`200` vs `403`), sidebar section rendering, notification bell, and `filemanagement.ims.enabled=false` (`404` & hidden menu) |
+* `ImsModuleBoundaryTest` — hexagonal module boundary guard.
+* `ImsFoundationAndSecurityTest` — org units, materialized paths, unit-scoped role grants, confidentiality tiers, DOC-LINK redaction, Jalali calendar, numbering, Recycle Bin purge guard.
+* `ImsAuditAndCapaLifecycleTest` — ISO 19011 audit programmes/sessions/findings/frozen reports & ISO 9001 §10.2 CAPA lifecycle + verifier independence (`SEC-06`).
+* `ImsDocumentAndWordTemplateTest` — controlled document revisioning, single-`EFFECTIVE` enforcement, Word `.docx` form template placeholder extraction & generation.
+* `ImsDocumentApprovalAndRootFolderTest` — dedicated IMS root folder protection, multi-approver return/replace/remove, admin-only signatures, Apache POI `.docx` signature stamping.
+* `ImsV329EnhancementsTest` — mandatory IMS root folder error, hierarchical org-unit DMS folders, unit supervisors & member listings, next-code preview, hidden draft DMS search & draft file replacement, multi-stage `SEQUENTIAL` (`ANY` → `SKIPPED` → `WAITING` → `PENDING` → `ALL`) workflow, zero duplicate notifications, top-bar open-task counter, legacy pre-coded upload, Approved IMS Library, default `USER` unit-member visibility & downloads, personnel-code user search, direct audit evidence uploads, and signed personal notification webhook delivery.
+* `ImsWebAndNavigationTest` — navigation visibility, RBAC enforcement, and page rendering.

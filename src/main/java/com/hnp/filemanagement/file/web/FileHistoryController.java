@@ -1,14 +1,17 @@
 package com.hnp.filemanagement.file.web;
 
 import com.hnp.filemanagement.file.domain.FileEvent;
+import com.hnp.filemanagement.file.domain.FileExcelExportService;
 import com.hnp.filemanagement.file.domain.FileHistoryService;
 import com.hnp.filemanagement.file.domain.FileService;
 import com.hnp.filemanagement.file.persistence.FileHistoryQuery;
 import com.hnp.filemanagement.identity.security.UserDetailsImpl;
+import com.hnp.filemanagement.shared.util.ExcelWorkbookBuilder;
 import com.hnp.filemanagement.shared.util.SearchKey;
 import com.hnp.filemanagement.shared.util.SearchTerms;
 import com.hnp.filemanagement.shared.web.GlobalGeneralLogging;
 import com.hnp.filemanagement.shared.web.PageRequests;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
@@ -41,15 +44,44 @@ public class FileHistoryController {
 
     private final FileHistoryService fileHistoryService;
     private final FileService fileService;
+    private final FileExcelExportService fileExcelExportService;
     private final GlobalGeneralLogging globalGeneralLogging;
     private final Clock clock;
 
     public FileHistoryController(FileHistoryService fileHistoryService, FileService fileService,
+                                 FileExcelExportService fileExcelExportService,
                                  GlobalGeneralLogging globalGeneralLogging, Clock clock) {
         this.fileHistoryService = fileHistoryService;
         this.fileService = fileService;
+        this.fileExcelExportService = fileExcelExportService;
         this.globalGeneralLogging = globalGeneralLogging;
         this.clock = clock;
+    }
+
+    @PreAuthorize("hasAuthority('FILE_HISTORY_PAGE') || hasAuthority('ADMIN')")
+    @GetMapping("/export.xlsx")
+    public ResponseEntity<byte[]> exportHistoryExcel(@AuthenticationPrincipal UserDetailsImpl userDetails,
+                                                     @RequestParam(value = "q", required = false) String name,
+                                                     @RequestParam(value = "event", required = false) String event,
+                                                     @RequestParam(value = "from", required = false) String from,
+                                                     @RequestParam(value = "to", required = false) String to,
+                                                     @RequestParam(value = "file", required = false) String file) {
+        FileEvent chosen = eventOf(event);
+        LocalDate fromDate = dateOf(from);
+        LocalDate toDate = dateOf(to);
+        Integer fileId = SearchTerms.asFileId(file == null ? null : file.trim());
+        String fileExternalId = fileId == null ? null : fileService.externalIdOf(fileId).orElse(null);
+        String term = SearchTerms.blankToNull(name);
+        String key = term == null ? null : SearchKey.forSearch(term);
+        FileHistoryQuery query = new FileHistoryQuery(
+                key == null || key.isEmpty() ? null : SearchTerms.escapeLike(key),
+                chosen,
+                fromDate == null ? null : startOf(fromDate),
+                toDate == null ? null : startOf(toDate.plusDays(1)),
+                fileExternalId, null, null);
+        return ExcelWorkbookBuilder.toResponse(
+                fileExcelExportService.exportFileHistory(query, userDetails.getId()),
+                "file-history.xlsx");
     }
 
     // FILE_HISTORY_PAGE

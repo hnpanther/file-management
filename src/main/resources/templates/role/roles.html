@@ -28,10 +28,15 @@
 
     <section class="card">
         <div class="card-body">
-            <div class="mb-4" sec:authorize="hasAuthority('CREATE_ROLE_PAGE') || hasAuthority('ADMIN')">
-                <a class="btn btn-primary" th:href="@{/roles/create}">
+            <div class="mb-4 flex flex-wrap gap-2">
+                <a sec:authorize="hasAuthority('CREATE_ROLE_PAGE') || hasAuthority('ADMIN')"
+                   class="btn btn-primary" th:href="@{/roles/create}">
                     <i class="bi bi-plus-lg" aria-hidden="true"></i>
                     <span th:text="#{role.createButton}">ایجاد نقش جدید</span>
+                </a>
+                <a class="btn btn-outline-secondary" th:href="@{/roles/export.xlsx}">
+                    <i class="bi bi-file-earmark-excel" aria-hidden="true"></i>
+                    <span th:text="#{excel.export}">خروجی اکسل</span>
                 </a>
             </div>
 

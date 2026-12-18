@@ -50,6 +50,13 @@ public class ImsUserSignatureService {
         return repository.findByUserId(userId).map(this::toDto);
     }
 
+    public java.util.List<SignatureDTO> listAll() {
+        return repository.findAll().stream()
+                .map(this::toDto)
+                .sorted(java.util.Comparator.comparingInt(SignatureDTO::userId))
+                .toList();
+    }
+
     public Map<Integer, SignatureDTO> mapByUserIds(Collection<Integer> userIds) {
         if (userIds == null || userIds.isEmpty()) {
             return Map.of();
@@ -103,15 +110,9 @@ public class ImsUserSignatureService {
     }
 
     private void requireCanManageSignature(int targetUserId, int principalId) {
-        if (targetUserId == principalId) {
-            return;
+        if (!identityPort.isAdmin(principalId)) {
+            throw new AccessDeniedException("only administrators may manage user signatures (target userId=" + targetUserId + ")");
         }
-        if (identityPort.isAdmin(principalId)
-                || identityPort.hasAuthority(principalId, "IMS_SETTINGS_MANAGE")
-                || identityPort.hasAuthority(principalId, "IMS_DOCUMENT_MANAGE")) {
-            return;
-        }
-        throw new AccessDeniedException("not allowed to manage signature of user id=" + targetUserId);
     }
 
     static String detectSafeImageType(byte[] bytes) {

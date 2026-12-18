@@ -542,7 +542,7 @@ public class ImsAuditService {
 
         Integer folderId = targetFolderId != null ? targetFolderId
                 : (properties.reportFolderId() != null ? properties.reportFolderId()
-                : documentPort.ensureImsSubfolder("Audit-Reports", principalId).orElse(null));
+                : resolveAuditUnitFolder(s.getAuditedUnitId(), "Audit-Reports", principalId));
         Integer storedFileInfoId = null;
         Integer storedFileDetailsId = null;
         if (folderId != null) {
@@ -576,6 +576,48 @@ public class ImsAuditService {
         return new ReportRevisionDTO(rev.getId(), rev.getExternalId(), nextRev, cleanFormCode, rev.getReason(),
                 identityPort.findUser(principalId).map(ImsIdentityPort.UserSummary::displayLabel).orElse("#" + principalId),
                 now, storedFileDetailsId == null ? null : documentPort.resolveForViewer(storedFileInfoId, storedFileDetailsId, principalId));
+    }
+
+    /**
+     * Uploads an audit evidence file directly into the audited unit's hierarchical DMS folder under
+     * the configured IMS root ({@code {IMS_ROOT}/{Unit}/Audits}) and links it to the audit session.
+     */
+    @Transactional
+    public ImsDocumentPort.StoredDocument uploadSessionEvidence(String sessionExternalId, String fileName,
+                                                                String contentType, byte[] bytes,
+                                                                String purpose, String rawReference,
+                                                                String note, int principalId) {
+        if (bytes == null || bytes.length == 0 || fileName == null || fileName.isBlank()) {
+            throw new InvalidDataException("evidence file is required", "ims.document.error.fileRequired");
+        }
+        ImsAuditSession s = requireSession(sessionExternalId);
+        scopeService.requireWrite(principalId, s.getAuditedUnitId(), s.getConfidentiality(),
+                isSessionParticipant(s, principalId), "audit session " + s.getCode());
+        documentPort.requireImsRootFolderId();
+        Integer folderId = resolveAuditUnitFolder(s.getAuditedUnitId(), "Audits", principalId);
+        String cleanFileName = s.getCode() + "-" + fileName.trim().replaceAll("[\\\\/:*?\"<>|]", "-");
+        String safeType = (contentType == null || contentType.isBlank()) ? "application/octet-stream" : contentType;
+        ImsDocumentPort.StoredDocument stored = documentPort.storeGeneratedFile(
+                folderId, cleanFileName, safeType, bytes,
+                "مستند شواهد ممیزی " + s.getCode() + (note != null && !note.isBlank() ? " — " + note.trim() : ""),
+                false, principalId);
+        eventService.record(SUBJECT_SESSION, s.getId(), "UPLOAD_EVIDENCE", s.getStatus(), s.getStatus(),
+                principalId, note, Map.of("file", stored.fileName(), "fileDetailsId", stored.fileDetailsId()));
+        auditPort.record(EntityEnum.ImsAuditSession, s.getId(), ActionEnum.UPDATE_VALUES, principalId,
+                "UPLOAD AUDIT EVIDENCE", "Upload evidence " + stored.fileName() + " to session " + s.getCode());
+        return stored;
+    }
+
+    private Integer resolveAuditUnitFolder(Integer auditedUnitId, String leafFolder, int principalId) {
+        if (documentPort.configuredImsRootFolderId().isEmpty()) {
+            return null;
+        }
+        List<String> segments = new ArrayList<>();
+        if (auditedUnitId != null) {
+            segments.addAll(orgUnitService.hierarchyNamesOf(auditedUnitId));
+        }
+        segments.add(leafFolder);
+        return documentPort.ensureImsHierarchy(segments, principalId).orElse(null);
     }
 
     /** Generates an on-the-fly RTL Persian Word ({@code .docx}) report for direct download. */
