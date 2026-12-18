@@ -53,7 +53,10 @@ public enum EntityEnum {
     ImsActionCase("ims_action_case"),
     ImsControlledDocument("ims_controlled_document"),
     ImsFormTemplate("ims_form_template"),
-    ImsFormSubmission("ims_form_submission")
+    ImsFormSubmission("ims_form_submission"),
+    AccessReview("access_review"),
+    FolderWebhookRule("folder_webhook_rule"),
+    FileWebhookResponse("file_webhook_response")
     ;
 
 

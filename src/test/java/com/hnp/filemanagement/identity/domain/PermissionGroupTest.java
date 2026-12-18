@@ -77,7 +77,7 @@ class PermissionGroupTest {
                 PermissionGroup.SETTINGS_ADMIN, PermissionGroup.API_KEYS_ADMIN, PermissionGroup.API_V1,
                 PermissionGroup.FOLDER_DELETE_TREE, PermissionGroup.SHARE_LINKS_ADMIN, PermissionGroup.FILE_PUBLISH,
                 PermissionGroup.TRASH_PURGE, PermissionGroup.WEBHOOKS_ADMIN, PermissionGroup.FILE_LOCK_ADMIN,
-                PermissionGroup.WEBDAV);
+                PermissionGroup.WEBDAV, PermissionGroup.ACCESS_REPORT);
         assertThat(FixedRole.USER_PERMISSIONS).doesNotContainAnyElementsOf(administration)
                 .doesNotContain(PermissionEnum.ADMIN, PermissionEnum.API_KEY);
     }

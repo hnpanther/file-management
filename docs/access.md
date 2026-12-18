@@ -306,14 +306,37 @@ subscription is in the action history, without its secrets.
 
 ---
 
-## Checking what someone reaches
+## Checking what someone reaches — Access Report (roadmap 13.7)
 
-Until the access report (roadmap 13.7, planned in full there) exists:
+The **Access Report** (`/settings/access`, permission group `ACCESS_REPORT`: `ACCESS_REPORT_PAGE` to view and export,
+`ACCESS_REPORT_REVIEW` to record periodic review sign-offs; administrators' by default) answers the five audit questions
+of ISO 27001 A.5.15–A.5.18 directly from the live authorization tables and gives the exact reason for every grant:
 
-* Sign in as a test account holding the same roles and look - the explorer, the file list, the search show exactly
-  what the account reaches.
-* A role's page lists its folder grants and links to its class grants; a key's page lists its folders.
-* A folder's page (explorer → details) names its class; the classes page counts the folders of each class.
+1. **Who may reach this folder?** (`tab=folder`) — every person and API key reaching the chosen folder (`ADMIN` bypass,
+   direct user grant, role folder grant on the folder or an ancestor, role class grant matching `class_path` within
+   scope, and API key folder grants), with effective verb (`READ`/`WRITE`) and exact reasons. Tested by
+   `AccessReportTest` to agree with `FolderAccessService.accessFor(userId)`.
+2. **What may this person reach, and do?** (`tab=user`) — roles, functional permissions with their source roles, all
+   direct/role/class grants with covered folder counts, and last sign-in timestamp.
+3. **What does this role give, and to whom?** (`tab=role`) — permissions, folder grants, class grants, upload policy
+   summary, paged holders, and last review sign-off.
+4. **What may this API key reach?** (`tab=key`) — folder grants with covered counts, key capabilities, upload policy,
+   expiry/revocation, creator status, last use, and last review sign-off.
+5. **What is open outside folder access?** (`tab=open`) — public files (total count, breakdown by folder, paged list)
+   and live temporary share links (file, version, creator, expiry, password protection flag, download count/limit).
+
+The default **Findings** tab (`tab=findings`) highlights privileged accounts (`ADMIN` and access-changing permissions),
+disabled accounts that still hold grants, active accounts with grants that have not signed in for N days (default 90),
+unused/expired/disabled-creator API keys, broad root/top-level grants, unused roles, share links without password or
+download cap, and roles/keys unreviewed within the review window.
+
+* **Periodic review sign-off (`access_review`, V3.30):** authorized reviewers record a timestamped sign-off with an
+  optional note on the overall report, a role, an API key, a folder, or a user.
+* **Audit & privacy:** every access report view, export, and review sign-off is written to `action_history`. Excel
+  exports (`/settings/access/export.xlsx`) include only `username` and `fullName` — never national codes, phone numbers,
+  or email addresses.
+* When `filemanagement.folder-access.enabled=false`, the page displays a clear warning banner explaining that folder
+  grants are not yet enforced.
 
 ---
 

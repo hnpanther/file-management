@@ -434,6 +434,53 @@
             </th:block>
         </div>
     </section>
+    <section class="card mt-5" aria-labelledby="webhook-responses-title"
+             th:if="${webhookResponses != null and !#lists.isEmpty(webhookResponses)}">
+        <div class="card-body">
+            <div class="section-heading">
+                <i class="bi bi-braces-asterisk" aria-hidden="true"></i>
+                <div>
+                    <h2 id="webhook-responses-title" th:text="#{folderWebhook.fileSection.title}">پاسخ‌های وب‌هوک پوشه (JSON)</h2>
+                    <p th:text="#{folderWebhook.fileSection.hint}">پاسخ JSON بازگشتی از وب‌هوک‌های متصل به پوشهٔ این فایل.</p>
+                </div>
+                <span class="badge ms-auto" th:text="${webhookResponses.size()}"></span>
+            </div>
+            <div th:if="${webhookMessage != null}" class="alert alert-success mb-3" role="status" th:text="${webhookMessage}"></div>
+            <div th:if="${webhookError != null}" class="alert alert-warning mb-3" role="alert" th:text="${webhookError}"></div>
+            <div class="space-y-4">
+                <article th:each="wr : ${webhookResponses}" class="rounded-[var(--radius-card)] border border-ink-200 p-4">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="font-semibold text-ink-900" th:text="${wr.ruleName()}"></span>
+                            <span class="badge"
+                                  th:classappend="${wr.status() == 'SUCCESS'} ? 'badge-success' : (${wr.status() == 'FAILED'} ? 'badge-danger' : 'badge-warning')"
+                                  th:text="#{'folderWebhook.status.' + ${wr.status()}}"></span>
+                            <span th:if="${wr.httpStatus() != null}" class="badge technical" dir="ltr"
+                                  th:text="'HTTP ' + ${wr.httpStatus()}"></span>
+                            <span class="text-xs text-ink-500" th:text="${wr.fileName() + ' (V' + wr.version() + ')'}"></span>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <span class="technical text-xs text-ink-500" dir="ltr"
+                                  th:text="${@jalali.format(wr.completedAt() != null ? wr.completedAt() : wr.createdAt())}"></span>
+                            <form sec:authorize="hasAuthority('SAVE_NEW_FILE') || hasAuthority('SAVE_WEBHOOK') || hasAuthority('ADMIN')"
+                                  th:action="@{/settings/folder-webhooks/files/{fid}/responses/{rid}/retry(fid=${file.getId()},rid=${wr.id()})}"
+                                  method="post" class="inline">
+                                <button type="submit" class="btn btn-xs btn-outline-secondary">
+                                    <i class="bi bi-arrow-repeat" aria-hidden="true"></i>
+                                    <span th:text="#{folderWebhook.fileSection.retry}">ارسال مجدد</span>
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                    <p th:if="${wr.errorMessage() != null}" class="mt-2 text-xs text-red-600 technical break-words" dir="ltr"
+                       th:text="${wr.errorMessage()}"></p>
+                    <pre th:if="${wr.responseJson() != null}"
+                         class="mt-3 max-h-80 overflow-auto rounded bg-ink-50 p-3 text-xs technical text-ink-800 border border-ink-100"
+                         dir="ltr" th:text="${wr.responseJson()}"></pre>
+                </article>
+            </div>
+        </div>
+    </section>
     <section class="card mt-5" aria-labelledby="file-history-title" th:if="${history != null}"
              sec:authorize="hasAuthority('FILE_HISTORY_PAGE') || hasAuthority('ADMIN')">
         <div class="card-body">

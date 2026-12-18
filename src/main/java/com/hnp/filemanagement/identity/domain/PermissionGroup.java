@@ -158,7 +158,10 @@ public enum PermissionGroup {
     IMS_ADMIN(IMS_SETTINGS_MANAGE),
 
     /** Mounting folders as a network drive over WebDAV (/dav/**) in Windows Explorer / Office (roadmap 13.19). */
-    WEBDAV(WEBDAV_ACCESS);
+    WEBDAV(WEBDAV_ACCESS),
+
+    /** Access report and periodic ISO 27001 access review sign-off (/settings/access, roadmap 13.7). */
+    ACCESS_REPORT(ACCESS_REPORT_PAGE, ACCESS_REPORT_REVIEW);
 
     /** Held, never offered on the role page; see the class comment. */
     public static final Set<PermissionEnum> NOT_ASSIGNABLE = Collections.unmodifiableSet(EnumSet.of(ADMIN, API_KEY));

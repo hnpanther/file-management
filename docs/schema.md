@@ -112,7 +112,23 @@ written by Hibernate in the JVM's zone; `created_by` / `updated_by` are foreign 
 the magic-number columns described in [arch.md](arch.md#magic-number-columns).
 
 <!-- generated from information_schema by SchemaDocumentationTest: do not edit below this line -->
-_As of migration `V3.29`. Types and defaults are PostgreSQL's own; every table is in the `public` schema of a `UTF8` database with ICU's root collation ([deployment.md](deployment.md#creating-the-database-and-its-account))._
+_As of migration `V3.30`. Types and defaults are PostgreSQL's own; every table is in the `public` schema of a `UTF8` database with ICU's root collation ([deployment.md](deployment.md#creating-the-database-and-its-account))._
+
+### `access_review`
+
+| Column | Type | Null | Default | Notes |
+|---|---|---|---|---|
+| `id` | `integer` | no |  | identity |
+| `subject_kind` | `varchar(20)` | no |  |  |
+| `subject_id` | `integer` | yes |  |  |
+| `reviewed_by` | `integer` | no |  |  |
+| `reviewed_at` | `timestamptz(0)` | no |  |  |
+| `note` | `varchar(1000)` | yes |  |  |
+
+* **primary key** `id`
+* **foreign key** `fk_access_review_reviewer` `reviewed_by` → `app_user` (`id`)
+* **index** `fk_access_review_reviewer` (`reviewed_by`)
+* **index** `ix_access_review_subject` (`subject_kind`, `subject_id`, `reviewed_at`)
 
 ### `action_history`
 
@@ -500,6 +516,35 @@ _As of migration `V3.29`. Types and defaults are PostgreSQL's own; every table i
 * **foreign key** `fk_file_tag_tag` `tag_id` → `tag` (`id`)
 * **index** `ix_file_tag_tag` (`tag_id`)
 
+### `file_webhook_response`
+
+| Column | Type | Null | Default | Notes |
+|---|---|---|---|---|
+| `id` | `integer` | no |  | identity |
+| `external_id` | `varchar(36)` | no |  |  |
+| `rule_id` | `integer` | no |  |  |
+| `file_info_id` | `integer` | no |  |  |
+| `file_details_id` | `integer` | no |  |  |
+| `status` | `varchar(20)` | no |  |  |
+| `http_status` | `integer` | yes |  |  |
+| `response_json` | `text` | yes |  |  |
+| `error_message` | `varchar(1000)` | yes |  |  |
+| `requested_by` | `integer` | no |  |  |
+| `sent_at` | `timestamptz(0)` | yes |  |  |
+| `completed_at` | `timestamptz(0)` | yes |  |  |
+| `created_at` | `timestamptz(0)` | no |  |  |
+
+* **primary key** `id`
+* **unique** `uq_file_webhook_response_external_id` (`external_id`)
+* **foreign key** `fk_fwhr_file_details` `file_details_id` → `file_details` (`id`), on delete cascade
+* **foreign key** `fk_fwhr_file_info` `file_info_id` → `file_info` (`id`), on delete cascade
+* **foreign key** `fk_fwhr_requested_by` `requested_by` → `app_user` (`id`)
+* **foreign key** `fk_fwhr_rule` `rule_id` → `folder_webhook_rule` (`id`), on delete cascade
+* **index** `fk_fwhr_file_details` (`file_details_id`)
+* **index** `fk_fwhr_file_info` (`file_info_id`)
+* **index** `fk_fwhr_requested_by` (`requested_by`)
+* **index** `fk_fwhr_rule` (`rule_id`)
+
 ### `folder`
 
 | Column | Type | Null | Default | Notes |
@@ -616,6 +661,33 @@ _As of migration `V3.29`. Types and defaults are PostgreSQL's own; every table i
 * **index** `fk_folder_metadata_change_api_key` (`api_key_id`)
 * **index** `fk_folder_metadata_change_user` (`user_id`)
 * **index** `ix_folder_metadata_change_folder` (`folder_id`, `occurred_at`, `id`)
+
+### `folder_webhook_rule`
+
+| Column | Type | Null | Default | Notes |
+|---|---|---|---|---|
+| `id` | `integer` | no |  | identity |
+| `external_id` | `varchar(36)` | no |  |  |
+| `name` | `varchar(120)` | no |  |  |
+| `folder_id` | `integer` | no |  |  |
+| `include_subfolders` | `boolean` | no | `false` |  |
+| `url` | `varchar(2000)` | no |  |  |
+| `signing_secret` | `varchar(300)` | yes |  |  |
+| `auth_header_name` | `varchar(200)` | yes |  |  |
+| `auth_header_value` | `varchar(1000)` | yes |  |  |
+| `timeout_seconds` | `integer` | no | `30` |  |
+| `enabled` | `boolean` | no | `true` |  |
+| `created_by` | `integer` | no |  |  |
+| `created_at` | `timestamptz(0)` | no |  |  |
+| `updated_at` | `timestamptz(0)` | no |  |  |
+
+* **primary key** `id`
+* **unique** `uq_folder_webhook_rule_external_id` (`external_id`)
+* **foreign key** `fk_fwr_created_by` `created_by` → `app_user` (`id`)
+* **foreign key** `fk_fwr_folder` `folder_id` → `folder` (`id`), on delete cascade
+* **index** `fk_fwr_created_by` (`created_by`)
+* **index** `fk_fwr_folder` (`folder_id`)
+* **index** `ix_fwr_enabled` (`enabled`)
 
 ### `ims_action_case`
 

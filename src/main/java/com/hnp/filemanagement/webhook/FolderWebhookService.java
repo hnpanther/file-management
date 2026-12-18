@@ -1,0 +1,307 @@
+package com.hnp.filemanagement.webhook;
+
+import com.hnp.filemanagement.audit.domain.ActionEnum;
+import com.hnp.filemanagement.audit.domain.ActionHistoryService;
+import com.hnp.filemanagement.audit.domain.EntityEnum;
+import com.hnp.filemanagement.file.domain.FileDetails;
+import com.hnp.filemanagement.file.domain.FileInfo;
+import com.hnp.filemanagement.file.persistence.FileDetailsRepository;
+import com.hnp.filemanagement.file.persistence.FileInfoRepository;
+import com.hnp.filemanagement.folder.domain.Folder;
+import com.hnp.filemanagement.folder.domain.FolderAccessService;
+import com.hnp.filemanagement.folder.domain.FolderKind;
+import com.hnp.filemanagement.folder.persistence.FolderRepository;
+import com.hnp.filemanagement.identity.persistence.UserRepository;
+import com.hnp.filemanagement.shared.exception.InvalidDataException;
+import com.hnp.filemanagement.shared.exception.ResourceNotFoundException;
+import com.hnp.filemanagement.shared.util.ExcelWorkbookBuilder;
+import com.hnp.filemanagement.shared.util.JalaliDate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+import java.net.URI;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * Manages folder-to-webhook file push rules and per-file JSON responses (roadmap 13.20).
+ *
+ * <p>Works for any file type (Excel, PDF, Word, images, archives, etc.): when a file or new
+ * version is uploaded into a watched folder, this service queues a {@link FileWebhookResponse}
+ * row and dispatches the file bytes asynchronously after the upload transaction commits.
+ */
+@Service
+@Transactional(readOnly = true)
+public class FolderWebhookService {
+
+    public record RuleView(int id, String externalId, String name, int folderId, String folderLabel,
+                           boolean includeSubfolders, String url, boolean hasSigningSecret,
+                           String authHeaderName, boolean hasAuthHeader, int timeoutSeconds,
+                           boolean enabled, String createdByUsername, Instant createdAt) {
+    }
+
+    public record ResponseView(int id, String externalId, int ruleId, String ruleName, String ruleUrl,
+                               int fileInfoId, int fileDetailsId, String fileName, int version,
+                               String status, Integer httpStatus, String responseJson,
+                               String errorMessage, String requestedByUsername,
+                               Instant sentAt, Instant completedAt, Instant createdAt) {
+    }
+
+    private final FolderWebhookRuleRepository ruleRepository;
+    private final FileWebhookResponseRepository responseRepository;
+    private final FolderRepository folderRepository;
+    private final FileInfoRepository fileInfoRepository;
+    private final FileDetailsRepository fileDetailsRepository;
+    private final UserRepository userRepository;
+    private final FolderAccessService folderAccessService;
+    private final ActionHistoryService actionHistoryService;
+    private final WebhookProperties webhookProperties;
+    private final FolderWebhookDispatcher dispatcher;
+    private final JalaliDate jalaliDate;
+    private final Clock clock;
+
+    public FolderWebhookService(FolderWebhookRuleRepository ruleRepository,
+                                FileWebhookResponseRepository responseRepository,
+                                FolderRepository folderRepository,
+                                FileInfoRepository fileInfoRepository,
+                                FileDetailsRepository fileDetailsRepository,
+                                UserRepository userRepository,
+                                FolderAccessService folderAccessService,
+                                ActionHistoryService actionHistoryService,
+                                WebhookProperties webhookProperties,
+                                FolderWebhookDispatcher dispatcher,
+                                JalaliDate jalaliDate,
+                                Clock clock) {
+        this.ruleRepository = ruleRepository;
+        this.responseRepository = responseRepository;
+        this.folderRepository = folderRepository;
+        this.fileInfoRepository = fileInfoRepository;
+        this.fileDetailsRepository = fileDetailsRepository;
+        this.userRepository = userRepository;
+        this.folderAccessService = folderAccessService;
+        this.actionHistoryService = actionHistoryService;
+        this.webhookProperties = webhookProperties;
+        this.dispatcher = dispatcher;
+        this.jalaliDate = jalaliDate;
+        this.clock = clock;
+    }
+
+    public List<RuleView> listAllRules() {
+        return ruleRepository.findAllWithFolderAndCreator().stream()
+                .map(FolderWebhookService::toRuleView)
+                .toList();
+    }
+
+    public List<ResponseView> listResponsesForFile(int fileInfoId) {
+        return responseRepository.findByFileInfoIdWithDetails(fileInfoId).stream()
+                .map(FolderWebhookService::toResponseView)
+                .toList();
+    }
+
+    public List<ResponseView> listResponsesForFileAuthorized(int fileInfoId, int principalId) {
+        FileInfo fileInfo = fileInfoRepository.findById(fileInfoId)
+                .orElseThrow(() -> new ResourceNotFoundException("file not found: id=" + fileInfoId));
+        folderAccessService.requireReadAccess(folderAccessService.accessFor(principalId), fileInfo);
+        return listResponsesForFile(fileInfoId);
+    }
+
+    @Transactional
+    public RuleView createRule(String name, Integer folderId, boolean includeSubfolders,
+                               String url, String signingSecret, String authHeaderName,
+                               String authHeaderValue, Integer timeoutSeconds, int principalId) {
+        String cleanName = name == null ? "" : name.strip();
+        if (cleanName.isBlank() || cleanName.length() > 120) {
+            throw new InvalidDataException("rule name is required (1..120 chars)", "folderWebhook.error.nameRequired");
+        }
+        if (folderId == null) {
+            throw new InvalidDataException("folderId is required", "folderWebhook.error.folderRequired");
+        }
+        Folder folder = folderRepository.findById(folderId)
+                .filter(f -> f.getKind() != FolderKind.ROOT && f.getPath() != null && !f.getPath().startsWith("/0/"))
+                .orElseThrow(() -> new InvalidDataException("folder not found or invalid", "folderWebhook.error.folderNotFound"));
+
+        String cleanUrl = url == null ? "" : url.strip();
+        URI parsed;
+        try {
+            parsed = URI.create(cleanUrl);
+        } catch (IllegalArgumentException e) {
+            throw new InvalidDataException("invalid webhook url", "folderWebhook.error.invalidUrl");
+        }
+        if (!FolderWebhookDispatcher.isUrlPermitted(parsed, webhookProperties.allowedHosts())) {
+            throw new InvalidDataException("webhook url not permitted", "folderWebhook.error.invalidUrl");
+        }
+
+        Instant now = Instant.now(clock);
+        FolderWebhookRule rule = new FolderWebhookRule();
+        rule.setExternalId(UUID.randomUUID().toString());
+        rule.setName(cleanName);
+        rule.setFolder(folder);
+        rule.setIncludeSubfolders(includeSubfolders);
+        rule.setUrl(cleanUrl);
+        rule.setSigningSecret(blankToNull(signingSecret, 300));
+        rule.setAuthHeaderName(blankToNull(authHeaderName, 200));
+        rule.setAuthHeaderValue(blankToNull(authHeaderValue, 1000));
+        rule.setTimeoutSeconds(timeoutSeconds == null ? 30 : Math.clamp(timeoutSeconds, 5, 120));
+        rule.setEnabled(true);
+        rule.setCreatedBy(userRepository.getReferenceById(principalId));
+        rule.setCreatedAt(now);
+        rule.setUpdatedAt(now);
+        ruleRepository.save(rule);
+
+        actionHistoryService.saveActionHistory(EntityEnum.FolderWebhookRule, rule.getId(), ActionEnum.CREATE,
+                principalId, "CREATE_FOLDER_WEBHOOK_RULE",
+                "name=" + cleanName + ", folderId=" + folderId + ", includeSubfolders=" + includeSubfolders);
+
+        return toRuleView(rule);
+    }
+
+    @Transactional
+    public void toggleRuleEnabled(int ruleId, int principalId) {
+        FolderWebhookRule rule = ruleRepository.findById(ruleId)
+                .orElseThrow(() -> new ResourceNotFoundException("folder webhook rule not found: id=" + ruleId));
+        rule.setEnabled(!rule.isEnabled());
+        rule.setUpdatedAt(Instant.now(clock));
+        actionHistoryService.saveActionHistory(EntityEnum.FolderWebhookRule, rule.getId(),
+                ActionEnum.UPDATE_CHANGE_STATE, principalId,
+                "TOGGLE_FOLDER_WEBHOOK_RULE", "enabled=" + rule.isEnabled());
+    }
+
+    @Transactional
+    public void deleteRule(int ruleId, int principalId) {
+        FolderWebhookRule rule = ruleRepository.findById(ruleId)
+                .orElseThrow(() -> new ResourceNotFoundException("folder webhook rule not found: id=" + ruleId));
+        String name = rule.getName();
+        ruleRepository.delete(rule);
+        actionHistoryService.saveActionHistory(EntityEnum.FolderWebhookRule, ruleId, ActionEnum.DELETE,
+                principalId, "DELETE_FOLDER_WEBHOOK_RULE", "name=" + name);
+    }
+
+    /**
+     * Called inside the upload transaction after a new file or revision has been stored.
+     * Enqueues a {@link FileWebhookResponse} row for each matching active folder rule and triggers
+     * asynchronous HTTP dispatch strictly after the transaction commits.
+     */
+    @Transactional
+    public List<Integer> triggerForUploadedRevision(FileInfo fileInfo, FileDetails fileDetails, int principalId) {
+        Folder folder = fileInfo.getFolder();
+        if (folder == null || folder.getPath() == null || folder.getPath().startsWith("/0/")) {
+            return List.of();
+        }
+        List<FolderWebhookRule> rules = ruleRepository.findMatchingActiveRules(folder.getId(), folder.getPath());
+        if (rules.isEmpty()) {
+            return List.of();
+        }
+        Instant now = Instant.now(clock);
+        List<Integer> createdIds = new ArrayList<>(rules.size());
+        for (FolderWebhookRule rule : rules) {
+            FileWebhookResponse row = new FileWebhookResponse();
+            row.setExternalId(UUID.randomUUID().toString());
+            row.setRule(rule);
+            row.setFileInfo(fileInfo);
+            row.setFileDetails(fileDetails);
+            row.setStatus(FileWebhookResponseStatus.PENDING);
+            row.setRequestedBy(userRepository.getReferenceById(principalId));
+            row.setCreatedAt(now);
+            responseRepository.save(row);
+            createdIds.add(row.getId());
+        }
+        scheduleAfterCommit(createdIds);
+        return createdIds;
+    }
+
+    @Transactional
+    public void retryResponse(int fileInfoId, int responseId, int principalId) {
+        FileInfo fileInfo = fileInfoRepository.findById(fileInfoId)
+                .orElseThrow(() -> new ResourceNotFoundException("file not found: id=" + fileInfoId));
+        folderAccessService.requireWriteAccess(folderAccessService.accessFor(principalId), fileInfo);
+
+        FileWebhookResponse row = responseRepository.findById(responseId)
+                .filter(r -> r.getFileInfo().getId().equals(fileInfoId))
+                .orElseThrow(() -> new ResourceNotFoundException("webhook response not found: id=" + responseId));
+
+        row.setStatus(FileWebhookResponseStatus.PENDING);
+        row.setHttpStatus(null);
+        row.setResponseJson(null);
+        row.setErrorMessage(null);
+        row.setSentAt(null);
+        row.setCompletedAt(null);
+        row.setRequestedBy(userRepository.getReferenceById(principalId));
+
+        actionHistoryService.saveActionHistory(EntityEnum.FileWebhookResponse, row.getId(),
+                ActionEnum.UPDATE_VALUES, principalId, "RETRY_FOLDER_WEBHOOK",
+                "fileInfoId=" + fileInfoId + ", responseId=" + responseId);
+
+        scheduleAfterCommit(List.of(row.getId()));
+    }
+
+    public byte[] exportRulesExcel() {
+        List<RuleView> rules = listAllRules();
+        ExcelWorkbookBuilder wb = new ExcelWorkbookBuilder();
+        wb.addSheet("وب‌هوک‌های ارسال فایل پوشه",
+                List.of("عنوان", "پوشه هدف", "شامل زیرپوشه‌ها", "آدرس وب‌هوک", "وضعیت", "مهلت (ثانیه)", "ایجادکننده", "تاریخ ایجاد"),
+                rules.stream().map(r -> List.of(
+                        r.name(),
+                        r.folderLabel(),
+                        r.includeSubfolders() ? "بله" : "خیر",
+                        r.url(),
+                        r.enabled() ? "فعال" : "غیرفعال",
+                        String.valueOf(r.timeoutSeconds()),
+                        r.createdByUsername(),
+                        jalaliDate.format(r.createdAt())
+                )).toList());
+        return wb.toBytes();
+    }
+
+    private void scheduleAfterCommit(List<Integer> responseIds) {
+        if (responseIds.isEmpty()) {
+            return;
+        }
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    responseIds.forEach(dispatcher::dispatchAsync);
+                }
+            });
+        } else {
+            responseIds.forEach(dispatcher::dispatchAsync);
+        }
+    }
+
+    private static String blankToNull(String value, int maxLen) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        String s = value.strip();
+        return s.length() <= maxLen ? s : s.substring(0, maxLen);
+    }
+
+    private static RuleView toRuleView(FolderWebhookRule r) {
+        Folder f = r.getFolder();
+        String label = (f.getKeyPath() == null || f.getKeyPath().isBlank())
+                ? f.getDisplayName() : f.getDisplayName() + " [" + f.getKeyPath() + "]";
+        return new RuleView(
+                r.getId(), r.getExternalId(), r.getName(), f.getId(), label,
+                r.isIncludeSubfolders(), r.getUrl(),
+                r.getSigningSecret() != null && !r.getSigningSecret().isBlank(),
+                r.getAuthHeaderName(),
+                r.getAuthHeaderName() != null && r.getAuthHeaderValue() != null,
+                r.getTimeoutSeconds(), r.isEnabled(),
+                r.getCreatedBy().getUsername(), r.getCreatedAt());
+    }
+
+    private static ResponseView toResponseView(FileWebhookResponse r) {
+        return new ResponseView(
+                r.getId(), r.getExternalId(), r.getRule().getId(), r.getRule().getName(), r.getRule().getUrl(),
+                r.getFileInfo().getId(), r.getFileDetails().getId(),
+                r.getFileDetails().getFileName(),
+                r.getFileDetails().getVersion() == null ? 1 : r.getFileDetails().getVersion(),
+                r.getStatus().name(), r.getHttpStatus(), r.getResponseJson(), r.getErrorMessage(),
+                r.getRequestedBy().getUsername(), r.getSentAt(), r.getCompletedAt(), r.getCreatedAt());
+    }
+}

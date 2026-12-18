@@ -152,6 +152,7 @@ public class FileService {
     private final ContentQueue contentQueue;
     private final Trash trash;
     private final FileLockService fileLockService;
+    private final com.hnp.filemanagement.webhook.FolderWebhookService folderWebhookService;
     private final EntityManager entityManager;
 
     public FileService(FileInfoRepository fileInfoRepository,
@@ -172,6 +173,7 @@ public class FileService {
                        ContentQueue contentQueue,
                        Trash trash,
                        FileLockService fileLockService,
+                       com.hnp.filemanagement.webhook.FolderWebhookService folderWebhookService,
                        EntityManager entityManager) {
         this.fileInfoRepository = fileInfoRepository;
         this.fileDetailsRepository = fileDetailsRepository;
@@ -191,6 +193,7 @@ public class FileService {
         this.contentQueue = contentQueue;
         this.trash = trash;
         this.fileLockService = fileLockService;
+        this.folderWebhookService = folderWebhookService;
         this.entityManager = entityManager;
     }
 
@@ -281,6 +284,7 @@ public class FileService {
                 principalId, "CREATE NEW FILE_DETAILS", "CREATE NEW FILE_DETAILS");
 
         store(fileDetails, multipartFile);
+        folderWebhookService.triggerForUploadedRevision(fileInfo, fileDetails, principalId);
 
         return FileMapper.toDto(fileDetails);
     }
@@ -398,6 +402,7 @@ public class FileService {
         // The bytes go where the row says they go. Rebuilding the path here from the taxonomy would
         // be a second expression for one thing, and the two would eventually disagree.
         store(created, multipartFile);
+        folderWebhookService.triggerForUploadedRevision(fileInfo, created, principalId);
 
         // If the uploader holds the check-out lock and requested auto-release, check in atomically.
         if (fileUploadDTO.isReleaseLock()) {

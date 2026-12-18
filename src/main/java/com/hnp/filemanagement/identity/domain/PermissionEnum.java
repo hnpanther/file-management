@@ -467,7 +467,16 @@ public enum PermissionEnum {
     // WebDAV Network Drive (roadmap 13.19) ==============================================================
 
     // WebDavFilter @/dav/** — mount folders as a drive in Windows Explorer / macOS / Linux
-    WEBDAV_ACCESS
+    WEBDAV_ACCESS,
+
+    // ===================================================================================================
+    // Access Report (roadmap 13.7, ISO 27001 A.5.15-A.5.18) =============================================
+
+    // AccessReportController @GetMapping("/settings/access", "/settings/access/export.xlsx")
+    ACCESS_REPORT_PAGE,
+
+    // AccessReportController @PostMapping("/settings/access/reviews") — record periodic access review sign-off
+    ACCESS_REPORT_REVIEW
 
     // ===================================================================================================
 

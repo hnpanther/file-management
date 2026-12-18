@@ -187,3 +187,56 @@ Its row on the list says whether it sends, what waits and what failed; **روی�
 (no record, `X-FM-Event: TEST`) and says what the receiver answered; **ارسال‌ها** lists its deliveries, newest first,
 with the receiver's last answer and the next attempt; **رمز امضای تازه** makes a new signing secret, signing with
 both for an hour.
+
+---
+
+## Folder File-Push Webhooks & Stored JSON Responses (roadmap 13.20)
+
+In addition to event-only webhooks above, administrators can configure **Folder File-Push Webhooks** at
+Settings → **وب‌هوک‌های ارسال فایل پوشه** (`/settings/folder-webhooks`, gated by `WEBHOOKS_PAGE` / `SAVE_WEBHOOK` /
+`DELETE_WEBHOOK`).
+
+### Event Webhooks (`/settings/webhooks`) vs. Folder File-Push Webhooks (`/settings/folder-webhooks`)
+
+| Aspect | Event Webhooks (`/settings/webhooks`, 13.18) | Folder File-Push Webhooks (`/settings/folder-webhooks`, 13.20) |
+|---|---|---|
+| **What is sent** | Lightweight JSON event metadata only (file name, IDs, size, folder, actor). **Never sends file bytes.** | **Actual uploaded file bytes** (`multipart/form-data`, any file type: PDF, Excel, Word, images, etc.) plus metadata form fields. |
+| **Trigger events** | Any selected file lifecycle event: created, new version/format, renamed, moved, deleted/trashed, restored, metadata updated, etc. | File uploads only: creating a new file or uploading a new version/format inside the target folder (and optionally its subfolders). |
+| **Receiver response** | Only HTTP status and failure diagnostics are recorded for delivery tracking; response payloads are not attached to the file. | **The receiver's JSON response is stored directly on the file revision** (`file_webhook_response.response_json`) and displayed on the file detail page (`/files/file-info/{id}`). |
+| **Delivery model** | Outbox queue with 8 scheduled retries, rate limiting, concurrency cap, and auto-pause; requires `filemanagement.webhooks.enabled=true` and `allowed-hosts`. | Asynchronous post-commit dispatch with per-file **Retry** button on the file detail page (honors `allowed-hosts` whenever configured). |
+| **Typical use case** | **Event notification** — notify external systems that a file changed, moved, or was deleted so they can react via API. | **Direct file processing pipeline** — push any uploaded file to n8n, OCR, AI, invoice/contract parsers, or ERP services and attach the returned JSON result to that file. |
+
+### How it works
+
+1. **Configure a folder rule (`folder_webhook_rule`, V3.30):** choose any target folder (optionally including all
+   descendant subfolders via `include_subfolders`), the destination webhook URL, optional custom authentication header
+   (e.g., `Authorization: Bearer ...` or `X-API-Key`), optional HMAC-SHA256 signing secret, and request timeout
+   (5–120 seconds).
+   * If `filemanagement.webhooks.allowed-hosts` is configured, the URL host is checked against that allowlist both when
+     saving the rule and immediately before every dispatch. Redirects are disabled (`Redirect.NEVER`).
+2. **Any file type is supported:** whenever **any file** (Excel `.xlsx`, PDF, Word `.docx`, image, archive, etc.) is
+   uploaded into the watched folder — either as a new file (`FileService.createNewFile`) or a new version/format
+   (`FileService.createNewFileDetails`) — a `file_webhook_response` row is queued in `PENDING` state inside the upload
+   transaction and dispatched asynchronously after commit (`TransactionSynchronization.afterCommit`).
+3. **Multipart HTTP POST payload:** `FolderWebhookDispatcher` streams the stored bytes from `BlobStore` and posts a
+   `multipart/form-data` request containing:
+   * File part `file` with the original filename and detected `Content-Type`.
+   * Form metadata fields: `fileInfoId`, `fileExternalId`, `fileDetailsId`, `revisionExternalId`, `fileName`, `version`,
+     `folderId`, `folderName`, `folderPath`, `ruleId`, `ruleName`, `uploadedBy`, `checksumSha256`.
+   * Delivery headers: `X-FM-Delivery-Id`, `X-FM-Rule-Id`, `X-FM-File-Id`, `X-FM-Revision-Id`, plus optional
+     `X-FM-Timestamp` and `X-FM-Signature: sha256=<hex>` when a signing secret is configured.
+4. **JSON response stored directly on the file (`file_webhook_response`):**
+   * On HTTP `2xx`, the receiver's JSON response body is validated, pretty-formatted, and saved directly in
+     `response_json` with status `SUCCESS` (empty `2xx` bodies are recorded as `{"ok": true, "httpStatus": <code>}`;
+     plain-text `2xx` bodies are wrapped as `{"httpStatus": <code>, "body": "..."}` so `response_json` is always valid
+     JSON).
+   * On non-`2xx` or network errors, `status` is set to `FAILED` with `http_status`, `error_message`, and any JSON error
+     payload preserved.
+5. **Viewing and retrying:**
+   * The **File Detail Page** (`/files/file-info/{id}`) displays all stored JSON responses for that file with rule name,
+     version, status badge, HTTP status, Jalali timestamp, formatted JSON block, and a **Retry** button
+     (`POST /settings/folder-webhooks/files/{fileInfoId}/responses/{responseId}/retry`, requiring `SAVE_NEW_FILE`,
+     `SAVE_WEBHOOK`, or `ADMIN` plus folder `WRITE` access).
+   * Authenticated JSON lookup is also available at `GET /resource/folder-webhooks/files/{fileInfoId}` (requiring
+     `FILE_INFO_PAGE` or `ADMIN` plus folder `READ` access).
+   * Rules can be exported to Excel at `GET /settings/folder-webhooks/export.xlsx`.

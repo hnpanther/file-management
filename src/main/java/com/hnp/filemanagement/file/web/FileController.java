@@ -70,6 +70,7 @@ public class FileController {
     private final ContentExtractionService contentExtractionService;
     private final FileLockService fileLockService;
     private final com.hnp.filemanagement.file.domain.FileExcelExportService fileExcelExportService;
+    private final com.hnp.filemanagement.webhook.FolderWebhookService folderWebhookService;
 
     private final int defaultPageSize;
 
@@ -79,7 +80,8 @@ public class FileController {
                           FileDownloadService fileDownloadService, DownloadAudit downloadAudit,
                           ContentExtractionService contentExtractionService,
                           FileLockService fileLockService,
-                          com.hnp.filemanagement.file.domain.FileExcelExportService fileExcelExportService) {
+                          com.hnp.filemanagement.file.domain.FileExcelExportService fileExcelExportService,
+                          com.hnp.filemanagement.webhook.FolderWebhookService folderWebhookService) {
         this.globalGeneralLogging = globalGeneralLogging;
         this.fileService = fileService;
         this.uploadPolicyService = uploadPolicyService;
@@ -91,6 +93,7 @@ public class FileController {
         this.contentExtractionService = contentExtractionService;
         this.fileLockService = fileLockService;
         this.fileExcelExportService = fileExcelExportService;
+        this.folderWebhookService = folderWebhookService;
     }
 
     @PreAuthorize("hasAuthority('GET_ALL_FILE_INFO_PAGE') || hasAuthority('ADMIN')")
@@ -370,6 +373,8 @@ public class FileController {
             model.addAttribute("readings", contentExtractionService.readingsOf(java.util.List.copyOf(shownIds)));
             model.addAttribute("contentSearchEnabled", contentExtractionService.searchEnabled());
         }
+        // Stored JSON responses from folder-to-webhook file push rules (roadmap 13.20).
+        model.addAttribute("webhookResponses", folderWebhookService.listResponsesForFile(fileInfoId));
         return "file-management/files/file-info-page.html";
     }
 

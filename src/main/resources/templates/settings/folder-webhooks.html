@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl"
+      xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+    <th:block th:replace="~{fragments.html :: head-assets}"></th:block>
+    <title th:text="#{folderWebhook.title} + ' | سامانه مدیریت اسناد'">وب‌هوک‌های ارسال فایل پوشه</title>
+</head>
+<body>
+<div th:replace="~{navbar.html :: navbar}"></div>
+
+<main class="container-fluid app-content">
+    <header class="page-header flex flex-wrap items-start justify-between gap-4">
+        <div>
+            <div class="page-kicker" th:text="#{uploadPolicy.kicker}">تنظیمات</div>
+            <h1 th:text="#{folderWebhook.title}">وب‌هوک‌های ارسال فایل پوشه</h1>
+            <p class="page-description" th:text="#{folderWebhook.subtitle}">
+                هر فایلی (اکسل، PDF، Word، تصویر و...) که در پوشهٔ مشخص‌شده بارگذاری شود، به‌صورت خودکار به وب‌هوک ارسال شده و پاسخ JSON آن روی فایل ذخیره می‌شود.
+            </p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+            <a th:href="@{/settings/webhooks}" class="btn btn-outline-secondary btn-sm">
+                <i class="bi bi-broadcast" aria-hidden="true"></i>
+                <span th:text="#{nav.access.webhooks}">وب‌هوک‌های رویداد</span>
+            </a>
+            <a th:href="@{/settings/folder-webhooks/export.xlsx}" class="btn btn-outline-secondary btn-sm">
+                <i class="bi bi-file-earmark-excel" aria-hidden="true"></i>
+                <span th:text="#{excel.export}">خروجی اکسل</span>
+            </a>
+        </div>
+    </header>
+
+    <div th:if="${saved != null}" class="alert alert-success mb-5" role="status" id="success_message" th:text="${saved}"></div>
+    <div th:if="${refused != null}" class="alert alert-warning mb-5" role="alert" id="warning_message" th:text="${refused}"></div>
+
+    <p th:if="${!#lists.isEmpty(allowedHosts)}" class="mb-5 text-sm text-ink-500">
+        <span>میزبان‌های مجاز تنظیم‌شده در پیکربندی:</span>
+        <span th:each="h, s : ${allowedHosts}"><span class="technical" dir="ltr" th:text="${h}"></span><span th:unless="${s.last}">، </span></span>
+    </p>
+
+    <section class="card mb-5" sec:authorize="hasAuthority('SAVE_WEBHOOK') || hasAuthority('ADMIN')">
+        <div class="card-body">
+            <h2 class="mb-4 text-base font-semibold">افزودن قانون ارسال فایل پوشه به وب‌هوک</h2>
+            <form method="post" th:action="@{/settings/folder-webhooks}" class="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div>
+                    <label class="form-label" for="ruleName">عنوان قانون</label>
+                    <input id="ruleName" name="name" type="text" required maxlength="120" class="form-control"
+                           placeholder="مثلاً: پردازش خودکار فاکتورها در n8n"/>
+                </div>
+                <div>
+                    <label class="form-label" for="ruleFolderId">پوشه هدف</label>
+                    <select id="ruleFolderId" name="folderId" required class="form-select">
+                        <option value="">— یک پوشه انتخاب کنید —</option>
+                        <option th:each="f : ${folders}" th:value="${f.id()}" th:text="${f.pathLabel()}"></option>
+                    </select>
+                </div>
+                <div class="md:col-span-2">
+                    <label class="form-label" for="ruleUrl">آدرس وب‌هوک مقصد (POST multipart/form-data)</label>
+                    <input id="ruleUrl" name="url" type="url" required maxlength="2000" dir="ltr" class="form-control technical"
+                           placeholder="https://n8n.internal/webhook/intake"/>
+                </div>
+                <div>
+                    <label class="form-label" for="authHeaderName">نام هدر احراز هویت (اختیاری)</label>
+                    <input id="authHeaderName" name="authHeaderName" type="text" maxlength="200" dir="ltr" class="form-control technical"
+                           placeholder="Authorization یا X-API-Key"/>
+                </div>
+                <div>
+                    <label class="form-label" for="authHeaderValue">مقدار هدر احراز هویت (اختیاری)</label>
+                    <input id="authHeaderValue" name="authHeaderValue" type="password" maxlength="1000" dir="ltr" class="form-control technical"
+                           placeholder="Bearer ..."/>
+                </div>
+                <div>
+                    <label class="form-label" for="signingSecret">کلید امضای HMAC-SHA256 (اختیاری)</label>
+                    <input id="signingSecret" name="signingSecret" type="password" maxlength="300" dir="ltr" class="form-control technical"
+                           placeholder="ارسال در هدر X-FM-Signature"/>
+                </div>
+                <div>
+                    <label class="form-label" for="timeoutSeconds">حداکثر زمان انتظار پاسخ (ثانیه)</label>
+                    <input id="timeoutSeconds" name="timeoutSeconds" type="number" min="5" max="120" value="30" class="form-control"/>
+                </div>
+                <div class="md:col-span-2 flex items-center justify-between flex-wrap gap-3">
+                    <label class="inline-flex items-center gap-2 text-sm text-ink-700 cursor-pointer">
+                        <input type="checkbox" name="includeSubfolders" value="true" class="form-check-input"/>
+                        <span>زیرپوشه‌های این پوشه را نیز شامل شود</span>
+                    </label>
+                    <button type="submit" class="btn btn-primary">
+                        <i class="bi bi-plus-lg" aria-hidden="true"></i>
+                        <span>ثبت قانون وب‌هوک پوشه</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </section>
+
+    <section class="card">
+        <div class="card-body">
+            <h2 class="mb-3 text-base font-semibold">قوانین ثبت‌شده (<span th:text="${rules.size()}">0</span>)</h2>
+            <p th:if="${#lists.isEmpty(rules)}" class="text-sm text-ink-500">هنوز هیچ قانون وب‌هوک پوشه‌ای تعریف نشده است.</p>
+            <div th:unless="${#lists.isEmpty(rules)}" class="overflow-x-auto">
+                <table class="table table-sm w-full">
+                    <thead>
+                    <tr>
+                        <th>عنوان</th>
+                        <th>پوشه</th>
+                        <th>زیرپوشه‌ها</th>
+                        <th>آدرس وب‌هوک</th>
+                        <th>احراز هویت / امضا</th>
+                        <th>وضعیت</th>
+                        <th>عملیات</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr th:each="r : ${rules}">
+                        <td class="font-medium" th:text="${r.name()}"></td>
+                        <td class="text-xs" th:text="${r.folderLabel()}"></td>
+                        <td th:text="${r.includeSubfolders()} ? 'بله' : 'خیر'"></td>
+                        <td class="technical text-xs break-all" dir="ltr" th:text="${r.url()}"></td>
+                        <td class="text-xs">
+                            <span th:if="${r.hasAuthHeader()}" class="badge me-1" th:text="${r.authHeaderName()}"></span>
+                            <span th:if="${r.hasSigningSecret()}" class="badge">HMAC</span>
+                            <span th:if="${!r.hasAuthHeader() and !r.hasSigningSecret()}" class="text-ink-400">—</span>
+                        </td>
+                        <td>
+                            <span th:if="${r.enabled()}" class="badge badge-success">فعال</span>
+                            <span th:unless="${r.enabled()}" class="badge">غیرفعال</span>
+                        </td>
+                        <td>
+                            <div class="flex flex-wrap gap-1">
+                                <form sec:authorize="hasAuthority('SAVE_WEBHOOK') || hasAuthority('ADMIN')"
+                                      th:action="@{/settings/folder-webhooks/{id}/toggle(id=${r.id()})}" method="post" class="inline">
+                                    <button type="submit" class="btn btn-xs btn-outline-secondary"
+                                            th:text="${r.enabled()} ? 'غیرفعال‌سازی' : 'فعال‌سازی'"></button>
+                                </form>
+                                <form sec:authorize="hasAuthority('DELETE_WEBHOOK') || hasAuthority('ADMIN')"
+                                      th:action="@{/settings/folder-webhooks/{id}/delete(id=${r.id()})}" method="post" class="inline">
+                                    <button type="submit" class="btn btn-xs btn-danger-outline">حذف</button>
+                                </form>
+                            </div>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+</main>
+<th:block th:replace="~{fragments.html :: scripts}"></th:block>
+</body>
+</html>
