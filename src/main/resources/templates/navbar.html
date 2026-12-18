@@ -44,6 +44,18 @@
         </a>
 
         <div class="ms-auto flex items-center gap-2">
+            <th:block sec:authorize="isAuthenticated()" th:with="unreadNotif=${@notificationNav.unreadCount(#authentication)}">
+                <a th:href="@{/notifications}" id="nav-notifications-bell"
+                   th:title="#{nav.notifications}" th:aria-label="#{nav.notifications}"
+                   class="relative inline-flex size-9 items-center justify-center rounded-[var(--radius-control)]
+                          border border-white/20 bg-white/10 text-white hover:bg-white/20">
+                    <i class="bi bi-bell text-base" aria-hidden="true"></i>
+                    <span th:if="${unreadNotif > 0}"
+                          class="absolute -top-1 -end-1 inline-flex min-w-4 items-center justify-center rounded-full
+                                 bg-amber-400 px-1 text-[0.65rem] font-bold leading-4 text-ink-900"
+                          th:text="${unreadNotif > 99 ? '99+' : unreadNotif}">1</span>
+                </a>
+            </th:block>
             <div sec:authorize="isAuthenticated()" class="relative" x-data="{ menu: false }"
                  @click.outside="menu = false" @keydown.escape="menu = false">
                 <button type="button" @click="menu = !menu" :aria-expanded="menu"
@@ -198,6 +210,65 @@
                     <i class="bi bi-bar-chart-line app-nav-icon" aria-hidden="true"></i>
                     <span th:text="#{nav.files.reports}">گزارش‌ها</span>
                 </a>
+            </section>
+
+            <section th:if="${@imsNav.enabled()}"
+                     sec:authorize="hasAuthority('IMS_DASHBOARD_PAGE') || hasAuthority('IMS_INBOX_PAGE') || hasAuthority('IMS_AUDIT_PAGE') || hasAuthority('IMS_CAPA_PAGE') || hasAuthority('IMS_DOCUMENT_PAGE') || hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')"
+                     id="nav-section-ims"
+                     x-data="{ imsOpen: true }"
+                     class="flex flex-col gap-0.5 border-t border-ink-100 pt-3">
+                <button type="button" @click="imsOpen = !imsOpen" :aria-expanded="imsOpen"
+                        class="flex w-full items-center justify-between px-2 py-1 text-start">
+                    <span class="app-nav-heading !px-0 !py-0" th:text="#{nav.section.ims}">سامانه مدیریت یکپارچه (IMS)</span>
+                    <i class="bi text-xs text-ink-400" :class="imsOpen ? 'bi-chevron-up' : 'bi-chevron-down'" aria-hidden="true"></i>
+                </button>
+                <div x-show="imsOpen" class="flex flex-col gap-0.5">
+                    <a sec:authorize="hasAuthority('IMS_DASHBOARD_PAGE') || hasAuthority('ADMIN')"
+                       th:href="@{/ims}" class="app-nav-link">
+                        <i class="bi bi-speedometer2 app-nav-icon" aria-hidden="true"></i>
+                        <span th:text="#{nav.ims.dashboard}">داشبورد IMS</span>
+                    </a>
+                    <a sec:authorize="hasAuthority('IMS_INBOX_PAGE') || hasAuthority('ADMIN')"
+                       th:href="@{/ims/inbox}" class="app-nav-link">
+                        <i class="bi bi-inbox app-nav-icon" aria-hidden="true"></i>
+                        <span th:text="#{nav.ims.inbox}">کارتابل وظایف</span>
+                    </a>
+                    <a sec:authorize="hasAuthority('IMS_AUDIT_PAGE') || hasAuthority('ADMIN')"
+                       th:href="@{/ims/audits}" class="app-nav-link">
+                        <i class="bi bi-clipboard2-check app-nav-icon" aria-hidden="true"></i>
+                        <span th:text="#{nav.ims.audits}">ممیزی داخلی و خارجی</span>
+                    </a>
+                    <a sec:authorize="hasAuthority('IMS_CAPA_PAGE') || hasAuthority('ADMIN')"
+                       th:href="@{/ims/capa}" class="app-nav-link">
+                        <i class="bi bi-wrench-adjustable-circle app-nav-icon" aria-hidden="true"></i>
+                        <span th:text="#{nav.ims.capa}">اقدامات اصلاحی و بهبود (CAPA)</span>
+                    </a>
+                    <a sec:authorize="hasAuthority('IMS_DOCUMENT_PAGE') || hasAuthority('ADMIN')"
+                       th:href="@{/ims/documents}" class="app-nav-link">
+                        <i class="bi bi-file-earmark-lock2 app-nav-icon" aria-hidden="true"></i>
+                        <span th:text="#{nav.ims.documents}">اسناد کنترل‌شده</span>
+                    </a>
+                    <a sec:authorize="hasAuthority('IMS_DOCUMENT_PAGE') || hasAuthority('ADMIN')"
+                       th:href="@{/ims/templates}" class="app-nav-link">
+                        <i class="bi bi-file-earmark-word app-nav-icon" aria-hidden="true"></i>
+                        <span th:text="#{nav.ims.templates}">فرم‌ساز و قالب‌های Word</span>
+                    </a>
+                    <a sec:authorize="hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')"
+                       th:href="@{/ims/settings/org-units}" class="app-nav-link">
+                        <i class="bi bi-building app-nav-icon" aria-hidden="true"></i>
+                        <span th:text="#{nav.ims.settings.orgUnits}">واحدهای سازمانی</span>
+                    </a>
+                    <a sec:authorize="hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')"
+                       th:href="@{/ims/settings/standards}" class="app-nav-link">
+                        <i class="bi bi-award app-nav-icon" aria-hidden="true"></i>
+                        <span th:text="#{nav.ims.settings.standards}">استانداردها و بندها</span>
+                    </a>
+                    <a sec:authorize="hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')"
+                       th:href="@{/ims/settings/lookups}" class="app-nav-link">
+                        <i class="bi bi-calendar3 app-nav-icon" aria-hidden="true"></i>
+                        <span th:text="#{nav.ims.settings.lookups}">داده‌های پایه و تقویم</span>
+                    </a>
+                </div>
             </section>
 
             <section sec:authorize="hasAuthority('GET_ALL_USER_PAGE') || hasAuthority('GET_ALL_ROLE_PAGE') || hasAuthority('GET_ALL_API_KEY_PAGE') || hasAuthority('UPLOAD_POLICY_PAGE') || hasAuthority('CONTENT_KIND_PAGE') || hasAuthority('TAG_GROUP_PAGE') || hasAuthority('FOLDER_CLASSES_PAGE') || hasAuthority('GENERAL_SETTINGS_PAGE') || hasAuthority('LOCKED_SIGN_INS_PAGE') || hasAuthority('ONLINE_USERS_PAGE') || hasAuthority('SIGN_IN_HISTORY_PAGE') || hasAuthority('CONTENT_EXTRACTION_PAGE') || hasAuthority('WEBHOOKS_PAGE') || hasAuthority('ADMIN')"

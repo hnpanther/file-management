@@ -1,0 +1,73 @@
+package com.hnp.filemanagement.ims;
+
+import com.hnp.filemanagement.identity.domain.PermissionEnum;
+import com.hnp.filemanagement.identity.domain.Role;
+import com.hnp.filemanagement.identity.domain.User;
+import com.hnp.filemanagement.identity.persistence.RoleRepository;
+import com.hnp.filemanagement.identity.persistence.UserRepository;
+import com.hnp.filemanagement.identity.security.UserDetailsImpl;
+import com.hnp.filemanagement.support.DatabaseSupport;
+import com.hnp.filemanagement.support.TestData;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+
+import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.containsString;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * Verifies that disabling {@code filemanagement.ims.enabled=false} hides the IMS sidebar section
+ * and returns 404 on every {@code /ims/**} route (roadmap 8.13 #10, NFR-19).
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@Transactional
+@TestPropertySource(properties = "filemanagement.ims.enabled=false")
+class ImsDisabledToggleTest extends DatabaseSupport {
+
+    @Autowired private MockMvc mockMvc;
+    @Autowired private UserRepository userRepository;
+    @Autowired private RoleRepository roleRepository;
+
+    @Test
+    @DisplayName("IMS routes return 404 and sidebar hides IMS menu when filemanagement.ims.enabled=false")
+    void imsDisabledReturns404AndHidesMenu() throws Exception {
+        Role adminRole = roleRepository.findByRoleNameIgnoreCase("ADMIN")
+                .orElseGet(() -> roleRepository.save(TestData.role("ADMIN")));
+        User admin = TestData.user();
+        admin.setUsername("imsoff" + TestData.nextSequence());
+        admin.getRoles().add(adminRole);
+        admin = userRepository.save(admin);
+
+        UserDetailsImpl principal = new UserDetailsImpl();
+        principal.setId(admin.getId());
+        principal.setUsername(admin.getUsername());
+        principal.setPassword("x");
+        principal.setEnabled(1);
+        principal.setState(0);
+        principal.setLoginType(0);
+        principal.setPermissions(List.of(PermissionEnum.ADMIN));
+
+        mockMvc.perform(get("/ims").with(user(principal)).accept(MediaType.TEXT_HTML))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/ims/audits").with(user(principal)).accept(MediaType.TEXT_HTML))
+                .andExpect(status().isNotFound());
+
+        // Host pages still work identically without the IMS sidebar section
+        mockMvc.perform(get("/notifications").with(user(principal)).accept(MediaType.TEXT_HTML))
+                .andExpect(status().isOk())
+                .andExpect(content().string(not(containsString("id=\"nav-section-ims\""))));
+    }
+}

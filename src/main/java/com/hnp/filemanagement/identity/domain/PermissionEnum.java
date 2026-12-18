@@ -392,7 +392,70 @@ public enum PermissionEnum {
     API_SEARCH_METADATA,
 
 //    ContentSearchApi @GetMapping("content-search")  - files by the text in them, each with the pages it matched on (2.15.0)
-    API_SEARCH_FILE_CONTENTS
+    API_SEARCH_FILE_CONTENTS,
+
+    // ===================================================================================================
+    // IMS Module — Integrated Management System (roadmap Phase 8) =======================================
+
+    // ImsDashboardController @GetMapping("/ims")
+    IMS_DASHBOARD_PAGE,
+
+    // ImsDashboardController @GetMapping("/ims/inbox")
+    IMS_INBOX_PAGE,
+
+    // ImsTaskController @PostMapping("/ims/tasks/{externalId}/**")
+    IMS_TASK_ACTION,
+
+    // ImsAuditController @GetMapping("/ims/audits/**")
+    IMS_AUDIT_PAGE,
+
+    // ImsAuditController @PostMapping("/ims/audits", sessions, report)
+    IMS_AUDIT_MANAGE,
+
+    // ImsAuditController @PostMapping("/ims/audits/{id}/approve", report approve)
+    IMS_AUDIT_APPROVE,
+
+    // ImsAuditController @PostMapping("/ims/audits/sessions/{id}/findings/**")
+    IMS_FINDING_MANAGE,
+
+    // ImsAuditController @PostMapping("/ims/audits/findings/{id}/approve|return")
+    IMS_FINDING_APPROVE,
+
+    // Confidentiality gate for IMS records marked CONFIDENTIAL (roadmap 8.14)
+    IMS_READ_CONFIDENTIAL,
+
+    // Confidentiality gate for IMS records marked HIGHLY_CONFIDENTIAL (roadmap 8.14)
+    IMS_READ_HIGHLY_CONFIDENTIAL,
+
+    // ImsCapaController @GetMapping("/ims/capa/**")
+    IMS_CAPA_PAGE,
+
+    // ImsCapaController @PostMapping("/ims/capa/**")
+    IMS_CAPA_MANAGE,
+
+    // ImsCapaController @PostMapping("/ims/capa/tasks/{id}/verify")
+    IMS_CAPA_VERIFY,
+
+    // ImsCapaController @PostMapping("/ims/capa/{id}/effectiveness")
+    IMS_CAPA_EFFECTIVENESS,
+
+    // ImsDocumentController @GetMapping("/ims/documents/**") & ImsFormTemplateController @GetMapping("/ims/templates/**")
+    IMS_DOCUMENT_PAGE,
+
+    // ImsDocumentController @PostMapping("/ims/documents", revisions, links)
+    IMS_DOCUMENT_MANAGE,
+
+    // ImsDocumentController @PostMapping("/ims/documents/{id}/revisions/{revId}/approve|publish|obsolete")
+    IMS_DOCUMENT_PUBLISH,
+
+    // ImsFormTemplateController @PostMapping("/ims/templates/**")
+    IMS_FORM_TEMPLATE_MANAGE,
+
+    // ImsFormTemplateController @PostMapping("/ims/templates/{id}/submit")
+    IMS_FORM_SUBMIT,
+
+    // ImsSettingsController @GetMapping/@PostMapping("/ims/settings/**")
+    IMS_SETTINGS_MANAGE
 
     // ===================================================================================================
 

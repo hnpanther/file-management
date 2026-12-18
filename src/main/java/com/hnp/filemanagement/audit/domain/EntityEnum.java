@@ -43,7 +43,17 @@ public enum EntityEnum {
     FolderClass("folder_class"),
     RoleClassGrant("role_class_grant"),
     TrashEntry("trash_entry"),
-    Webhook("webhook")
+    Webhook("webhook"),
+    OrgUnit("org_unit"),
+    WorkTask("work_task"),
+    ImsStandard("ims_standard"),
+    ImsAuditProgramme("ims_audit_programme"),
+    ImsAuditSession("ims_audit_session"),
+    ImsFinding("ims_finding"),
+    ImsActionCase("ims_action_case"),
+    ImsControlledDocument("ims_controlled_document"),
+    ImsFormTemplate("ims_form_template"),
+    ImsFormSubmission("ims_form_submission")
     ;
 
 

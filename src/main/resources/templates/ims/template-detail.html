@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl" xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+    <th:block th:replace="~{fragments.html :: head-assets}"></th:block>
+    <title th:text="${template.title() + ' — قالب فرم و Word'}">قالب فرم</title>
+</head>
+<body>
+<div th:replace="~{navbar.html :: navbar}"></div>
+<main class="container-fluid app-content workspace-page">
+    <header class="page-header">
+        <div>
+            <div class="page-kicker technical" dir="ltr" th:text="${template.templateKey() + ' · ' + template.documentType()}"></div>
+            <h1 th:text="${template.title()}"></h1>
+            <p class="page-description" th:text="${template.description()}"></p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+            <a th:if="${latestVersion != null}"
+               th:href="@{/ims/templates/versions/{id}/starter.docx(id=${latestVersion.externalId()})}"
+               class="btn btn-outline-secondary btn-sm">
+                <i class="bi bi-file-earmark-word" aria-hidden="true"></i>
+                <span>دانلود قالب نمونه Word با فیلدهای فرم</span>
+            </a>
+            <a th:href="@{/ims/templates}" class="btn btn-outline-secondary btn-sm">بازگشت</a>
+        </div>
+    </header>
+
+    <div th:if="${imsSuccess != null}" class="alert alert-success" role="status" th:text="${imsSuccess}"></div>
+    <div th:if="${imsError != null}" class="alert alert-warning" role="alert" th:text="${imsError}"></div>
+
+    <!-- Fill & Generate Word Document (when a published version exists) -->
+    <section th:if="${publishedVersion != null}"
+             sec:authorize="hasAuthority('IMS_FORM_SUBMIT') || hasAuthority('ADMIN')"
+             class="card mb-5 border-brand-200">
+        <div class="card-body">
+            <div class="section-heading">
+                <i class="bi bi-file-earmark-word text-brand-700" aria-hidden="true"></i>
+                <div>
+                    <h2>تکمیل فرم و تولید خودکار سند Word (نسخه منتشرشده <span th:text="${'v' + publishedVersion.versionNumber()}"></span>)</h2>
+                    <p>مقادیر فرم را وارد کنید تا فایل Word بر اساس قالب تکمیل شده و در پوشه DMS ذخیره شود.</p>
+                </div>
+            </div>
+            <form th:action="@{/ims/templates/{id}/submit(id=${template.externalId()})}" method="post" class="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <div class="md:col-span-2">
+                    <label class="text-xs font-medium">عنوان سند / فرم *</label>
+                    <input type="text" name="title" required class="form-control" placeholder="مثلاً صورتجلسه کمیته کیفیت — آذر ۱۴۰۵">
+                </div>
+                <div>
+                    <label class="text-xs font-medium">پوشه مقصد در DMS</label>
+                    <select name="targetFolderId" class="form-control">
+                        <option value="">— پوشه پیش‌فرض قالب —</option>
+                        <option th:each="f : ${writableFolders}" th:value="${f.id()}"
+                                th:selected="${template.targetFolderId() != null and template.targetFolderId() == f.id()}"
+                                th:text="${f.pathLabel()}"></option>
+                    </select>
+                </div>
+                <div>
+                    <label class="text-xs font-medium">اتصال به سند کنترل‌شده (اختیاری)</label>
+                    <select name="controlledDocumentId" class="form-control">
+                        <option value="">— بدون اتصال —</option>
+                        <option th:each="d : ${controlledDocs}" th:value="${d.id()}" th:text="${d.code() + ' — ' + d.title()}"></option>
+                    </select>
+                </div>
+
+                <th:block th:each="f : ${publishedVersion.fields()}">
+                    <div th:if="${f.type() != 'repeating_group'}"
+                         th:classappend="${f.type() == 'textarea'} ? 'md:col-span-2' : ''">
+                        <label class="text-xs font-medium">
+                            <span th:text="${f.label()}"></span>
+                            <span th:if="${f.required()}" class="text-red-600">*</span>
+                            <code class="ms-1 text-[0.7rem] text-ink-400" dir="ltr" th:text="${'{{' + f.key() + '}}'}"></code>
+                        </label>
+                        <input th:if="${f.type() == 'text'}" type="text" th:name="${'field_' + f.key()}"
+                               th:required="${f.required()}" class="form-control">
+                        <input th:if="${f.type() == 'number'}" type="number" step="any" th:name="${'field_' + f.key()}"
+                               th:required="${f.required()}" class="form-control technical" dir="ltr">
+                        <textarea th:if="${f.type() == 'textarea'}" rows="3" th:name="${'field_' + f.key()}"
+                                  th:required="${f.required()}" class="form-control"></textarea>
+                        <select th:if="${f.type() == 'select'}" th:name="${'field_' + f.key()}"
+                                th:required="${f.required()}" class="form-control">
+                            <option value="">— انتخاب کنید —</option>
+                            <option th:each="opt : ${f.options()}" th:value="${opt}" th:text="${opt}"></option>
+                        </select>
+                        <div th:if="${f.type() == 'jalali_date'}">
+                            <th:block th:replace="~{fragments.html :: jalali-date-picker('fld-' + ${f.key()}, 'field_' + ${f.key()}, '')}"></th:block>
+                        </div>
+                        <label th:if="${f.type() == 'checkbox'}" class="flex items-center gap-2 mt-1 text-sm">
+                            <input type="checkbox" th:name="${'field_' + f.key()}" value="true">
+                            <span th:text="${f.label()}"></span>
+                        </label>
+                    </div>
+                    <div th:if="${f.type() == 'repeating_group'}" class="md:col-span-2">
+                        <label class="text-xs font-medium">
+                            <span th:text="${f.label()}"></span>
+                            <code class="ms-1 text-[0.7rem] text-ink-400" dir="ltr" th:text="${'{{#' + f.key() + '}}...{{/' + f.key() + '}}'}"></code>
+                        </label>
+                        <textarea th:name="${'group_' + f.key()}" rows="3" dir="ltr" class="form-control technical text-xs"
+                                  placeholder='[{"col1":"مقدار ۱","col2":"مقدار ۲"}]'></textarea>
+                    </div>
+                </th:block>
+
+                <div class="md:col-span-2">
+                    <button type="submit" class="btn btn-primary">
+                        <i class="bi bi-file-earmark-word" aria-hidden="true"></i>
+                        <span>ثبت فرم و تولید فایل Word در DMS</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </section>
+
+    <!-- Authoring: Schema Editor + Word .docx Template Upload + Publish -->
+    <div sec:authorize="hasAuthority('IMS_FORM_TEMPLATE_MANAGE') || hasAuthority('ADMIN')"
+         class="grid grid-cols-1 gap-5 lg:grid-cols-2 mb-5">
+        <section class="card">
+            <div class="card-body">
+                <h2 class="mb-2 text-base font-semibold">۱. تعریف ساختار فیلدهای فرم (JSON Schema)</h2>
+                <p class="field-hint mb-3">انواع مجاز فیلدها: <code>text</code>، <code>textarea</code>، <code>number</code>، <code>jalali_date</code>، <code>select</code>، <code>checkbox</code>، <code>repeating_group</code>. ویرایش روی نسخه منتشرشده به‌صورت خودکار نسخه پیش‌نویس جدید می‌سازد.</p>
+                <form th:action="@{/ims/templates/{id}/schema(id=${template.externalId()})}" method="post" class="flex flex-col gap-3">
+                    <textarea name="schemaJson" rows="10" dir="ltr" class="form-control technical text-xs"
+                              th:text="${latestVersion != null ? latestVersion.schemaJson() : ''}"></textarea>
+                    <button type="submit" class="btn btn-primary btn-sm self-start">ذخیره ساختار فرم</button>
+                </form>
+            </div>
+        </section>
+
+        <section class="card" th:if="${latestVersion != null}">
+            <div class="card-body flex flex-col gap-4">
+                <div>
+                    <h2 class="mb-2 text-base font-semibold">۲. قالب Word (.docx) برای نسخه <span th:text="${'v' + latestVersion.versionNumber()}"></span>
+                        <span class="badge ms-1" th:classappend="${latestVersion.status() == 'PUBLISHED'} ? 'badge-success' : ''" th:text="${latestVersion.status()}"></span>
+                    </h2>
+                    <p class="field-hint">در فایل Word خود از تگ‌های <code>{{field_key}}</code> و برای ردیف‌های جدولی از <code>{{#group}}...{{/group}}</code> استفاده کنید. تگ‌های سیستمی خودکار: <code>{{submission_code}}</code>، <code>{{submission_title}}</code>، <code>{{submitted_by}}</code>، <code>{{submitted_date_jalali}}</code>.</p>
+                </div>
+
+                <form th:if="${latestVersion.status() == 'DRAFT'}"
+                      th:action="@{/ims/templates/{t}/versions/{v}/docx(t=${template.externalId()},v=${latestVersion.externalId()})}"
+                      method="post" enctype="multipart/form-data" class="flex flex-col gap-2">
+                    <input type="file" name="docxFile" accept=".docx" required class="form-control">
+                    <select name="targetFolderId" class="form-control">
+                        <option value="">— پوشه پیش‌فرض قالب —</option>
+                        <option th:each="f : ${writableFolders}" th:value="${f.id()}"
+                                th:selected="${template.targetFolderId() != null and template.targetFolderId() == f.id()}"
+                                th:text="${f.pathLabel()}"></option>
+                    </select>
+                    <button type="submit" class="btn btn-secondary btn-sm self-start">بارگذاری قالب Word (.docx)</button>
+                </form>
+
+                <div th:if="${latestVersion.docxTemplateRef() != null and latestVersion.docxTemplateRef().accessible()}" class="text-xs">
+                    فایل قالب فعلی:
+                    <a th:href="@{/files/file-info/{id}(id=${latestVersion.docxTemplateRef().fileInfoId()})}"
+                       class="text-brand-700 font-medium" th:text="${latestVersion.docxTemplateRef().fileName()}"></a>
+                </div>
+
+                <div th:if="${!#lists.isEmpty(latestVersion.detectedPlaceholders())}" class="text-xs">
+                    <div class="font-medium mb-1">فیلدهای شناسایی‌شده در قالب Word:</div>
+                    <div class="flex flex-wrap gap-1" dir="ltr">
+                        <code th:each="ph : ${latestVersion.detectedPlaceholders()}" class="badge" th:text="${'{{' + ph + '}}'}"></code>
+                    </div>
+                </div>
+
+                <form th:if="${latestVersion.status() == 'DRAFT'}"
+                      th:action="@{/ims/templates/{t}/versions/{v}/publish(t=${template.externalId()},v=${latestVersion.externalId()})}"
+                      method="post" class="border-t border-ink-100 pt-3">
+                    <button type="submit" class="btn btn-primary btn-sm">انتشار این نسخه (Publish)</button>
+                </form>
+            </div>
+        </section>
+    </div>
+</main>
+<th:block th:replace="~{fragments.html :: scripts}"></th:block>
+</body>
+</html>

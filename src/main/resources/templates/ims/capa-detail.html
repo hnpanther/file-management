@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl" xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+    <th:block th:replace="~{fragments.html :: head-assets}"></th:block>
+    <title th:text="${actionCase.code() + ' — ' + actionCase.title()}">پرونده CAPA</title>
+</head>
+<body>
+<div th:replace="~{navbar.html :: navbar}"></div>
+<main class="container-fluid app-content workspace-page">
+    <header class="page-header">
+        <div>
+            <div class="page-kicker technical" dir="ltr" th:text="${actionCase.code() + ' · ' + actionCase.caseType() + ' · ' + actionCase.severity()}"></div>
+            <h1 th:text="${actionCase.title()}"></h1>
+            <p class="page-description" th:text="${actionCase.problemStatement()}"></p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+            <span class="badge badge-success" th:text="${actionCase.status()}"></span>
+            <a th:href="@{/ims/capa}" class="btn btn-outline-secondary btn-sm">بازگشت</a>
+        </div>
+    </header>
+
+    <div th:if="${imsSuccess != null}" class="alert alert-success" role="status" th:text="${imsSuccess}"></div>
+    <div th:if="${imsError != null}" class="alert alert-warning" role="alert" th:text="${imsError}"></div>
+
+    <div class="grid grid-cols-1 gap-5 lg:grid-cols-2 mb-5">
+        <section class="card">
+            <div class="card-body">
+                <h2 class="mb-3 text-base font-semibold">تحلیل علل ریشه‌ای (Root Cause Analysis)</h2>
+                <form sec:authorize="hasAuthority('IMS_CAPA_MANAGE') || hasAuthority('ADMIN')"
+                      th:action="@{/ims/capa/{id}/root-causes(id=${actionCase.externalId()})}" method="post" class="flex flex-col gap-2 mb-4">
+                    <select name="method" class="form-control">
+                        <option value="5-WHY">تکنیک ۵ چرا (5-Why)</option>
+                        <option value="FISHBONE">نمودار استخوان ماهی (Ishikawa)</option>
+                        <option value="FAULT-TREE">درخت خطا (FTA)</option>
+                        <option value="OTHER">سایر روش‌ها</option>
+                    </select>
+                    <textarea name="analysisText" required rows="2" class="form-control" placeholder="شرح تحلیل ریشه‌ای..."></textarea>
+                    <button type="submit" class="btn btn-primary btn-sm self-start">ثبت تحلیل ریشه‌ای</button>
+                </form>
+                <ul class="divide-y divide-ink-100 text-sm">
+                    <li th:each="rc : ${rootCauses}" class="py-2">
+                        <div class="flex items-center justify-between text-xs text-ink-500">
+                            <span class="badge" th:text="${rc.method()}"></span>
+                            <span th:text="${rc.authorName()}"></span>
+                        </div>
+                        <p class="mt-1 text-ink-800" th:text="${rc.analysisText()}"></p>
+                    </li>
+                </ul>
+            </div>
+        </section>
+
+        <section class="card">
+            <div class="card-body">
+                <h2 class="mb-3 text-base font-semibold">ارزیابی اثربخشی (Effectiveness Assessment)</h2>
+                <form sec:authorize="hasAuthority('IMS_CAPA_EFFECTIVENESS') || hasAuthority('ADMIN')"
+                      th:action="@{/ims/capa/{id}/effectiveness(id=${actionCase.externalId()})}" method="post" class="flex flex-col gap-2 mb-4">
+                    <div class="grid grid-cols-2 gap-2">
+                        <select name="decision" class="form-control">
+                            <option value="EFFECTIVE">اثربخش (بستن پرونده)</option>
+                            <option value="INEFFECTIVE">غیراثربخش (بازگشایی پرونده)</option>
+                            <option value="NEEDS_REVIEW">نیازمند بررسی مجدد</option>
+                        </select>
+                        <input type="number" name="scorePercent" min="0" max="100" class="form-control technical" dir="ltr" placeholder="امتیاز ۰ تا ۱۰۰">
+                    </div>
+                    <input type="text" name="criteria" class="form-control" th:value="${actionCase.effectivenessCriteria()}" placeholder="معیار ارزیابی">
+                    <textarea name="notes" rows="2" class="form-control" placeholder="شواهد و توضیحات ارزیابی اثربخشی"></textarea>
+                    <button type="submit" class="btn btn-primary btn-sm self-start">ثبت نتیجه اثربخشی</button>
+                </form>
+                <ul class="divide-y divide-ink-100 text-sm">
+                    <li th:each="ea : ${assessments}" class="py-2">
+                        <div class="flex items-center justify-between">
+                            <span class="badge" th:classappend="${ea.decision() == 'EFFECTIVE'} ? 'badge-success' : 'badge-danger'"
+                                  th:text="${'دور ' + ea.roundNumber() + ': ' + ea.decision() + (ea.scorePercent() != null ? ' (' + ea.scorePercent() + '%)' : '')}"></span>
+                            <span class="text-xs text-ink-500" th:text="${ea.assessorName()}"></span>
+                        </div>
+                        <p th:if="${ea.notes() != null}" class="mt-1 text-xs text-ink-700" th:text="${ea.notes()}"></p>
+                    </li>
+                </ul>
+            </div>
+        </section>
+    </div>
+
+    <section class="card mb-5">
+        <div class="card-body">
+            <h2 class="mb-3 text-base font-semibold">وظایف اقدام اصلاحی و صحه‌سنجی مستقل</h2>
+            <form sec:authorize="hasAuthority('IMS_CAPA_MANAGE') || hasAuthority('ADMIN')"
+                  th:action="@{/ims/capa/{id}/tasks(id=${actionCase.externalId()})}" method="post" class="grid grid-cols-1 gap-2 md:grid-cols-4 mb-4">
+                <input type="text" name="title" required class="form-control md:col-span-2" placeholder="شرح اقدام اصلاحی">
+                <select name="assigneeUserId" class="form-control">
+                    <option th:each="u : ${users}" th:value="${u.id()}" th:text="${'مجری: ' + u.displayLabel()}"></option>
+                </select>
+                <select name="verifierUserId" class="form-control">
+                    <option th:each="u : ${users}" th:value="${u.id()}" th:text="${'صحه‌سنج مستقل: ' + u.displayLabel()}"></option>
+                </select>
+                <div>
+                    <th:block th:replace="~{fragments.html :: jalali-date-picker('task-due', 'dueDate', '')}"></th:block>
+                </div>
+                <select name="priority" class="form-control">
+                    <option value="MEDIUM">اولویت متوسط</option>
+                    <option value="HIGH">بالا</option>
+                    <option value="CRITICAL">بحرانی</option>
+                    <option value="LOW">کم</option>
+                </select>
+                <input type="text" name="description" class="form-control md:col-span-2" placeholder="توضیحات تکمیلی">
+                <div class="md:col-span-4">
+                    <button type="submit" class="btn btn-primary btn-sm">افزودن وظیفه اقدام</button>
+                </div>
+            </form>
+
+            <table th:if="${!#lists.isEmpty(tasks)}" class="table table-sm">
+                <thead><tr><th>عنوان وظیفه</th><th>مجری</th><th>صحه‌سنج</th><th>مهلت</th><th>وضعیت</th><th>عملیات</th></tr></thead>
+                <tbody>
+                <tr th:each="t : ${tasks}">
+                    <td th:text="${t.title()}"></td>
+                    <td th:text="${t.assigneeName()}"></td>
+                    <td th:text="${t.verifierName()}"></td>
+                    <td class="technical text-xs" dir="ltr" th:text="${@jalali.format(t.currentDueAt())}"></td>
+                    <td><span class="badge" th:classappend="${t.status().name() == 'VERIFIED'} ? 'badge-success' : ''" th:text="${t.status()}"></span></td>
+                    <td>
+                        <form th:if="${t.status().name() == 'OPEN' or t.status().name() == 'IN_PROGRESS' or t.status().name() == 'RETURNED'}"
+                              th:action="@{/ims/tasks/{id}/submit(id=${t.externalId()})}" method="post" class="inline">
+                            <input type="hidden" name="returnTo" th:value="${'/ims/capa/' + actionCase.externalId()}">
+                            <button type="submit" class="btn btn-sm btn-outline-secondary">ثبت انجام</button>
+                        </form>
+                        <form th:if="${t.status().name() == 'SUBMITTED'}"
+                              sec:authorize="hasAuthority('IMS_CAPA_VERIFY') || hasAuthority('ADMIN')"
+                              th:action="@{/ims/tasks/{id}/verify(id=${t.externalId()})}" method="post" class="inline">
+                            <input type="hidden" name="returnTo" th:value="${'/ims/capa/' + actionCase.externalId()}">
+                            <button type="submit" name="approved" value="true" class="btn btn-sm btn-primary">صحه‌سنجی</button>
+                        </form>
+                    </td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="card" th:if="${!#lists.isEmpty(events)}">
+        <div class="card-body">
+            <h2 class="mb-3 text-base font-semibold">تاریخچه غیرقابل تغییر پرونده</h2>
+            <table class="table table-sm">
+                <thead><tr><th>زمان</th><th>فرمان</th><th>وضعیت</th><th>کاربر</th><th>توضیح</th></tr></thead>
+                <tbody>
+                <tr th:each="ev : ${events}">
+                    <td class="technical text-xs" dir="ltr" th:text="${@jalali.format(ev.createdAt())}"></td>
+                    <td class="technical text-xs" th:text="${ev.command()}"></td>
+                    <td class="technical text-xs" th:text="${(ev.fromState() != null ? ev.fromState() + ' → ' : '') + ev.toState()}"></td>
+                    <td th:text="${ev.actorName()}"></td>
+                    <td th:text="${ev.reason()}"></td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+</main>
+<th:block th:replace="~{fragments.html :: scripts}"></th:block>
+</body>
+</html>

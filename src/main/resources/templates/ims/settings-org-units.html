@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl" xmlns="http://www.w3.org/1999/xhtml" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <th:block th:replace="~{fragments.html :: head-assets}"></th:block>
+    <title th:text="#{nav.ims.settings.orgUnits}">واحدهای سازمانی و دسترسی واحد</title>
+</head>
+<body>
+<div th:replace="~{navbar.html :: navbar}"></div>
+<main class="container-fluid app-content workspace-page">
+    <header class="page-header">
+        <div>
+            <div class="page-kicker" th:text="#{nav.section.ims}">سامانه مدیریت یکپارچه (IMS)</div>
+            <h1 th:text="#{nav.ims.settings.orgUnits}">واحدهای سازمانی و دسترسی واحد</h1>
+            <p class="page-description">ساختار درختی واحدهای سازمانی (CORE-01)، انتساب کاربران و مجوزهای دسترسی نقش‌ها به محدوده واحدها.</p>
+        </div>
+    </header>
+
+    <div th:if="${imsSuccess != null}" class="alert alert-success" role="status" th:text="${imsSuccess}"></div>
+    <div th:if="${imsError != null}" class="alert alert-warning" role="alert" th:text="${imsError}"></div>
+
+    <div class="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <section class="card">
+            <div class="card-body">
+                <h2 class="mb-3 text-base font-semibold">ایجاد واحد سازمانی</h2>
+                <form th:action="@{/ims/settings/org-units}" method="post" class="flex flex-col gap-3">
+                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div>
+                            <label class="text-xs font-medium">کد واحد (لاتین)</label>
+                            <input type="text" name="code" required class="form-control technical" dir="ltr" placeholder="QLT">
+                        </div>
+                        <div>
+                            <label class="text-xs font-medium">نام واحد</label>
+                            <input type="text" name="name" required class="form-control" placeholder="تضمین کیفیت">
+                        </div>
+                    </div>
+                    <div>
+                        <label class="text-xs font-medium">واحد والد (اختیاری)</label>
+                        <select name="parentId" class="form-control">
+                            <option value="">— ریشه سازمان —</option>
+                            <option th:each="u : ${units}" th:value="${u.id()}" th:text="${u.code() + ' — ' + u.name()}"></option>
+                        </select>
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-sm self-start">ثبت واحد سازمانی</button>
+                </form>
+
+                <h3 class="mt-5 mb-2 text-sm font-semibold">فهرست واحدها</h3>
+                <table class="table table-sm">
+                    <thead><tr><th>کد</th><th>نام</th><th>مسیر</th><th>وضعیت</th><th>عملیات</th></tr></thead>
+                    <tbody>
+                    <tr th:each="u : ${units}">
+                        <td class="technical" dir="ltr" th:text="${u.code()}"></td>
+                        <td th:text="${u.name()}"></td>
+                        <td class="technical text-xs" dir="ltr" th:text="${u.path()}"></td>
+                        <td><span class="badge" th:classappend="${u.active()} ? 'badge-success' : ''" th:text="${u.active()} ? 'فعال' : 'غیرفعال'"></span></td>
+                        <td>
+                            <form th:action="@{/ims/settings/org-units/{id}/toggle(id=${u.id()})}" method="post" class="inline">
+                                <input type="hidden" name="name" th:value="${u.name()}">
+                                <input type="hidden" name="active" th:value="${!u.active()}">
+                                <button type="submit" class="btn btn-sm btn-outline-secondary" th:text="${u.active()} ? 'غیرفعال‌سازی' : 'فعال‌سازی'"></button>
+                            </form>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="flex flex-col gap-5">
+            <div class="card">
+                <div class="card-body">
+                    <h2 class="mb-3 text-base font-semibold">انتساب کاربر به واحد سازمانی</h2>
+                    <form th:action="@{/ims/settings/org-units/assign-user}" method="post" class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                        <select name="userId" class="form-control" required>
+                            <option th:each="u : ${users}" th:value="${u.id()}" th:text="${u.displayLabel()}"></option>
+                        </select>
+                        <select name="orgUnitId" class="form-control">
+                            <option value="">— بدون واحد —</option>
+                            <option th:each="ou : ${units}" th:value="${ou.id()}" th:text="${ou.code() + ' — ' + ou.name()}"></option>
+                        </select>
+                        <button type="submit" class="btn btn-primary btn-sm">ذخیره انتساب</button>
+                    </form>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-body">
+                    <h2 class="mb-3 text-base font-semibold">مجوز دسترسی نقش‌ها به واحدهای سازمانی (IMS Scope)</h2>
+                    <form th:action="@{/ims/settings/org-units/grants}" method="post" class="flex flex-col gap-3">
+                        <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                            <select name="roleId" class="form-control" required>
+                                <option th:each="r : ${roles}" th:value="${r.id()}" th:text="${r.roleName()}"></option>
+                            </select>
+                            <select name="orgUnitId" class="form-control" required>
+                                <option th:each="ou : ${units}" th:value="${ou.id()}" th:text="${ou.code() + ' — ' + ou.name()}"></option>
+                            </select>
+                            <select name="verb" class="form-control">
+                                <option value="READ">READ (مشاهده)</option>
+                                <option value="WRITE">WRITE (مشاهده و ویرایش)</option>
+                            </select>
+                        </div>
+                        <label class="flex items-center gap-2 text-xs">
+                            <input type="checkbox" name="includeBelow" value="true" checked>
+                            <span>شامل زیرواحدها نیز باشد</span>
+                        </label>
+                        <button type="submit" class="btn btn-primary btn-sm self-start">ثبت مجوز واحد</button>
+                    </form>
+
+                    <table class="table table-sm mt-4">
+                        <thead><tr><th>نقش</th><th>واحد</th><th>سطح</th><th>زیرواحدها</th><th></th></tr></thead>
+                        <tbody>
+                        <tr th:each="g : ${grants}">
+                            <td th:text="${g.roleName()}"></td>
+                            <td th:text="${g.orgUnitCode() + ' — ' + g.orgUnitName()}"></td>
+                            <td class="technical" th:text="${g.verb()}"></td>
+                            <td th:text="${g.includeBelow()} ? 'بله' : 'خیر'"></td>
+                            <td>
+                                <form th:action="@{/ims/settings/org-units/grants/{id}/delete(id=${g.id()})}" method="post" class="inline">
+                                    <button type="submit" class="btn btn-sm btn-danger-outline">حذف</button>
+                                </form>
+                            </td>
+                        </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+    </div>
+</main>
+<th:block th:replace="~{fragments.html :: scripts}"></th:block>
+</body>
+</html>

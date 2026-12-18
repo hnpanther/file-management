@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl" xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+    <th:block th:replace="~{fragments.html :: head-assets}"></th:block>
+    <title th:text="#{nav.ims.documents}">اسناد کنترل‌شده</title>
+</head>
+<body>
+<div th:replace="~{navbar.html :: navbar}"></div>
+<main class="container-fluid app-content workspace-page">
+    <header class="page-header">
+        <div>
+            <div class="page-kicker" th:text="#{nav.section.ims}">سامانه مدیریت یکپارچه (IMS)</div>
+            <h1 th:text="#{nav.ims.documents}">فهرست اسناد کنترل‌شده (ISO 9001 §7.5)</h1>
+            <p class="page-description">کدگذاری یکتای سیستمی اسناد (روش اجرایی، دستورالعمل، آیین‌نامه، فرم)، چرخه نافذسازی و منسوخ‌سازی نسخه‌ها و بازنگری دوره‌ای.</p>
+        </div>
+    </header>
+
+    <div th:if="${imsSuccess != null}" class="alert alert-success" role="status" th:text="${imsSuccess}"></div>
+    <div th:if="${imsError != null}" class="alert alert-warning" role="alert" th:text="${imsError}"></div>
+
+    <section sec:authorize="hasAuthority('IMS_DOCUMENT_MANAGE') || hasAuthority('ADMIN')" class="card mb-5">
+        <div class="card-body">
+            <h2 class="mb-3 text-base font-semibold">ثبت سند کنترل‌شده جدید</h2>
+            <form th:action="@{/ims/documents}" method="post" class="grid grid-cols-1 gap-3 md:grid-cols-3">
+                <select name="documentType" class="form-control">
+                    <option value="PR">PR — روش اجرایی (Procedure)</option>
+                    <option value="WI">WI — دستورالعمل کاری (Work Instruction)</option>
+                    <option value="BL">BL — آیین‌نامه (By-Law)</option>
+                    <option value="FR">FR — فرم (Form)</option>
+                    <option value="PL">PL — خط‌مشی (Policy)</option>
+                    <option value="ST">ST — استاندارد داخلی</option>
+                </select>
+                <input type="text" name="customCode" class="form-control technical" dir="ltr" placeholder="کد سند (خالی = صدور خودکار یکتا)">
+                <input type="number" name="reviewCycleMonths" class="form-control technical" dir="ltr" value="12" min="1" max="120" placeholder="دوره بازنگری (ماه)">
+                <input type="text" name="title" required class="form-control md:col-span-3" placeholder="عنوان سند کنترل‌شده">
+                <select name="ownerUnitId" class="form-control">
+                    <option value="">— واحد مالک سند —</option>
+                    <option th:each="u : ${units}" th:value="${u.id()}" th:text="${u.code() + ' — ' + u.name()}"></option>
+                </select>
+                <select name="folderId" class="form-control">
+                    <option value="">— پوشه DMS مرتبط (اختیاری) —</option>
+                    <option th:each="f : ${writableFolders}" th:value="${f.id()}" th:text="${f.pathLabel()}"></option>
+                </select>
+                <select name="confidentiality" class="form-control">
+                    <option value="ORDINARY">عادی</option>
+                    <option value="CONFIDENTIAL">محرمانه</option>
+                    <option value="HIGHLY_CONFIDENTIAL">به‌کلی محرمانه</option>
+                </select>
+                <div class="md:col-span-3">
+                    <button type="submit" class="btn btn-primary btn-sm">ثبت سند کنترل‌شده</button>
+                </div>
+            </form>
+        </div>
+    </section>
+
+    <section class="card">
+        <div class="card-body">
+            <p th:if="${#lists.isEmpty(documents)}" class="text-sm text-ink-500">هنوز سند کنترل‌شده‌ای ثبت نشده است.</p>
+            <table th:unless="${#lists.isEmpty(documents)}" class="table">
+                <thead><tr><th>کد یکتا</th><th>نوع</th><th>عنوان</th><th>واحد مالک</th><th>نسخه نافذ</th><th>بازنگری بعدی</th><th>وضعیت</th></tr></thead>
+                <tbody>
+                <tr th:each="d : ${documents}">
+                    <td class="technical" dir="ltr"><a th:href="@{/ims/documents/{id}(id=${d.externalId()})}" class="font-semibold text-brand-700" th:text="${d.code()}"></a></td>
+                    <td class="technical text-xs" th:text="${d.documentType()}"></td>
+                    <td><a th:href="@{/ims/documents/{id}(id=${d.externalId()})}" th:text="${d.title()}"></a></td>
+                    <td th:text="${d.ownerUnitName() != null ? d.ownerUnitName() : '-'}"></td>
+                    <td class="technical" dir="ltr" th:text="${d.effectiveRevisionLabel() != null ? d.effectiveRevisionLabel() : '-'}"></td>
+                    <td class="technical text-xs" dir="ltr" th:text="${d.nextReviewDate() != null ? @jalali.format(d.nextReviewDate()) : '-'}"></td>
+                    <td><span class="badge" th:classappend="${d.status() == 'ACTIVE'} ? 'badge-success' : (${d.status() == 'OBSOLETE'} ? 'badge-danger' : '')" th:text="${d.status()}"></span></td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+</main>
+<th:block th:replace="~{fragments.html :: scripts}"></th:block>
+</body>
+</html>

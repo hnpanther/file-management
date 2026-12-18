@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl" xmlns="http://www.w3.org/1999/xhtml" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <th:block th:replace="~{fragments.html :: head-assets}"></th:block>
+    <title th:text="#{nav.ims.settings.lookups}">داده‌های پایه و تقویم کاری</title>
+</head>
+<body>
+<div th:replace="~{navbar.html :: navbar}"></div>
+<main class="container-fluid app-content workspace-page">
+    <header class="page-header">
+        <div>
+            <div class="page-kicker" th:text="#{nav.section.ims}">سامانه مدیریت یکپارچه (IMS)</div>
+            <h1 th:text="#{nav.ims.settings.lookups}">داده‌های پایه و تقویم کاری</h1>
+            <p class="page-description">فهرست داده‌های پایه (کلید پایدار + عنوان فارسی) و روزهای تعطیل تقویم کاری برای محاسبه مهلت‌های کاری.</p>
+        </div>
+    </header>
+
+    <div th:if="${imsSuccess != null}" class="alert alert-success" role="status" th:text="${imsSuccess}"></div>
+    <div th:if="${imsError != null}" class="alert alert-warning" role="alert" th:text="${imsError}"></div>
+
+    <div class="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <section class="card">
+            <div class="card-body">
+                <h2 class="mb-3 text-base font-semibold">داده‌های پایه (Lookups)</h2>
+                <form th:action="@{/ims/settings/lookups}" method="post" class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <input type="text" name="category" required class="form-control technical" dir="ltr" placeholder="ROOT_CAUSE_METHOD">
+                    <input type="text" name="stableKey" required class="form-control technical" dir="ltr" placeholder="5_WHY">
+                    <input type="text" name="labelFa" required class="form-control" placeholder="تکنیک ۵ چرا">
+                    <input type="text" name="labelEn" class="form-control technical" dir="ltr" placeholder="5-Why Analysis">
+                    <button type="submit" class="btn btn-primary btn-sm sm:col-span-2">افزودن داده پایه</button>
+                </form>
+                <table class="table table-sm mt-4">
+                    <thead><tr><th>دسته</th><th>کلید</th><th>عنوان فارسی</th></tr></thead>
+                    <tbody>
+                    <tr th:each="l : ${lookups}">
+                        <td class="technical text-xs" dir="ltr" th:text="${l.category()}"></td>
+                        <td class="technical text-xs" dir="ltr" th:text="${l.stableKey()}"></td>
+                        <td th:text="${l.labelFa()}"></td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="card">
+            <div class="card-body">
+                <h2 class="mb-3 text-base font-semibold">تقویم کاری و تعطیلات رسمی</h2>
+                <form th:action="@{/ims/settings/holidays}" method="post" class="flex flex-col gap-3">
+                    <div>
+                        <label class="text-xs font-medium">تاریخ تعطیلی (شمسی)</label>
+                        <th:block th:replace="~{fragments.html :: jalali-date-picker('holidayDate', 'holidayDate', '')}"></th:block>
+                    </div>
+                    <input type="text" name="title" required class="form-control" placeholder="عنوان تعطیلی (مثلاً عید نوروز)">
+                    <button type="submit" class="btn btn-primary btn-sm self-start">ثبت روز تعطیل</button>
+                </form>
+                <table class="table table-sm mt-4">
+                    <thead><tr><th>تاریخ</th><th>عنوان</th><th></th></tr></thead>
+                    <tbody>
+                    <tr th:each="h : ${holidays}">
+                        <td class="technical" dir="ltr" th:text="${@jalali.format(h.holidayDate())}"></td>
+                        <td th:text="${h.title()}"></td>
+                        <td>
+                            <form th:action="@{/ims/settings/holidays/{id}/delete(id=${h.id()})}" method="post" class="inline">
+                                <button type="submit" class="btn btn-sm btn-danger-outline">حذف</button>
+                            </form>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </div>
+</main>
+<th:block th:replace="~{fragments.html :: scripts}"></th:block>
+</body>
+</html>

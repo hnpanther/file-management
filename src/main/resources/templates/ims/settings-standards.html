@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl" xmlns="http://www.w3.org/1999/xhtml" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <th:block th:replace="~{fragments.html :: head-assets}"></th:block>
+    <title th:text="#{nav.ims.settings.standards}">استانداردها و بندها</title>
+</head>
+<body>
+<div th:replace="~{navbar.html :: navbar}"></div>
+<main class="container-fluid app-content workspace-page">
+    <header class="page-header">
+        <div>
+            <div class="page-kicker" th:text="#{nav.section.ims}">سامانه مدیریت یکپارچه (IMS)</div>
+            <h1 th:text="#{nav.ims.settings.standards}">استانداردها، ویرایش‌ها و بندها</h1>
+            <p class="page-description">تعریف استانداردها (ISO 9001، ISO 14001، ISO 45001، ISO 27001)، ویرایش‌های نسخه‌بندی‌شده و بندهای مرجع یافته‌ها.</p>
+        </div>
+    </header>
+
+    <div th:if="${imsSuccess != null}" class="alert alert-success" role="status" th:text="${imsSuccess}"></div>
+    <div th:if="${imsError != null}" class="alert alert-warning" role="alert" th:text="${imsError}"></div>
+
+    <div class="grid grid-cols-1 gap-5 lg:grid-cols-3">
+        <section class="card">
+            <div class="card-body">
+                <h2 class="mb-3 text-base font-semibold">۱. استاندارد جدید</h2>
+                <form th:action="@{/ims/settings/standards}" method="post" class="flex flex-col gap-2">
+                    <input type="text" name="code" required class="form-control technical" dir="ltr" placeholder="ISO 9001">
+                    <input type="text" name="title" required class="form-control" placeholder="سیستم مدیریت کیفیت">
+                    <input type="text" name="description" class="form-control" placeholder="توضیحات (اختیاری)">
+                    <button type="submit" class="btn btn-primary btn-sm">ثبت استاندارد</button>
+                </form>
+                <ul class="mt-4 divide-y divide-ink-100 text-sm">
+                    <li th:each="s : ${standards}" class="py-2">
+                        <b class="technical" dir="ltr" th:text="${s.code()}"></b> — <span th:text="${s.title()}"></span>
+                    </li>
+                </ul>
+            </div>
+        </section>
+
+        <section class="card">
+            <div class="card-body">
+                <h2 class="mb-3 text-base font-semibold">۲. ویرایش استاندارد</h2>
+                <form th:action="@{/ims/settings/standards/editions}" method="post" class="flex flex-col gap-2">
+                    <select name="standardId" class="form-control" required>
+                        <option th:each="s : ${standards}" th:value="${s.id()}" th:text="${s.code() + ' — ' + s.title()}"></option>
+                    </select>
+                    <input type="text" name="editionCode" required class="form-control technical" dir="ltr" placeholder="2015">
+                    <input type="text" name="title" required class="form-control" placeholder="ویرایش ۲۰۱۵">
+                    <button type="submit" class="btn btn-primary btn-sm">ثبت ویرایش</button>
+                </form>
+                <ul class="mt-4 divide-y divide-ink-100 text-sm">
+                    <li th:each="e : ${editions}" class="py-2" th:text="${e.label()}"></li>
+                </ul>
+            </div>
+        </section>
+
+        <section class="card">
+            <div class="card-body">
+                <h2 class="mb-3 text-base font-semibold">۳. بند استاندارد</h2>
+                <form th:action="@{/ims/settings/standards/clauses}" method="post" class="flex flex-col gap-2">
+                    <select name="editionId" class="form-control" required>
+                        <option th:each="e : ${editions}" th:value="${e.id()}" th:text="${e.label()}"></option>
+                    </select>
+                    <input type="text" name="code" required class="form-control technical" dir="ltr" placeholder="7.5">
+                    <input type="text" name="title" required class="form-control" placeholder="اطلاعات مدون">
+                    <input type="text" name="description" class="form-control" placeholder="شرح بند">
+                    <button type="submit" class="btn btn-primary btn-sm">ثبت بند</button>
+                </form>
+                <ul class="mt-4 divide-y divide-ink-100 text-xs">
+                    <li th:each="c : ${clauses}" class="py-1.5">
+                        <b class="technical" dir="ltr" th:text="${c.code()}"></b> — <span th:text="${c.title()}"></span>
+                    </li>
+                </ul>
+            </div>
+        </section>
+    </div>
+</main>
+<th:block th:replace="~{fragments.html :: scripts}"></th:block>
+</body>
+</html>

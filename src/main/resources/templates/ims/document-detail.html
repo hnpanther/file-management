@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl" xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+    <th:block th:replace="~{fragments.html :: head-assets}"></th:block>
+    <title th:text="${doc.code() + ' — ' + doc.title()}">سند کنترل‌شده</title>
+</head>
+<body>
+<div th:replace="~{navbar.html :: navbar}"></div>
+<main class="container-fluid app-content workspace-page">
+    <header class="page-header">
+        <div>
+            <div class="page-kicker technical" dir="ltr" th:text="${doc.code() + ' · ' + doc.documentType()}"></div>
+            <h1 th:text="${doc.title()}"></h1>
+            <p class="page-description" th:text="${(doc.ownerUnitName() != null ? 'واحد مالک: ' + doc.ownerUnitName() : '') + (doc.nextReviewDate() != null ? ' · بازنگری بعدی: ' + @jalali.format(doc.nextReviewDate()) : '')}"></p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+            <span class="badge" th:classappend="${doc.status() == 'ACTIVE'} ? 'badge-success' : (${doc.status() == 'OBSOLETE'} ? 'badge-danger' : '')" th:text="${doc.status()}"></span>
+            <a th:href="@{/ims/documents}" class="btn btn-outline-secondary btn-sm">بازگشت</a>
+        </div>
+    </header>
+
+    <div th:if="${imsSuccess != null}" class="alert alert-success" role="status" th:text="${imsSuccess}"></div>
+    <div th:if="${imsError != null}" class="alert alert-warning" role="alert" th:text="${imsError}"></div>
+
+    <section sec:authorize="hasAuthority('IMS_DOCUMENT_MANAGE') || hasAuthority('ADMIN')" th:if="${doc.status() != 'OBSOLETE'}" class="card mb-5">
+        <div class="card-body">
+            <h2 class="mb-3 text-base font-semibold">ایجاد بازنگری (Revision) جدید</h2>
+            <form th:action="@{/ims/documents/{id}/revisions(id=${doc.externalId()})}" method="post" class="grid grid-cols-1 gap-3 md:grid-cols-3">
+                <input type="text" name="changeSummary" required class="form-control md:col-span-2" placeholder="شرح تغییرات این بازنگری">
+                <select name="fileDetailsId" class="form-control">
+                    <option value="">— اتصال به نسخه فایل در DMS (اختیاری) —</option>
+                    <option th:each="rf : ${readableFiles}" th:value="${rf.fileDetailsId()}" th:text="${rf.fileName() + ' (v' + rf.version() + ')'}"></option>
+                </select>
+                <div class="md:col-span-3">
+                    <button type="submit" class="btn btn-primary btn-sm">ثبت پیش‌نویس بازنگری</button>
+                </div>
+            </form>
+        </div>
+    </section>
+
+    <section class="card mb-5">
+        <div class="card-body">
+            <h2 class="mb-3 text-base font-semibold">بازنگری‌های سند (حداکثر یک نسخه EFFECTIVE در هر لحظه)</h2>
+            <p th:if="${#lists.isEmpty(revisions)}" class="text-sm text-ink-500">هنوز بازنگری‌ای ثبت نشده است.</p>
+            <table th:unless="${#lists.isEmpty(revisions)}" class="table">
+                <thead><tr><th>بازنگری</th><th>وضعیت</th><th>تاریخ نفوذ</th><th>فایل DMS</th><th>تغییرات</th><th>عملیات</th></tr></thead>
+                <tbody>
+                <tr th:each="r : ${revisions}">
+                    <td class="technical font-semibold" dir="ltr" th:text="${r.revisionLabel()}"></td>
+                    <td><span class="badge" th:classappend="${r.status() == 'EFFECTIVE'} ? 'badge-success' : (${r.status() == 'SUPERSEDED' or r.status() == 'OBSOLETE'} ? 'badge-danger' : '')" th:text="${r.status()}"></span></td>
+                    <td class="technical text-xs" dir="ltr" th:text="${r.effectiveFrom() != null ? @jalali.format(r.effectiveFrom()) : '-'}"></td>
+                    <td>
+                        <a th:if="${r.fileRef() != null and r.fileRef().accessible() and r.fileRef().fileInfoId() != null}"
+                           th:href="@{/files/file-info/{id}(id=${r.fileRef().fileInfoId()})}"
+                           class="text-brand-700 text-xs" th:text="${r.fileRef().fileName() + ' (v' + r.fileRef().version() + ')'}"></a>
+                        <span th:if="${r.fileRef() != null and !r.fileRef().accessible() and r.fileRef().fileDetailsId() != null}"
+                              class="text-xs text-ink-500 italic" th:text="#{ims.document.restricted}"></span>
+                    </td>
+                    <td class="text-xs" th:text="${r.changeSummary()}"></td>
+                    <td>
+                        <div class="flex flex-wrap gap-1">
+                            <form th:if="${r.status() == 'DRAFT'}" sec:authorize="hasAuthority('IMS_DOCUMENT_MANAGE') || hasAuthority('ADMIN')"
+                                  th:action="@{/ims/documents/{d}/revisions/{r}/submit(d=${doc.externalId()},r=${r.externalId()})}" method="post" class="inline">
+                                <button type="submit" class="btn btn-sm btn-outline-secondary">ارسال برای بررسی</button>
+                            </form>
+                            <form th:if="${r.status() == 'DRAFT' or r.status() == 'IN_REVIEW'}" sec:authorize="hasAuthority('IMS_DOCUMENT_PUBLISH') || hasAuthority('ADMIN')"
+                                  th:action="@{/ims/documents/{d}/revisions/{r}/approve(d=${doc.externalId()},r=${r.externalId()})}" method="post" class="inline">
+                                <button type="submit" class="btn btn-sm btn-secondary">تأیید</button>
+                            </form>
+                            <form th:if="${r.status() == 'APPROVED'}" sec:authorize="hasAuthority('IMS_DOCUMENT_PUBLISH') || hasAuthority('ADMIN')"
+                                  th:action="@{/ims/documents/{d}/revisions/{r}/publish(d=${doc.externalId()},r=${r.externalId()})}" method="post" class="inline">
+                                <button type="submit" class="btn btn-sm btn-primary">نافذسازی (EFFECTIVE)</button>
+                            </form>
+                        </div>
+                    </td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section sec:authorize="hasAuthority('IMS_DOCUMENT_PUBLISH') || hasAuthority('ADMIN')" th:if="${doc.status() != 'OBSOLETE'}" class="card mb-5">
+        <div class="card-body">
+            <h2 class="mb-2 text-sm font-semibold text-red-700">منسوخ‌سازی کل سند (Obsolete)</h2>
+            <form th:action="@{/ims/documents/{id}/obsolete(id=${doc.externalId()})}" method="post" class="flex flex-wrap gap-2">
+                <input type="text" name="reason" required class="form-control !max-w-md" placeholder="علت منسوخ‌سازی سند">
+                <button type="submit" class="btn btn-danger-outline btn-sm">منسوخ‌سازی سند</button>
+            </form>
+        </div>
+    </section>
+</main>
+<th:block th:replace="~{fragments.html :: scripts}"></th:block>
+</body>
+</html>

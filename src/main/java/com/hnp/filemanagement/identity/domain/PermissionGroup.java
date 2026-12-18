@@ -138,7 +138,24 @@ public enum PermissionGroup {
 
     /** The v1 API an integration (the PL/SQL clients) signs in to with a password. */
     API_V1(API_HEALTH_TEST, API_SAVE_NEW_FILE, API_DELETE_FILE_DETAILS, API_DOWNLOAD_FILE,
-            API_GET_METADATA, API_SET_METADATA, API_SEARCH_METADATA, API_SEARCH_FILE_CONTENTS);
+            API_GET_METADATA, API_SET_METADATA, API_SEARCH_METADATA, API_SEARCH_FILE_CONTENTS),
+
+    /** IMS core workspace: dashboard, task inbox, and task execution/delegation/extensions (roadmap 8.15). */
+    IMS_CORE(IMS_DASHBOARD_PAGE, IMS_INBOX_PAGE, IMS_TASK_ACTION),
+
+    /** IMS internal & external audits, sessions, findings, approvals, and confidentiality tiers (roadmap 8.16). */
+    IMS_AUDIT(IMS_AUDIT_PAGE, IMS_AUDIT_MANAGE, IMS_AUDIT_APPROVE, IMS_FINDING_MANAGE,
+            IMS_FINDING_APPROVE, IMS_READ_CONFIDENTIAL, IMS_READ_HIGHLY_CONFIDENTIAL),
+
+    /** IMS corrective and improvement actions (CAPA): cases, root cause, verification, effectiveness (roadmap 8.17). */
+    IMS_CAPA(IMS_CAPA_PAGE, IMS_CAPA_MANAGE, IMS_CAPA_VERIFY, IMS_CAPA_EFFECTIVENESS),
+
+    /** IMS controlled documents, lifecycle publishing, versioned form builder, and Word (.docx) templates (roadmap 8.19). */
+    IMS_DOCUMENT_CONTROL(IMS_DOCUMENT_PAGE, IMS_DOCUMENT_MANAGE, IMS_DOCUMENT_PUBLISH,
+            IMS_FORM_TEMPLATE_MANAGE, IMS_FORM_SUBMIT),
+
+    /** IMS base administration: organizational units, unit grants, standards/clauses, lookups, and work calendar (roadmap 8.15). */
+    IMS_ADMIN(IMS_SETTINGS_MANAGE);
 
     /** Held, never offered on the role page; see the class comment. */
     public static final Set<PermissionEnum> NOT_ASSIGNABLE = Collections.unmodifiableSet(EnumSet.of(ADMIN, API_KEY));

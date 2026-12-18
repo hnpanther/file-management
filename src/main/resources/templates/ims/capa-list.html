@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl" xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+    <th:block th:replace="~{fragments.html :: head-assets}"></th:block>
+    <title th:text="#{nav.ims.capa}">اقدامات اصلاحی و بهبود (CAPA)</title>
+</head>
+<body>
+<div th:replace="~{navbar.html :: navbar}"></div>
+<main class="container-fluid app-content workspace-page">
+    <header class="page-header">
+        <div>
+            <div class="page-kicker" th:text="#{nav.section.ims}">سامانه مدیریت یکپارچه (IMS)</div>
+            <h1 th:text="#{nav.ims.capa}">اقدامات اصلاحی و بهبود (CAPA — ISO 9001 §10.2)</h1>
+            <p class="page-description">مدیریت پرونده‌های عدم انطباق و فرصت بهبود، تحلیل علل ریشه‌ای، وظایف اقدام، صحه‌سنجی مستقل و اثربخشی.</p>
+        </div>
+    </header>
+
+    <div th:if="${imsSuccess != null}" class="alert alert-success" role="status" th:text="${imsSuccess}"></div>
+    <div th:if="${imsError != null}" class="alert alert-warning" role="alert" th:text="${imsError}"></div>
+
+    <section sec:authorize="hasAuthority('IMS_CAPA_MANAGE') || hasAuthority('ADMIN')" class="card mb-5">
+        <div class="card-body">
+            <h2 class="mb-3 text-base font-semibold">ایجاد پرونده اقدام اصلاحی / بهبود</h2>
+            <form th:action="@{/ims/capa}" method="post" class="grid grid-cols-1 gap-3 md:grid-cols-3">
+                <select name="caseType" class="form-control">
+                    <option value="NONCONFORMITY">عدم انطباق (اقدام اصلاحی)</option>
+                    <option value="IMPROVEMENT">فرصت بهبود</option>
+                </select>
+                <select name="severity" class="form-control">
+                    <option value="MIN">جزئی (MIN)</option>
+                    <option value="MAJ">عمده (MAJ)</option>
+                    <option value="NONE">ندارد (برای بهبود)</option>
+                </select>
+                <select name="priority" class="form-control">
+                    <option value="MEDIUM">اولویت متوسط</option>
+                    <option value="HIGH">اولویت بالا</option>
+                    <option value="CRITICAL">بحرانی</option>
+                    <option value="LOW">کم</option>
+                </select>
+                <input type="text" name="title" required class="form-control md:col-span-3" placeholder="عنوان پرونده">
+                <textarea name="problemStatement" required rows="2" class="form-control md:col-span-3" placeholder="شرح دقیق مشکل / عدم انطباق"></textarea>
+                <select name="ownerUnitId" class="form-control">
+                    <option value="">— واحد مالک —</option>
+                    <option th:each="u : ${units}" th:value="${u.id()}" th:text="${u.code() + ' — ' + u.name()}"></option>
+                </select>
+                <select name="ownerUserId" class="form-control">
+                    <option th:each="u : ${users}" th:value="${u.id()}" th:text="${'مسئول پیگیری: ' + u.displayLabel()}"></option>
+                </select>
+                <div>
+                    <th:block th:replace="~{fragments.html :: jalali-date-picker('capa-due', 'dueDate', '')}"></th:block>
+                </div>
+                <input type="text" name="effectivenessCriteria" class="form-control md:col-span-2" placeholder="معیار ارزیابی اثربخشی">
+                <label class="flex items-center gap-2 text-xs">
+                    <input type="checkbox" name="mocRequired" value="true">
+                    <span>نیازمند مدیریت تغییر (MOC)</span>
+                </label>
+                <div class="md:col-span-3">
+                    <button type="submit" class="btn btn-primary btn-sm">ثبت پرونده CAPA</button>
+                </div>
+            </form>
+        </div>
+    </section>
+
+    <section class="card">
+        <div class="card-body">
+            <p th:if="${#lists.isEmpty(cases)}" class="text-sm text-ink-500">پرونده‌ای ثبت نشده است.</p>
+            <table th:unless="${#lists.isEmpty(cases)}" class="table">
+                <thead><tr><th>کد</th><th>عنوان</th><th>نوع / شدت</th><th>واحد</th><th>مسئول</th><th>مهلت</th><th>وضعیت</th></tr></thead>
+                <tbody>
+                <tr th:each="c : ${cases}">
+                    <td class="technical" dir="ltr"><a th:href="@{/ims/capa/{id}(id=${c.externalId()})}" class="font-semibold text-brand-700" th:text="${c.code()}"></a></td>
+                    <td><a th:href="@{/ims/capa/{id}(id=${c.externalId()})}" th:text="${c.title()}"></a></td>
+                    <td class="technical text-xs" th:text="${c.caseType() + ' / ' + c.severity()}"></td>
+                    <td th:text="${c.ownerUnitName() != null ? c.ownerUnitName() : '-'}"></td>
+                    <td th:text="${c.ownerName()}"></td>
+                    <td class="technical text-xs" dir="ltr">
+                        <span th:if="${c.dueDate() != null}" th:text="${@jalali.format(c.dueDate())}"></span>
+                        <span th:if="${c.overdue()}" class="badge badge-danger ms-1">معوق</span>
+                    </td>
+                    <td><span class="badge" th:classappend="${c.status() == 'CLOSED'} ? 'badge-success' : ''" th:text="${c.status()}"></span></td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+</main>
+<th:block th:replace="~{fragments.html :: scripts}"></th:block>
+</body>
+</html>

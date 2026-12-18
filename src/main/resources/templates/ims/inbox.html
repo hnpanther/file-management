@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl" xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+    <th:block th:replace="~{fragments.html :: head-assets}"></th:block>
+    <title th:text="#{nav.ims.inbox}">کارتابل وظایف</title>
+</head>
+<body>
+<div th:replace="~{navbar.html :: navbar}"></div>
+<main class="container-fluid app-content workspace-page">
+    <header class="page-header">
+        <div>
+            <div class="page-kicker" th:text="#{nav.section.ims}">سامانه مدیریت یکپارچه (IMS)</div>
+            <h1 th:text="#{nav.ims.inbox}">کارتابل وظایف</h1>
+            <p class="page-description">وظایف محول‌شده، تفویض‌شده یا در انتظار صحه‌سنجی شما با پیگیری مهلت، تمدید و استقلال صحه‌سنجی.</p>
+        </div>
+    </header>
+
+    <div th:if="${imsSuccess != null}" class="alert alert-success" role="status" th:text="${imsSuccess}"></div>
+    <div th:if="${imsError != null}" class="alert alert-warning" role="alert" th:text="${imsError}"></div>
+
+    <section class="card">
+        <div class="card-body">
+            <p th:if="${#lists.isEmpty(tasks)}" class="text-sm text-ink-500">هیچ وظیفه‌ای در کارتابل شما ثبت نشده است.</p>
+            <div th:unless="${#lists.isEmpty(tasks)}" class="flex flex-col gap-4">
+                <article th:each="t : ${tasks}" class="rounded-[var(--radius-card)] border border-ink-200 p-4">
+                    <div class="flex flex-wrap items-start justify-between gap-3">
+                        <div class="min-w-0 flex-1">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span class="badge" th:classappend="${t.status().name() == 'VERIFIED'} ? 'badge-success' : (${t.overdue()} ? 'badge-danger' : '')"
+                                      th:text="${t.status()}"></span>
+                                <span class="badge" th:text="${t.priority()}"></span>
+                                <span th:if="${t.overdue()}" class="badge badge-danger">گذشته از مهلت</span>
+                                <h2 class="text-sm font-semibold text-ink-900" th:text="${t.title()}"></h2>
+                            </div>
+                            <p th:if="${t.description() != null}" class="mt-1 text-xs text-ink-600" th:text="${t.description()}"></p>
+                            <div class="mt-2 flex flex-wrap gap-4 text-xs text-ink-500">
+                                <span th:if="${t.assigneeName() != null}" th:text="${'مجری: ' + t.assigneeName()}"></span>
+                                <span th:if="${t.verifierName() != null}" th:text="${'صحه‌سنج: ' + t.verifierName()}"></span>
+                                <span th:if="${t.currentDueAt() != null}">
+                                    مهلت فعلی: <span class="technical" dir="ltr" th:text="${@jalali.format(t.currentDueAt())}"></span>
+                                </span>
+                            </div>
+                        </div>
+                        <div class="flex flex-wrap gap-2">
+                            <form th:if="${t.status().name() == 'OPEN' or t.status().name() == 'RETURNED'}"
+                                  th:action="@{/ims/tasks/{id}/start(id=${t.externalId()})}" method="post" class="inline">
+                                <button type="submit" class="btn btn-sm btn-outline-secondary">شروع</button>
+                            </form>
+                            <form th:if="${t.status().name() == 'OPEN' or t.status().name() == 'IN_PROGRESS' or t.status().name() == 'RETURNED'}"
+                                  th:action="@{/ims/tasks/{id}/submit(id=${t.externalId()})}" method="post" class="flex flex-wrap gap-1">
+                                <input type="text" name="note" class="form-control !w-48 !py-1 text-xs" placeholder="گزارش اقدام انجام‌شده">
+                                <button type="submit" class="btn btn-sm btn-primary">ارسال برای صحه‌سنجی</button>
+                            </form>
+                            <form th:if="${t.status().name() == 'SUBMITTED'}"
+                                  sec:authorize="hasAuthority('IMS_CAPA_VERIFY') || hasAuthority('ADMIN')"
+                                  th:action="@{/ims/tasks/{id}/verify(id=${t.externalId()})}" method="post" class="flex flex-wrap gap-1">
+                                <input type="text" name="note" class="form-control !w-44 !py-1 text-xs" placeholder="توضیح صحه‌سنجی">
+                                <button type="submit" name="approved" value="true" class="btn btn-sm btn-primary">تأیید و صحه‌سنجی</button>
+                                <button type="submit" name="approved" value="false" class="btn btn-sm btn-danger-outline">برگشت</button>
+                            </form>
+                        </div>
+                    </div>
+
+                    <div th:if="${!t.status().isTerminal()}" class="mt-3 grid grid-cols-1 gap-3 border-t border-ink-100 pt-3 md:grid-cols-2">
+                        <form th:action="@{/ims/tasks/{id}/extend(id=${t.externalId()})}" method="post" class="flex flex-wrap items-center gap-2">
+                            <span class="text-xs font-medium text-ink-600">تمدید مهلت:</span>
+                            <div class="w-40">
+                                <th:block th:replace="~{fragments.html :: jalali-date-picker('ext-' + ${t.id()}, 'newDueDate', '')}"></th:block>
+                            </div>
+                            <input type="text" name="reason" required class="form-control !w-44 !py-1 text-xs" placeholder="دلیل تمدید">
+                            <button type="submit" class="btn btn-sm btn-outline-secondary">ثبت تمدید</button>
+                        </form>
+                        <form th:action="@{/ims/tasks/{id}/delegate(id=${t.externalId()})}" method="post" class="flex flex-wrap items-center gap-2">
+                            <span class="text-xs font-medium text-ink-600">تفویض:</span>
+                            <select name="toUserId" class="form-control !w-44 !py-1 text-xs" required>
+                                <option th:each="u : ${users}" th:value="${u.id()}" th:text="${u.displayLabel()}"></option>
+                            </select>
+                            <input type="text" name="reason" class="form-control !w-36 !py-1 text-xs" placeholder="علت">
+                            <button type="submit" class="btn btn-sm btn-outline-secondary">تفویض</button>
+                        </form>
+                    </div>
+                </article>
+            </div>
+        </div>
+    </section>
+</main>
+<th:block th:replace="~{fragments.html :: scripts}"></th:block>
+</body>
+</html>

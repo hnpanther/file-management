@@ -108,6 +108,10 @@ public class User extends AbstractEntity {
     @Column(name = "state", nullable = false)
     private int state;
 
+    /** Organizational unit id (IMS CORE-01, nullable; scalar FK so identity has zero coupling to IMS entities). */
+    @Column(name = "org_unit_id")
+    private Integer orgUnitId;
+
     @ManyToMany(fetch = FetchType.LAZY,
             cascade = {CascadeType.MERGE, CascadeType.REFRESH, CascadeType.DETACH})
     @JoinTable(

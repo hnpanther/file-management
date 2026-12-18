@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl" xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+    <th:block th:replace="~{fragments.html :: head-assets}"></th:block>
+    <title th:text="#{nav.ims.templates}">فرم‌ساز و قالب‌های Word</title>
+</head>
+<body>
+<div th:replace="~{navbar.html :: navbar}"></div>
+<main class="container-fluid app-content workspace-page">
+    <header class="page-header">
+        <div>
+            <div class="page-kicker" th:text="#{nav.section.ims}">سامانه مدیریت یکپارچه (IMS)</div>
+            <h1 th:text="#{nav.ims.templates}">فرم‌ساز نسخه‌بندی‌شده و تولید خودکار اسناد Word (.docx)</h1>
+            <p class="page-description">فیلدهای فرم را تعریف کنید، قالب Word با تگ‌های <code>{{field_key}}</code> بارگذاری کنید، و با هر بار تکمیل فرم، فایل Word تکمیل‌شده مستقیماً در پوشه DMS ذخیره شود.</p>
+        </div>
+    </header>
+
+    <div th:if="${imsSuccess != null}" class="alert alert-success" role="status" th:text="${imsSuccess}"></div>
+    <div th:if="${imsError != null}" class="alert alert-warning" role="alert" th:text="${imsError}"></div>
+
+    <section sec:authorize="hasAuthority('IMS_FORM_TEMPLATE_MANAGE') || hasAuthority('ADMIN')" class="card mb-5">
+        <div class="card-body">
+            <h2 class="mb-3 text-base font-semibold">ایجاد قالب فرم / Word جدید</h2>
+            <form th:action="@{/ims/templates}" method="post" class="grid grid-cols-1 gap-3 md:grid-cols-3">
+                <input type="text" name="templateKey" required class="form-control technical" dir="ltr" placeholder="FR_MEETING_MINUTES">
+                <input type="text" name="title" required class="form-control" placeholder="فرم صورتجلسه / دستورالعمل">
+                <select name="documentType" class="form-control">
+                    <option value="FR">FR — فرم</option>
+                    <option value="PR">PR — روش اجرایی</option>
+                    <option value="WI">WI — دستورالعمل</option>
+                    <option value="BL">BL — آیین‌نامه</option>
+                </select>
+                <select name="targetFolderId" class="form-control">
+                    <option value="">— پوشه مقصد ذخیره فایل‌های تولیدی در DMS —</option>
+                    <option th:each="f : ${writableFolders}" th:value="${f.id()}" th:text="${f.pathLabel()}"></option>
+                </select>
+                <select name="ownerUnitId" class="form-control">
+                    <option value="">— واحد مالک (اختیاری) —</option>
+                    <option th:each="u : ${units}" th:value="${u.id()}" th:text="${u.code() + ' — ' + u.name()}"></option>
+                </select>
+                <input type="text" name="description" class="form-control" placeholder="توضیحات">
+                <div class="md:col-span-3">
+                    <button type="submit" class="btn btn-primary btn-sm">ایجاد قالب</button>
+                </div>
+            </form>
+        </div>
+    </section>
+
+    <div class="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <section class="card">
+            <div class="card-body">
+                <h2 class="mb-3 text-base font-semibold">قالب‌های تعریف‌شده</h2>
+                <p th:if="${#lists.isEmpty(templates)}" class="text-sm text-ink-500">هنوز قالبی ایجاد نشده است.</p>
+                <table th:unless="${#lists.isEmpty(templates)}" class="table table-sm">
+                    <thead><tr><th>کلید</th><th>عنوان</th><th>نسخه منتشرشده</th><th>پوشه مقصد</th></tr></thead>
+                    <tbody>
+                    <tr th:each="t : ${templates}">
+                        <td class="technical text-xs" dir="ltr"><a th:href="@{/ims/templates/{id}(id=${t.externalId()})}" class="font-semibold text-brand-700" th:text="${t.templateKey()}"></a></td>
+                        <td><a th:href="@{/ims/templates/{id}(id=${t.externalId()})}" th:text="${t.title()}"></a></td>
+                        <td>
+                            <span th:if="${t.publishedVersionNumber() != null}" class="badge badge-success" th:text="${'v' + t.publishedVersionNumber()}"></span>
+                            <span th:if="${t.publishedVersionNumber() == null}" class="badge">پیش‌نویس</span>
+                        </td>
+                        <td class="text-xs" th:text="${t.targetFolderLabel() != null ? t.targetFolderLabel() : '-'}"></td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="card">
+            <div class="card-body">
+                <h2 class="mb-3 text-base font-semibold">آخرین فرم‌های تکمیل‌شده و فایل‌های Word تولیدی</h2>
+                <p th:if="${#lists.isEmpty(submissions)}" class="text-sm text-ink-500">هنوز فرمی تکمیل نشده است.</p>
+                <table th:unless="${#lists.isEmpty(submissions)}" class="table table-sm">
+                    <thead><tr><th>کد ثبت</th><th>عنوان</th><th>قالب</th><th>فایل Word در DMS</th></tr></thead>
+                    <tbody>
+                    <tr th:each="s : ${submissions}">
+                        <td class="technical text-xs" dir="ltr" th:text="${s.submissionCode()}"></td>
+                        <td class="text-xs" th:text="${s.title()}"></td>
+                        <td class="text-xs" th:text="${s.templateTitle() + ' v' + s.templateVersionNumber()}"></td>
+                        <td>
+                            <a th:if="${s.generatedFileRef() != null and s.generatedFileRef().accessible()}"
+                               th:href="@{/files/file-info/{id}(id=${s.generatedFileRef().fileInfoId()})}"
+                               class="text-brand-700 text-xs font-medium" th:text="${s.generatedFileRef().fileName()}"></a>
+                            <span th:if="${s.generatedFileRef() != null and !s.generatedFileRef().accessible()}"
+                                  class="text-xs text-ink-500 italic" th:text="#{ims.document.restricted}"></span>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </div>
+</main>
+<th:block th:replace="~{fragments.html :: scripts}"></th:block>
+</body>
+</html>

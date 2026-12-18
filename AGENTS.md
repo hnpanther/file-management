@@ -12,6 +12,7 @@ Read this together with:
 * [docs/roadmap.md](docs/roadmap.md) — in what order
 * [docs/api-v1.md](docs/api-v1.md) — the v1 API as an integration (APEX) sees it, and how a client moves to the external ids
 * [docs/deployment.md](docs/deployment.md) — running it as a service, and backing it up
+* [docs/ims.md](docs/ims.md) — the modular Integrated Management System (IMS) module, Word (`.docx`) templates, access model, and extraction boundary
 
 ## Project in one paragraph
 

@@ -1,0 +1,74 @@
+package com.hnp.filemanagement.ims.port;
+
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * Outbound port connecting the IMS bounded context to the Document Management System (DMS).
+ *
+ * <p>IMS domain services never depend on DMS repositories or entities directly; every document
+ * lookup, access check, byte read, and generated-file storage call passes through this port.
+ * Extracting IMS into an independent service later only requires swapping
+ * {@code com.hnp.filemanagement.ims.adapter.DmsDocumentAdapter} with a REST/gRPC client.
+ */
+public interface ImsDocumentPort {
+
+    /**
+     * Metadata snapshot of a DMS file or revision visible to the caller.
+     *
+     * @param accessible false when the caller does not have read permission on the file's folder;
+     *                   when false, {@code fileName}, {@code folderPath} and {@code downloadUrl} are null
+     *                   so IMS never discloses restricted document metadata (roadmap 8.14 DOC-LINK).
+     */
+    record DocumentRef(
+            Integer fileInfoId,
+            Integer fileDetailsId,
+            String fileName,
+            Integer version,
+            String extension,
+            String folderPath,
+            boolean inTrash,
+            boolean accessible
+    ) {}
+
+    /** Writable or readable folder summary for pickers (e.g., controlled document / template target folder). */
+    record FolderOption(int id, String name, String pathLabel) {}
+
+    /** Result of storing a generated document (e.g., filled Word template or issued audit report) in DMS. */
+    record StoredDocument(int fileInfoId, int fileDetailsId, String fileName, int version) {}
+
+    /**
+     * Verifies that the given file (and optional revision belonging to it) exists and is readable by
+     * {@code principalId}, throwing an appropriate domain/access exception otherwise.
+     */
+    DocumentRef requireReadable(int fileInfoId, Integer fileDetailsId, int principalId);
+
+    /**
+     * Resolves a linked document for display to {@code principalId}. Never throws on missing folder
+     * access — returns {@link DocumentRef#accessible()} = {@code false} with redacted fields instead.
+     */
+    DocumentRef resolveForViewer(Integer fileInfoId, Integer fileDetailsId, int principalId);
+
+    /** Reads raw bytes of a stored revision (e.g., a {@code .docx} Word template) with read-access check. */
+    byte[] readRevisionBytes(int fileDetailsId, int principalId);
+
+    /**
+     * Stores a newly generated file (or adds a new version if a file with the same base name already
+     * exists in {@code folderId}) through the DMS upload pipeline (write-access, quota, policy,
+     * SHA-256, storage write journal, file history).
+     */
+    StoredDocument storeGeneratedFile(int folderId, String fileNameWithExt, String contentType,
+                                      byte[] content, String description, int principalId);
+
+    /** Lists non-system folders the caller may write into, for document/template target pickers. */
+    List<FolderOption> listWritableFolders(int principalId);
+
+    /** Lists readable files matching a search term (empty = recent readable files) for link pickers. */
+    List<DocumentRef> listReadableFiles(String query, int principalId, int limit);
+
+    /** Checks whether the caller has write access on the given folder. */
+    void requireWritableFolder(int folderId, int principalId);
+
+    /** Resolves folder display label if readable, empty otherwise. */
+    Optional<String> folderLabelIfReadable(int folderId, int principalId);
+}

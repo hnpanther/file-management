@@ -66,10 +66,16 @@ com.hnp.filemanagement
 ├── identity/   users, roles, permissions, API keys, local password policy (13.14); security/
 │               (sign-in, Active Directory, forced password change, the filter chains) and
 │               bootstrap/ (the fixed roles and the first administrator)
+├── ims/        modular Integrated Management System (Phase 8, docs/ims.md): isolated behind
+│               port/ and adapter/ (checked by ImsModuleBoundaryTest); core/ (org units, standards,
+│               lookups, numbering, links), audit/ (ISO 19011), capa/ (ISO 9001 §10.2), and
+│               document/ (controlled documents, versioned form builder & pure-Java .docx engine)
+├── notification/ shared in-app notification inbox (13.3 + 8.15)
 ├── report/     the reports on the files (2.16.0): their statements, the daily count, the pages, CSV
 ├── settings/   the general settings page and its app_setting rows
 ├── storage/    the BlobStore port, its filesystem and S3 adapters, the storage write journal,
 │               sweeper, checksum backfill, and periodic SHA-256 integrity scrubber (13.2)
+├── task/       shared work task engine with extensions, delegation, and verifier independence (8.15)
 ├── trash/      the recycle bin (2.18.0): into it, back out, purged, its page
 ├── webhook/    webhooks (2.19.0): the subscriptions, the matching in memory, the outbox, the sender, the page
 └── shared/     config/, domain/ (AbstractEntity), exception/, util/ (SearchKey, SearchTerms),

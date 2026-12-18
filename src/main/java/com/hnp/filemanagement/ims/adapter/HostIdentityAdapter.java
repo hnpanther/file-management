@@ -1,0 +1,117 @@
+package com.hnp.filemanagement.ims.adapter;
+
+import com.hnp.filemanagement.identity.domain.FixedRole;
+import com.hnp.filemanagement.identity.domain.Role;
+import com.hnp.filemanagement.identity.domain.User;
+import com.hnp.filemanagement.identity.persistence.RoleRepository;
+import com.hnp.filemanagement.identity.persistence.UserRepository;
+import com.hnp.filemanagement.ims.port.ImsIdentityPort;
+import com.hnp.filemanagement.shared.exception.ResourceNotFoundException;
+import org.springframework.data.domain.Sort;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+/**
+ * In-process adapter implementing {@link ImsIdentityPort} against the host identity module.
+ */
+@Component
+@Transactional(readOnly = true)
+public class HostIdentityAdapter implements ImsIdentityPort {
+
+    private final UserRepository userRepository;
+    private final RoleRepository roleRepository;
+
+    public HostIdentityAdapter(UserRepository userRepository, RoleRepository roleRepository) {
+        this.userRepository = userRepository;
+        this.roleRepository = roleRepository;
+    }
+
+    @Override
+    public Optional<UserSummary> findUser(int userId) {
+        return userRepository.findById(userId).map(HostIdentityAdapter::toSummary);
+    }
+
+    @Override
+    public UserSummary requireUser(int userId) {
+        return findUser(userId).orElseThrow(() -> new ResourceNotFoundException("user not found, id=" + userId));
+    }
+
+    @Override
+    public Map<Integer, UserSummary> findUsersById(Collection<Integer> userIds) {
+        if (userIds == null || userIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<Integer, UserSummary> map = new HashMap<>();
+        for (User u : userRepository.findAllById(userIds)) {
+            map.put(u.getId(), toSummary(u));
+        }
+        return map;
+    }
+
+    @Override
+    public List<UserSummary> listActiveUsers() {
+        return userRepository.findAll(Sort.by("username")).stream()
+                .filter(u -> u.getEnabled() == 1)
+                .map(HostIdentityAdapter::toSummary)
+                .toList();
+    }
+
+    @Override
+    public List<RoleSummary> listRoles() {
+        return roleRepository.findAll(Sort.by("roleName")).stream()
+                .map(r -> new RoleSummary(r.getId(), r.getRoleName()))
+                .toList();
+    }
+
+    @Override
+    public Set<Integer> roleIdsOf(int userId) {
+        return userRepository.findByIdWithRoles(userId)
+                .map(u -> u.getRoles().stream().map(Role::getId).collect(Collectors.toSet()))
+                .orElse(Set.of());
+    }
+
+    @Override
+    public boolean isAdmin(int userId) {
+        return userRepository.findByIdWithRoles(userId)
+                .map(u -> u.getRoles().stream().anyMatch(r -> FixedRole.ADMIN.name().equalsIgnoreCase(r.getRoleName())))
+                .orElse(false);
+    }
+
+    @Override
+    public boolean hasAuthority(int userId, String authorityName) {
+        if (isAdmin(userId)) {
+            return true;
+        }
+        return userRepository.findById(userId)
+                .flatMap(u -> userRepository.findByUsernameWithRolesAndPermissions(u.getUsername()))
+                .map(u -> u.getRoles().stream()
+                        .flatMap(r -> r.getPermissions().stream())
+                        .anyMatch(p -> authorityName.equals(p.getPermissionName().name())
+                                || "ADMIN".equals(p.getPermissionName().name())))
+                .orElse(false);
+    }
+
+    @Override
+    @Transactional
+    public void setUserOrgUnit(int userId, Integer orgUnitId) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("user not found, id=" + userId));
+        user.setOrgUnitId(orgUnitId);
+    }
+
+    private static UserSummary toSummary(User u) {
+        String first = u.getFirstName() == null ? "" : u.getFirstName().trim();
+        String last = u.getLastName() == null ? "" : u.getLastName().trim();
+        String full = (first + " " + last).trim();
+        return new UserSummary(u.getId(), u.getUsername(), full.isEmpty() ? u.getUsername() : full,
+                u.getOrgUnitId(), u.getEnabled() == 1);
+    }
+}

@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl" xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+    <th:block th:replace="~{fragments.html :: head-assets}"></th:block>
+    <title th:text="${programme.code() + ' — ' + programme.title()}">برنامه ممیزی</title>
+</head>
+<body>
+<div th:replace="~{navbar.html :: navbar}"></div>
+<main class="container-fluid app-content workspace-page">
+    <header class="page-header">
+        <div>
+            <div class="page-kicker technical" dir="ltr" th:text="${programme.code()}"></div>
+            <h1 th:text="${programme.title()}"></h1>
+            <p class="page-description" th:text="${programme.scope()}"></p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+            <span class="badge badge-success" th:text="${programme.status()}"></span>
+            <form th:if="${programme.status() == 'DRAFT'}" sec:authorize="hasAuthority('IMS_AUDIT_MANAGE') || hasAuthority('ADMIN')"
+                  th:action="@{/ims/audits/{id}/transition(id=${programme.externalId()})}" method="post" class="inline">
+                <input type="hidden" name="targetStatus" value="SUBMITTED">
+                <button type="submit" class="btn btn-primary btn-sm">ارسال برای تصویب</button>
+            </form>
+            <form th:if="${programme.status() == 'SUBMITTED'}" sec:authorize="hasAuthority('IMS_AUDIT_APPROVE') || hasAuthority('ADMIN')"
+                  th:action="@{/ims/audits/{id}/transition(id=${programme.externalId()})}" method="post" class="inline">
+                <input type="hidden" name="targetStatus" value="APPROVED">
+                <button type="submit" class="btn btn-primary btn-sm">تصویب برنامه</button>
+            </form>
+            <form th:if="${programme.status() == 'APPROVED'}" sec:authorize="hasAuthority('IMS_AUDIT_MANAGE') || hasAuthority('ADMIN')"
+                  th:action="@{/ims/audits/{id}/transition(id=${programme.externalId()})}" method="post" class="inline">
+                <input type="hidden" name="targetStatus" value="IN_PROGRESS">
+                <button type="submit" class="btn btn-primary btn-sm">شروع اجرا</button>
+            </form>
+            <form th:if="${programme.status() == 'IN_PROGRESS'}" sec:authorize="hasAuthority('IMS_AUDIT_MANAGE') || hasAuthority('ADMIN')"
+                  th:action="@{/ims/audits/{id}/transition(id=${programme.externalId()})}" method="post" class="inline">
+                <input type="hidden" name="targetStatus" value="COMPLETED">
+                <button type="submit" class="btn btn-primary btn-sm">خاتمه برنامه</button>
+            </form>
+            <a th:href="@{/ims/audits}" class="btn btn-outline-secondary btn-sm">بازگشت</a>
+        </div>
+    </header>
+
+    <div th:if="${imsSuccess != null}" class="alert alert-success" role="status" th:text="${imsSuccess}"></div>
+    <div th:if="${imsError != null}" class="alert alert-warning" role="alert" th:text="${imsError}"></div>
+
+    <section sec:authorize="hasAuthority('IMS_AUDIT_MANAGE') || hasAuthority('ADMIN')" class="card mb-5">
+        <div class="card-body">
+            <h2 class="mb-3 text-base font-semibold">افزودن جلسه ممیزی</h2>
+            <form th:action="@{/ims/audits/{id}/sessions(id=${programme.externalId()})}" method="post" class="grid grid-cols-1 gap-3 md:grid-cols-3">
+                <input type="text" name="title" required class="form-control" placeholder="عنوان جلسه (مثلاً ممیزی واحد تولید)">
+                <select name="auditedUnitId" class="form-control">
+                    <option value="">— واحد ممیزی‌شده —</option>
+                    <option th:each="u : ${units}" th:value="${u.id()}" th:text="${u.code() + ' — ' + u.name()}"></option>
+                </select>
+                <select name="leadAuditorUserId" class="form-control">
+                    <option th:each="u : ${users}" th:value="${u.id()}" th:text="${'سرممیز: ' + u.displayLabel()}"></option>
+                </select>
+                <select name="standardEditionId" class="form-control">
+                    <option value="">— استاندارد مرجع —</option>
+                    <option th:each="e : ${editions}" th:value="${e.id()}" th:text="${e.label()}"></option>
+                </select>
+                <div>
+                    <th:block th:replace="~{fragments.html :: jalali-date-picker('ses-date', 'plannedDate', '')}"></th:block>
+                </div>
+                <input type="text" name="summary" class="form-control" placeholder="خلاصه / ملاحظات">
+                <div class="md:col-span-3">
+                    <button type="submit" class="btn btn-primary btn-sm">ایجاد جلسه ممیزی</button>
+                </div>
+            </form>
+        </div>
+    </section>
+
+    <section class="card mb-5">
+        <div class="card-body">
+            <h2 class="mb-3 text-base font-semibold">جلسات ممیزی</h2>
+            <p th:if="${#lists.isEmpty(sessions)}" class="text-sm text-ink-500">هنوز جلسه‌ای تعریف نشده است.</p>
+            <table th:unless="${#lists.isEmpty(sessions)}" class="table">
+                <thead><tr><th>کد</th><th>عنوان</th><th>واحد</th><th>سرممیز</th><th>یافته‌ها (عدم انطباق)</th><th>وضعیت</th></tr></thead>
+                <tbody>
+                <tr th:each="s : ${sessions}">
+                    <td class="technical" dir="ltr"><a th:href="@{/ims/audits/sessions/{id}(id=${s.externalId()})}" class="font-semibold text-brand-700" th:text="${s.code()}"></a></td>
+                    <td><a th:href="@{/ims/audits/sessions/{id}(id=${s.externalId()})}" th:text="${s.title()}"></a></td>
+                    <td th:text="${s.auditedUnitName() != null ? s.auditedUnitName() : '-'}"></td>
+                    <td th:text="${s.leadAuditorName()}"></td>
+                    <td class="technical" th:text="${s.findingCount() + ' (' + s.nonconformityCount() + ' NC)'}"></td>
+                    <td><span class="badge" th:text="${s.status()}"></span></td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="card" th:if="${!#lists.isEmpty(events)}">
+        <div class="card-body">
+            <h2 class="mb-3 text-base font-semibold">تاریخچه غیرقابل تغییر رکورد</h2>
+            <table class="table table-sm">
+                <thead><tr><th>زمان</th><th>عملیات</th><th>وضعیت</th><th>کاربر</th><th>علت</th></tr></thead>
+                <tbody>
+                <tr th:each="ev : ${events}">
+                    <td class="technical text-xs" dir="ltr" th:text="${@jalali.format(ev.createdAt())}"></td>
+                    <td class="technical text-xs" th:text="${ev.command()}"></td>
+                    <td class="technical text-xs" th:text="${(ev.fromState() != null ? ev.fromState() + ' → ' : '') + ev.toState()}"></td>
+                    <td th:text="${ev.actorName()}"></td>
+                    <td th:text="${ev.reason()}"></td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+</main>
+<th:block th:replace="~{fragments.html :: scripts}"></th:block>
+</body>
+</html>

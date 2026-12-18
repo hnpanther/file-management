@@ -1,0 +1,720 @@
+package com.hnp.filemanagement.ims.document.domain;
+
+import com.hnp.filemanagement.audit.domain.ActionEnum;
+import com.hnp.filemanagement.audit.domain.EntityEnum;
+import com.hnp.filemanagement.ims.core.domain.ImsNumberingService;
+import com.hnp.filemanagement.ims.core.domain.ImsRecordEventService;
+import com.hnp.filemanagement.ims.core.domain.OrgUnitService;
+import com.hnp.filemanagement.ims.document.persistence.ImsFormSubmissionRepository;
+import com.hnp.filemanagement.ims.document.persistence.ImsFormTemplateRepository;
+import com.hnp.filemanagement.ims.document.persistence.ImsFormTemplateVersionRepository;
+import com.hnp.filemanagement.ims.port.ImsAuditPort;
+import com.hnp.filemanagement.ims.port.ImsDocumentPort;
+import com.hnp.filemanagement.ims.port.ImsIdentityPort;
+import com.hnp.filemanagement.shared.exception.BusinessException;
+import com.hnp.filemanagement.shared.exception.DuplicateResourceException;
+import com.hnp.filemanagement.shared.exception.InvalidDataException;
+import com.hnp.filemanagement.shared.exception.ResourceNotFoundException;
+import com.hnp.filemanagement.shared.util.JalaliDate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * Versioned Form Builder + Word ({@code .docx}) Template Fill Service (roadmap 8.2, 8.5).
+ *
+ * <p>Workflow:
+ * <ol>
+ *   <li>Create a logical template ({@link ImsFormTemplate}) targeting a DMS folder.</li>
+ *   <li>Author a {@code DRAFT} {@link ImsFormTemplateVersion} with closed-type form fields
+ *       ({@code text}, {@code textarea}, {@code number}, {@code jalali_date}, {@code select},
+ *       {@code checkbox}, {@code repeating_group}) and optionally attach a custom {@code .docx} Word
+ *       template (or download a pre-built starter {@code .docx} with matching {@code {{placeholders}}}).</li>
+ *   <li>Publish the version — published versions are immutable; edits create version {@code n + 1}.</li>
+ *   <li>Users submit the form; server validates every field against the pinned schema, fills the
+ *       {@code .docx} template (including repeating table rows), and stores the resulting Word file
+ *       in DMS via {@link ImsDocumentPort} (inheriting SHA-256, history, folder access, search).</li>
+ * </ol>
+ */
+@Service
+@Transactional(readOnly = true)
+public class ImsFormTemplateService {
+
+    public static final String SUBJECT_TEMPLATE = "FORM_TEMPLATE";
+    public static final String SUBJECT_SUBMISSION = "FORM_SUBMISSION";
+    private static final Set<String> ALLOWED_FIELD_TYPES = Set.of(
+            "text", "textarea", "number", "jalali_date", "select", "checkbox", "repeating_group");
+
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+
+    public record FieldDefinition(
+            String key,
+            String label,
+            String type,
+            boolean required,
+            List<String> options,
+            List<FieldDefinition> columns
+    ) {}
+
+    public record TemplateDTO(
+            int id, String externalId, String templateKey, String title, String description,
+            String documentType, Integer targetFolderId, String targetFolderLabel,
+            Integer ownerUnitId, String ownerUnitName, boolean active,
+            Integer publishedVersionNumber, String publishedVersionExternalId, Instant createdAt
+    ) {}
+
+    public record TemplateVersionDTO(
+            int id, String externalId, int templateId, int versionNumber, String status,
+            String schemaJson, List<FieldDefinition> fields,
+            ImsDocumentPort.DocumentRef docxTemplateRef,
+            List<String> detectedPlaceholders, Map<String, List<String>> detectedGroups,
+            Instant publishedAt, Instant createdAt
+    ) {}
+
+    public record SubmissionDTO(
+            int id, String externalId, String submissionCode, int templateVersionId,
+            String templateTitle, int templateVersionNumber, String title,
+            String status, String dataJson, Map<String, Object> parsedData,
+            ImsDocumentPort.DocumentRef generatedFileRef,
+            String submittedByName, Instant createdAt
+    ) {}
+
+    private final ImsFormTemplateRepository templateRepository;
+    private final ImsFormTemplateVersionRepository versionRepository;
+    private final ImsFormSubmissionRepository submissionRepository;
+    private final DocxTemplateEngine docxEngine;
+    private final ImsControlledDocumentService controlledDocumentService;
+    private final ImsNumberingService numberingService;
+    private final OrgUnitService orgUnitService;
+    private final ImsRecordEventService eventService;
+    private final ImsDocumentPort documentPort;
+    private final ImsIdentityPort identityPort;
+    private final ImsAuditPort auditPort;
+    private final JalaliDate jalaliDate;
+    private final Clock clock;
+
+    public ImsFormTemplateService(ImsFormTemplateRepository templateRepository,
+                                  ImsFormTemplateVersionRepository versionRepository,
+                                  ImsFormSubmissionRepository submissionRepository,
+                                  DocxTemplateEngine docxEngine,
+                                  ImsControlledDocumentService controlledDocumentService,
+                                  ImsNumberingService numberingService,
+                                  OrgUnitService orgUnitService,
+                                  ImsRecordEventService eventService,
+                                  ImsDocumentPort documentPort,
+                                  ImsIdentityPort identityPort,
+                                  ImsAuditPort auditPort,
+                                  JalaliDate jalaliDate,
+                                  Clock clock) {
+        this.templateRepository = templateRepository;
+        this.versionRepository = versionRepository;
+        this.submissionRepository = submissionRepository;
+        this.docxEngine = docxEngine;
+        this.controlledDocumentService = controlledDocumentService;
+        this.numberingService = numberingService;
+        this.orgUnitService = orgUnitService;
+        this.eventService = eventService;
+        this.documentPort = documentPort;
+        this.identityPort = identityPort;
+        this.auditPort = auditPort;
+        this.jalaliDate = jalaliDate;
+        this.clock = clock;
+    }
+
+    public List<TemplateDTO> listTemplates(int principalId) {
+        Map<Integer, OrgUnitService.OrgUnitDTO> units = orgUnitService.mapAll();
+        return templateRepository.findAllByOrderByTitleAsc().stream()
+                .map(t -> toTemplateDto(t, units, principalId))
+                .toList();
+    }
+
+    public TemplateDTO getTemplate(String externalId, int principalId) {
+        return toTemplateDto(requireTemplate(externalId), orgUnitService.mapAll(), principalId);
+    }
+
+    public List<TemplateVersionDTO> listVersions(String templateExternalId, int principalId) {
+        ImsFormTemplate t = requireTemplate(templateExternalId);
+        return versionRepository.findByTemplateIdOrderByVersionNumberDesc(t.getId()).stream()
+                .map(v -> toVersionDto(v, principalId))
+                .toList();
+    }
+
+    public TemplateVersionDTO getVersion(String versionExternalId, int principalId) {
+        return toVersionDto(requireVersion(versionExternalId), principalId);
+    }
+
+    public List<SubmissionDTO> listSubmissions(int principalId) {
+        return submissionRepository.findAllByOrderByCreatedAtDescIdDesc().stream()
+                .map(s -> toSubmissionDto(s, principalId))
+                .toList();
+    }
+
+    public SubmissionDTO getSubmission(String externalId, int principalId) {
+        ImsFormSubmission s = submissionRepository.findByExternalId(externalId)
+                .orElseThrow(() -> new ResourceNotFoundException("form submission not found"));
+        return toSubmissionDto(s, principalId);
+    }
+
+    @Transactional
+    public TemplateDTO createTemplate(String templateKey, String title, String description,
+                                      String documentType, Integer targetFolderId, Integer ownerUnitId,
+                                      String initialSchemaJson, int principalId) {
+        String key = requireText(templateKey, "templateKey").toUpperCase().replaceAll("[^A-Z0-9_-]", "_");
+        String cleanTitle = requireText(title, "title");
+        if (templateRepository.findByTemplateKeyIgnoreCase(key).isPresent()) {
+            throw new DuplicateResourceException("form template key already exists: " + key);
+        }
+        if (targetFolderId != null) {
+            documentPort.requireWritableFolder(targetFolderId, principalId);
+        }
+        String normalizedSchema = validateAndNormalizeSchema(
+                (initialSchemaJson == null || initialSchemaJson.isBlank()) ? defaultSchemaJson() : initialSchemaJson);
+
+        Instant now = Instant.now(clock);
+        ImsFormTemplate template = new ImsFormTemplate();
+        template.setExternalId(UUID.randomUUID().toString());
+        template.setTemplateKey(key);
+        template.setTitle(cleanTitle);
+        template.setDescription(description != null ? description.trim() : null);
+        template.setDocumentType(documentType != null && !documentType.isBlank() ? documentType.trim().toUpperCase() : "FR");
+        template.setTargetFolderId(targetFolderId);
+        template.setOwnerUnitId(ownerUnitId);
+        template.setActive(true);
+        template.setCreatedByUserId(principalId);
+        template.setCreatedAt(now);
+        template.setUpdatedAt(now);
+        templateRepository.save(template);
+
+        ImsFormTemplateVersion v1 = new ImsFormTemplateVersion();
+        v1.setExternalId(UUID.randomUUID().toString());
+        v1.setTemplateId(template.getId());
+        v1.setVersionNumber(1);
+        v1.setSchemaJson(normalizedSchema);
+        v1.setStatus("DRAFT");
+        v1.setCreatedByUserId(principalId);
+        v1.setCreatedAt(now);
+        versionRepository.save(v1);
+
+        eventService.record(SUBJECT_TEMPLATE, template.getId(), "CREATE", null, "DRAFT",
+                principalId, null, Map.of("key", key, "version", 1));
+        auditPort.record(EntityEnum.ImsFormTemplate, template.getId(), ActionEnum.CREATE, principalId,
+                "CREATE IMS FORM TEMPLATE", "Create form template " + key);
+        return toTemplateDto(template, orgUnitService.mapAll(), principalId);
+    }
+
+    @Transactional
+    public TemplateVersionDTO saveVersionSchema(String templateExternalId, String schemaJson, int principalId) {
+        ImsFormTemplate template = requireTemplate(templateExternalId);
+        String normalized = validateAndNormalizeSchema(schemaJson);
+        Instant now = Instant.now(clock);
+
+        // If the latest version is still DRAFT, update it in place; otherwise clone a new DRAFT version
+        // so published versions remain immutable forever (roadmap 8.5 #1).
+        List<ImsFormTemplateVersion> existing = versionRepository.findByTemplateIdOrderByVersionNumberDesc(template.getId());
+        ImsFormTemplateVersion target;
+        if (!existing.isEmpty() && "DRAFT".equals(existing.get(0).getStatus())) {
+            target = existing.get(0);
+            target.setSchemaJson(normalized);
+        } else {
+            int nextNum = existing.isEmpty() ? 1 : existing.get(0).getVersionNumber() + 1;
+            target = new ImsFormTemplateVersion();
+            target.setExternalId(UUID.randomUUID().toString());
+            target.setTemplateId(template.getId());
+            target.setVersionNumber(nextNum);
+            target.setSchemaJson(normalized);
+            if (!existing.isEmpty()) {
+                target.setDocxFileInfoId(existing.get(0).getDocxFileInfoId());
+                target.setDocxFileDetailsId(existing.get(0).getDocxFileDetailsId());
+                target.setPlaceholdersJson(existing.get(0).getPlaceholdersJson());
+            }
+            target.setStatus("DRAFT");
+            target.setCreatedByUserId(principalId);
+            target.setCreatedAt(now);
+            versionRepository.save(target);
+        }
+
+        template.setUpdatedAt(now);
+        auditPort.record(EntityEnum.ImsFormTemplate, template.getId(), ActionEnum.UPDATE_VALUES, principalId,
+                "UPDATE FORM SCHEMA", "Update schema for template " + template.getTemplateKey() + " v" + target.getVersionNumber());
+        return toVersionDto(target, principalId);
+    }
+
+    /**
+     * Uploads and validates a Word ({@code .docx}) template file for the draft version, storing it
+     * inside the template's DMS folder and auto-extracting all {@code {{placeholders}}}.
+     */
+    @Transactional
+    public TemplateVersionDTO attachWordTemplate(String versionExternalId, String originalFileName,
+                                                 byte[] docxBytes, Integer targetFolderOverride, int principalId) {
+        ImsFormTemplateVersion version = requireVersion(versionExternalId);
+        if (!"DRAFT".equals(version.getStatus())) {
+            throw new BusinessException("cannot modify a published template version; create a new draft version first");
+        }
+        ImsFormTemplate template = templateRepository.findById(version.getTemplateId()).orElseThrow();
+        Integer folderId = targetFolderOverride != null ? targetFolderOverride : template.getTargetFolderId();
+        if (folderId == null) {
+            throw new InvalidDataException("a target DMS folder must be configured before uploading a Word template",
+                    "ims.template.error.folderRequired");
+        }
+        if (originalFileName == null || !originalFileName.toLowerCase().endsWith(".docx")) {
+            throw new InvalidDataException("template file must have .docx extension", "ims.template.error.invalidDocx");
+        }
+
+        // Validate .docx structure and extract placeholders BEFORE storing bytes.
+        DocxTemplateEngine.ExtractedPlaceholders extracted = docxEngine.extractPlaceholders(docxBytes);
+        String safeFileName = template.getTemplateKey() + "-template-v" + version.getVersionNumber() + ".docx";
+        ImsDocumentPort.StoredDocument stored = documentPort.storeGeneratedFile(
+                folderId, safeFileName, DocxTemplateEngine.DOCX_CONTENT_TYPE, docxBytes,
+                "Word template for " + template.getTitle() + " v" + version.getVersionNumber(), principalId);
+
+        version.setDocxFileInfoId(stored.fileInfoId());
+        version.setDocxFileDetailsId(stored.fileDetailsId());
+        version.setPlaceholdersJson(serializePlaceholders(extracted));
+        if (template.getTargetFolderId() == null) {
+            template.setTargetFolderId(folderId);
+        }
+
+        auditPort.record(EntityEnum.ImsFormTemplate, template.getId(), ActionEnum.UPDATE_VALUES, principalId,
+                "UPLOAD WORD TEMPLATE", "Upload .docx template for " + template.getTemplateKey()
+                        + " v" + version.getVersionNumber() + " placeholders=" + extracted.fields().size());
+        return toVersionDto(version, principalId);
+    }
+
+    @Transactional
+    public TemplateVersionDTO publishVersion(String versionExternalId, int principalId) {
+        ImsFormTemplateVersion version = requireVersion(versionExternalId);
+        if (!"DRAFT".equals(version.getStatus())) {
+            throw new BusinessException("only DRAFT template versions can be published");
+        }
+        ImsFormTemplate template = templateRepository.findById(version.getTemplateId()).orElseThrow();
+        // Archive previous published versions (existing submissions remain pinned to them).
+        for (ImsFormTemplateVersion other : versionRepository.findByTemplateIdOrderByVersionNumberDesc(template.getId())) {
+            if ("PUBLISHED".equals(other.getStatus())) {
+                other.setStatus("ARCHIVED");
+            }
+        }
+        Instant now = Instant.now(clock);
+        version.setStatus("PUBLISHED");
+        version.setPublishedByUserId(principalId);
+        version.setPublishedAt(now);
+        template.setUpdatedAt(now);
+
+        eventService.record(SUBJECT_TEMPLATE, template.getId(), "PUBLISH_VERSION", "DRAFT", "PUBLISHED",
+                principalId, null, Map.of("version", version.getVersionNumber()));
+        auditPort.record(EntityEnum.ImsFormTemplate, template.getId(), ActionEnum.UPDATE_VALUES, principalId,
+                "PUBLISH FORM TEMPLATE", "Publish " + template.getTemplateKey() + " v" + version.getVersionNumber());
+        return toVersionDto(version, principalId);
+    }
+
+    /** Generates a ready-to-style RTL Persian starter {@code .docx} containing all form placeholders. */
+    public byte[] generateStarterDocx(String versionExternalId) {
+        ImsFormTemplateVersion version = requireVersion(versionExternalId);
+        ImsFormTemplate template = templateRepository.findById(version.getTemplateId()).orElseThrow();
+        List<FieldDefinition> fields = parseFields(version.getSchemaJson());
+
+        Map<String, String> keyValues = new LinkedHashMap<>();
+        keyValues.put("کد سند / ثبت", "{{submission_code}}");
+        keyValues.put("عنوان", "{{submission_title}}");
+        keyValues.put("تاریخ ثبت", "{{submitted_date_jalali}}");
+        keyValues.put("تکمیل‌کننده", "{{submitted_by}}");
+
+        List<String> tableHeaders = new ArrayList<>();
+        List<List<String>> tableRows = new ArrayList<>();
+
+        for (FieldDefinition f : fields) {
+            if ("repeating_group".equals(f.type())) {
+                if (tableHeaders.isEmpty() && f.columns() != null && !f.columns().isEmpty()) {
+                    List<String> rowCells = new ArrayList<>();
+                    for (int i = 0; i < f.columns().size(); i++) {
+                        FieldDefinition col = f.columns().get(i);
+                        tableHeaders.add(col.label());
+                        String cell = "{{" + col.key() + "}}";
+                        if (i == 0) cell = "{{#" + f.key() + "}}" + cell;
+                        if (i == f.columns().size() - 1) cell = cell + "{{/" + f.key() + "}}";
+                        rowCells.add(cell);
+                    }
+                    tableRows.add(rowCells);
+                }
+            } else {
+                keyValues.put(f.label(), "{{" + f.key() + "}}");
+            }
+        }
+        return docxEngine.createSimpleRtlDocx(
+                template.getTitle(),
+                "قالب نمونه Word — می‌توانید ظاهر، لوگو و فونت را در Microsoft Word ویرایش کرده و مجدداً بارگذاری کنید.",
+                keyValues, tableHeaders, tableRows);
+    }
+
+    /**
+     * Validates submitted form values against the pinned published template version, generates the
+     * filled Word ({@code .docx}) document, stores it in DMS, and optionally registers a controlled
+     * document revision.
+     */
+    @Transactional
+    public SubmissionDTO submitForm(String templateExternalId, String submissionTitle,
+                                    Map<String, String> scalarInputs,
+                                    Map<String, List<Map<String, String>>> groupInputs,
+                                    Integer targetFolderIdOverride, Integer controlledDocumentId,
+                                    int principalId) {
+        ImsFormTemplate template = requireTemplate(templateExternalId);
+        ImsFormTemplateVersion version = versionRepository
+                .findFirstByTemplateIdAndStatusOrderByVersionNumberDesc(template.getId(), "PUBLISHED")
+                .orElseThrow(() -> new BusinessException("template has no published version yet"));
+
+        String cleanTitle = requireText(submissionTitle, "title");
+        List<FieldDefinition> fields = parseFields(version.getSchemaJson());
+        Map<String, String> validatedScalars = new LinkedHashMap<>();
+        Map<String, List<Map<String, String>>> validatedGroups = new LinkedHashMap<>();
+
+        for (FieldDefinition f : fields) {
+            if ("repeating_group".equals(f.type())) {
+                List<Map<String, String>> rows = groupInputs == null ? List.of() : groupInputs.getOrDefault(f.key(), List.of());
+                if (f.required() && rows.isEmpty()) {
+                    throw new InvalidDataException("repeating group '" + f.label() + "' requires at least one row",
+                            "ims.error.requiredField");
+                }
+                validatedGroups.put(f.key(), rows);
+            } else {
+                String raw = scalarInputs == null ? null : scalarInputs.get(f.key());
+                String val = raw == null ? "" : raw.trim();
+                if ("checkbox".equals(f.type())) {
+                    val = ("true".equalsIgnoreCase(val) || "on".equalsIgnoreCase(val) || "1".equals(val)) ? "بله" : "خیر";
+                } else {
+                    if (f.required() && val.isEmpty()) {
+                        throw new InvalidDataException("field '" + f.key() + "' is required", "ims.error.requiredField");
+                    }
+                    if (!val.isEmpty() && "number".equals(f.type())) {
+                        try {
+                            Double.parseDouble(val);
+                        } catch (NumberFormatException ex) {
+                            throw new InvalidDataException("field '" + f.key() + "' must be numeric", "ims.error.invalidNumber");
+                        }
+                    }
+                    if (!val.isEmpty() && "select".equals(f.type()) && f.options() != null && !f.options().isEmpty()
+                            && !f.options().contains(val)) {
+                        throw new InvalidDataException("invalid option for field '" + f.key() + "'");
+                    }
+                }
+                validatedScalars.put(f.key(), val);
+            }
+        }
+
+        Instant now = Instant.now(clock);
+        String jalaliYear = String.valueOf(jalaliDate.monthOf(now).year());
+        String submissionCode = numberingService.nextCode(template.getTemplateKey(), jalaliYear);
+        ImsIdentityPort.UserSummary submitter = identityPort.requireUser(principalId);
+
+        // Build complete placeholder map (user fields + standard system metadata fields).
+        Map<String, String> allValues = new LinkedHashMap<>(validatedScalars);
+        allValues.put("submission_code", submissionCode);
+        allValues.put("submission_title", cleanTitle);
+        allValues.put("submitted_by", submitter.displayLabel());
+        allValues.put("submitted_date_jalali", jalaliDate.format(now));
+        allValues.put("template_key", template.getTemplateKey());
+        allValues.put("template_title", template.getTitle());
+        allValues.put("document_type", template.getDocumentType());
+
+        byte[] generatedDocx;
+        if (version.getDocxFileDetailsId() != null) {
+            byte[] templateBytes = documentPort.readRevisionBytes(version.getDocxFileDetailsId(), principalId);
+            generatedDocx = docxEngine.fill(templateBytes, allValues, validatedGroups);
+        } else {
+            Map<String, String> summaryKv = new LinkedHashMap<>();
+            summaryKv.put("کد فرم", submissionCode);
+            summaryKv.put("عنوان", cleanTitle);
+            summaryKv.put("تاریخ ثبت", jalaliDate.format(now));
+            summaryKv.put("تکمیل‌کننده", submitter.displayLabel());
+            for (FieldDefinition f : fields) {
+                if (!"repeating_group".equals(f.type())) {
+                    summaryKv.put(f.label(), validatedScalars.getOrDefault(f.key(), ""));
+                }
+            }
+            generatedDocx = docxEngine.createSimpleRtlDocx(template.getTitle(), cleanTitle, summaryKv, null, null);
+        }
+
+        Integer folderId = targetFolderIdOverride != null ? targetFolderIdOverride : template.getTargetFolderId();
+        Integer storedFileInfoId = null;
+        Integer storedFileDetailsId = null;
+        String status = "SUBMITTED";
+        if (folderId != null) {
+            String outputFileName = submissionCode + ".docx";
+            ImsDocumentPort.StoredDocument stored = documentPort.storeGeneratedFile(
+                    folderId, outputFileName, DocxTemplateEngine.DOCX_CONTENT_TYPE, generatedDocx,
+                    template.getTitle() + " — " + cleanTitle, principalId);
+            storedFileInfoId = stored.fileInfoId();
+            storedFileDetailsId = stored.fileDetailsId();
+            status = "GENERATED";
+            if (controlledDocumentId != null) {
+                controlledDocumentService.attachGeneratedRevision(
+                        controlledDocumentId, storedFileInfoId, storedFileDetailsId,
+                        "تولید خودکار از فرم " + submissionCode, principalId);
+            }
+        }
+
+        ImsFormSubmission submission = new ImsFormSubmission();
+        submission.setExternalId(UUID.randomUUID().toString());
+        submission.setSubmissionCode(submissionCode);
+        submission.setTemplateVersionId(version.getId());
+        submission.setControlledDocumentId(controlledDocumentId);
+        submission.setTitle(cleanTitle);
+        submission.setDataJson(serializeSubmissionData(validatedScalars, validatedGroups));
+        submission.setGeneratedFileInfoId(storedFileInfoId);
+        submission.setGeneratedFileDetailsId(storedFileDetailsId);
+        submission.setStatus(status);
+        submission.setSubmittedByUserId(principalId);
+        submission.setCreatedAt(now);
+        submission.setUpdatedAt(now);
+        submissionRepository.save(submission);
+
+        eventService.record(SUBJECT_SUBMISSION, submission.getId(), "SUBMIT", null, status,
+                principalId, null, Map.of("code", submissionCode, "templateVersion", version.getVersionNumber()));
+        auditPort.record(EntityEnum.ImsFormSubmission, submission.getId(), ActionEnum.CREATE, principalId,
+                "SUBMIT IMS FORM", "Submit form " + submissionCode + " from template " + template.getTemplateKey());
+        return toSubmissionDto(submission, principalId);
+    }
+
+    // ------------------------------------------------------------------ JSON schema helpers
+
+    public String validateAndNormalizeSchema(String schemaJson) {
+        try {
+            JsonNode root = JSON.readTree(schemaJson);
+            JsonNode fieldsNode = root.isArray() ? root : root.get("fields");
+            if (fieldsNode == null || !fieldsNode.isArray() || fieldsNode.isEmpty()) {
+                throw new InvalidDataException("schema must contain a non-empty 'fields' array",
+                        "ims.template.error.invalidSchema");
+            }
+            ArrayNode normalizedFields = JSON.createArrayNode();
+            Set<String> seenKeys = new java.util.HashSet<>();
+            for (JsonNode fn : fieldsNode) {
+                ObjectNode clean = normalizeFieldNode(fn, seenKeys);
+                normalizedFields.add(clean);
+            }
+            ObjectNode wrapper = JSON.createObjectNode();
+            wrapper.set("fields", normalizedFields);
+            return JSON.writeValueAsString(wrapper);
+        } catch (InvalidDataException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new InvalidDataException("invalid JSON schema syntax", "ims.template.error.invalidSchema");
+        }
+    }
+
+    private ObjectNode normalizeFieldNode(JsonNode fn, Set<String> seenKeys) {
+        String key = fn.path("key").asString("").trim();
+        String label = fn.path("label").asString("").trim();
+        String type = fn.path("type").asString("text").trim().toLowerCase();
+        if (key.isEmpty() || !key.matches("[a-zA-Z0-9_.-]{1,64}")) {
+            throw new InvalidDataException("invalid field key: " + key, "ims.template.error.invalidSchema");
+        }
+        if (!seenKeys.add(key.toLowerCase())) {
+            throw new InvalidDataException("duplicate field key: " + key, "ims.template.error.invalidSchema");
+        }
+        if (label.isEmpty()) {
+            label = key;
+        }
+        if (!ALLOWED_FIELD_TYPES.contains(type)) {
+            throw new InvalidDataException("unsupported field type: " + type, "ims.template.error.invalidSchema");
+        }
+        ObjectNode out = JSON.createObjectNode();
+        out.put("key", key);
+        out.put("label", label);
+        out.put("type", type);
+        out.put("required", fn.path("required").asBoolean(false));
+        if (fn.has("options") && fn.get("options").isArray()) {
+            ArrayNode opts = JSON.createArrayNode();
+            for (JsonNode o : fn.get("options")) {
+                String v = o.asString("").trim();
+                if (!v.isEmpty()) opts.add(v);
+            }
+            out.set("options", opts);
+        }
+        if ("repeating_group".equals(type) && fn.has("columns") && fn.get("columns").isArray()) {
+            ArrayNode cols = JSON.createArrayNode();
+            Set<String> colKeys = new java.util.HashSet<>();
+            for (JsonNode c : fn.get("columns")) {
+                cols.add(normalizeFieldNode(c, colKeys));
+            }
+            out.set("columns", cols);
+        }
+        return out;
+    }
+
+    public List<FieldDefinition> parseFields(String schemaJson) {
+        try {
+            JsonNode root = JSON.readTree(schemaJson);
+            JsonNode fieldsNode = root.isArray() ? root : root.get("fields");
+            if (fieldsNode == null || !fieldsNode.isArray()) {
+                return List.of();
+            }
+            List<FieldDefinition> result = new ArrayList<>();
+            for (JsonNode fn : fieldsNode) {
+                result.add(toFieldDef(fn));
+            }
+            return result;
+        } catch (Exception e) {
+            return List.of();
+        }
+    }
+
+    private FieldDefinition toFieldDef(JsonNode fn) {
+        List<String> opts = new ArrayList<>();
+        if (fn.has("options") && fn.get("options").isArray()) {
+            for (JsonNode o : fn.get("options")) opts.add(o.asString(""));
+        }
+        List<FieldDefinition> cols = new ArrayList<>();
+        if (fn.has("columns") && fn.get("columns").isArray()) {
+            for (JsonNode c : fn.get("columns")) cols.add(toFieldDef(c));
+        }
+        return new FieldDefinition(
+                fn.path("key").asString(""),
+                fn.path("label").asString(""),
+                fn.path("type").asString("text"),
+                fn.path("required").asBoolean(false),
+                List.copyOf(opts),
+                List.copyOf(cols));
+    }
+
+    private static String defaultSchemaJson() {
+        return """
+                {
+                  "fields": [
+                    {"key": "purpose", "label": "هدف", "type": "textarea", "required": true},
+                    {"key": "scope", "label": "دامنه کاربرد", "type": "textarea", "required": true},
+                    {"key": "owner_role", "label": "مسئول اجرا", "type": "text", "required": true},
+                    {"key": "effective_date", "label": "تاریخ اجرا", "type": "jalali_date", "required": false}
+                  ]
+                }
+                """;
+    }
+
+    private String serializePlaceholders(DocxTemplateEngine.ExtractedPlaceholders p) {
+        try {
+            ObjectNode root = JSON.createObjectNode();
+            ArrayNode f = JSON.createArrayNode();
+            p.fields().forEach(f::add);
+            root.set("fields", f);
+            ObjectNode g = JSON.createObjectNode();
+            p.groups().forEach((k, v) -> {
+                ArrayNode arr = JSON.createArrayNode();
+                v.forEach(arr::add);
+                g.set(k, arr);
+            });
+            root.set("groups", g);
+            return JSON.writeValueAsString(root);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private String serializeSubmissionData(Map<String, String> scalars,
+                                           Map<String, List<Map<String, String>>> groups) {
+        try {
+            ObjectNode root = JSON.createObjectNode();
+            scalars.forEach(root::put);
+            groups.forEach((k, rows) -> {
+                ArrayNode arr = JSON.createArrayNode();
+                for (Map<String, String> row : rows) {
+                    ObjectNode obj = JSON.createObjectNode();
+                    row.forEach(obj::put);
+                    arr.add(obj);
+                }
+                root.set(k, arr);
+            });
+            return JSON.writeValueAsString(root);
+        } catch (Exception e) {
+            return "{}";
+        }
+    }
+
+    private ImsFormTemplate requireTemplate(String externalId) {
+        return templateRepository.findByExternalId(externalId)
+                .orElseThrow(() -> new ResourceNotFoundException("form template not found"));
+    }
+
+    private ImsFormTemplateVersion requireVersion(String externalId) {
+        return versionRepository.findByExternalId(externalId)
+                .orElseThrow(() -> new ResourceNotFoundException("form template version not found"));
+    }
+
+    private TemplateDTO toTemplateDto(ImsFormTemplate t, Map<Integer, OrgUnitService.OrgUnitDTO> units, int principalId) {
+        OrgUnitService.OrgUnitDTO u = t.getOwnerUnitId() == null ? null : units.get(t.getOwnerUnitId());
+        String folderLabel = t.getTargetFolderId() == null ? null
+                : documentPort.folderLabelIfReadable(t.getTargetFolderId(), principalId).orElse(null);
+        ImsFormTemplateVersion pub = versionRepository
+                .findFirstByTemplateIdAndStatusOrderByVersionNumberDesc(t.getId(), "PUBLISHED").orElse(null);
+        return new TemplateDTO(
+                t.getId(), t.getExternalId(), t.getTemplateKey(), t.getTitle(), t.getDescription(),
+                t.getDocumentType(), t.getTargetFolderId(), folderLabel,
+                t.getOwnerUnitId(), u != null ? u.name() : null, t.isActive(),
+                pub != null ? pub.getVersionNumber() : null,
+                pub != null ? pub.getExternalId() : null,
+                t.getCreatedAt());
+    }
+
+    private TemplateVersionDTO toVersionDto(ImsFormTemplateVersion v, int principalId) {
+        List<String> fields = new ArrayList<>();
+        Map<String, List<String>> groups = new LinkedHashMap<>();
+        if (v.getPlaceholdersJson() != null) {
+            try {
+                JsonNode root = JSON.readTree(v.getPlaceholdersJson());
+                if (root.has("fields")) {
+                    for (JsonNode n : root.get("fields")) fields.add(n.asString(""));
+                }
+                if (root.has("groups")) {
+                    root.get("groups").properties().forEach(entry -> {
+                        List<String> cols = new ArrayList<>();
+                        for (JsonNode c : entry.getValue()) cols.add(c.asString(""));
+                        groups.put(entry.getKey(), List.copyOf(cols));
+                    });
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        ImsDocumentPort.DocumentRef ref = v.getDocxFileDetailsId() == null ? null
+                : documentPort.resolveForViewer(v.getDocxFileInfoId(), v.getDocxFileDetailsId(), principalId);
+        return new TemplateVersionDTO(
+                v.getId(), v.getExternalId(), v.getTemplateId(), v.getVersionNumber(), v.getStatus(),
+                v.getSchemaJson(), parseFields(v.getSchemaJson()), ref,
+                List.copyOf(fields), groups, v.getPublishedAt(), v.getCreatedAt());
+    }
+
+    private SubmissionDTO toSubmissionDto(ImsFormSubmission s, int principalId) {
+        ImsFormTemplateVersion v = versionRepository.findById(s.getTemplateVersionId()).orElse(null);
+        ImsFormTemplate t = v == null ? null : templateRepository.findById(v.getTemplateId()).orElse(null);
+        ImsIdentityPort.UserSummary user = identityPort.findUser(s.getSubmittedByUserId()).orElse(null);
+        ImsDocumentPort.DocumentRef ref = s.getGeneratedFileDetailsId() == null ? null
+                : documentPort.resolveForViewer(s.getGeneratedFileInfoId(), s.getGeneratedFileDetailsId(), principalId);
+        Map<String, Object> parsed = new LinkedHashMap<>();
+        try {
+            JsonNode node = JSON.readTree(s.getDataJson());
+            node.properties().forEach(e -> parsed.put(e.getKey(), e.getValue().isValueNode()
+                    ? e.getValue().asString("") : e.getValue().toString()));
+        } catch (Exception ignored) {
+        }
+        return new SubmissionDTO(
+                s.getId(), s.getExternalId(), s.getSubmissionCode(), s.getTemplateVersionId(),
+                t != null ? t.getTitle() : "", v != null ? v.getVersionNumber() : 0,
+                s.getTitle(), s.getStatus(), s.getDataJson(), parsed, ref,
+                user != null ? user.displayLabel() : "#" + s.getSubmittedByUserId(),
+                s.getCreatedAt());
+    }
+
+    private static String requireText(String v, String field) {
+        if (v == null || v.isBlank()) {
+            throw new InvalidDataException(field + " is required", "ims.error.requiredField");
+        }
+        return v.trim();
+    }
+}

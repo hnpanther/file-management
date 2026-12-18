@@ -13,6 +13,7 @@ import com.hnp.filemanagement.file.persistence.FileInfoRepository;
 import com.hnp.filemanagement.folder.domain.Folder;
 import com.hnp.filemanagement.folder.domain.FolderAccessService;
 import com.hnp.filemanagement.folder.persistence.FolderRepository;
+import com.hnp.filemanagement.shared.exception.DependencyResourceException;
 import com.hnp.filemanagement.shared.exception.ResourceNotFoundException;
 import com.hnp.filemanagement.storage.BlobStore;
 import com.hnp.filemanagement.storage.StorageKey;
@@ -82,12 +83,14 @@ public class TrashPurge {
     private final TransactionTemplate transactions;
     private final TrashProperties properties;
     private final Clock clock;
+    private final List<TrashPurgeGuard> purgeGuards;
 
     public TrashPurge(TrashEntryRepository entries, FolderRepository folderRepository,
                       FileInfoRepository fileInfoRepository, FileDetailsRepository fileDetailsRepository,
                       FolderAccessService folderAccessService, FileService fileService,
                       FileHistoryService fileHistoryService, ActionHistoryService actionHistoryService,
-                      BlobStore blobStore, TransactionTemplate transactions, TrashProperties properties, Clock clock) {
+                      BlobStore blobStore, TransactionTemplate transactions, TrashProperties properties, Clock clock,
+                      List<TrashPurgeGuard> purgeGuards) {
         this.entries = entries;
         this.folderRepository = folderRepository;
         this.fileInfoRepository = fileInfoRepository;
@@ -100,6 +103,7 @@ public class TrashPurge {
         this.transactions = transactions;
         this.properties = properties;
         this.clock = clock;
+        this.purgeGuards = purgeGuards == null ? List.of() : List.copyOf(purgeGuards);
     }
 
     /**
@@ -180,16 +184,21 @@ public class TrashPurge {
         Folder origin = originOf(entry);
         Purged purged;
         if (entry.getKind() == TrashKind.REVISION) {
+            requireNotGuardedRevision(entry.getFileDetailsId());
             purged = purgeRevision(entry, origin, principalId, detail, removal);
         } else {
             Folder holder = folderRepository.findById(entry.getHolderFolderId()).orElseThrow();
             List<Integer> fileIds = fileInfoRepository.findIdsBySubtree(holder.getPath());
+            for (Integer fileId : fileIds) {
+                requireNotGuardedFile(fileId);
+            }
             int revisions = 0;
             // A batch of files at a time: a statement takes at most 65,535 parameters.
             for (int from = 0; from < fileIds.size(); from += Trash.BATCH) {
                 List<Integer> batch = fileIds.subList(from, Math.min(fileIds.size(), from + Trash.BATCH));
                 for (Integer revisionEntryId : entries.findRevisionEntriesOf(batch)) {
                     TrashEntry revisionEntry = entries.findForUpdate(revisionEntryId).orElseThrow();
+                    requireNotGuardedRevision(revisionEntry.getFileDetailsId());
                     purgeRevision(revisionEntry, originOf(revisionEntry), principalId, detail, removal);
                     revisions++;
                 }
@@ -216,6 +225,25 @@ public class TrashPurge {
         logger.info("recycle bin entry id={} ({}) purged{} by user id={}: {} file(s), {} byte(s)", entry.getId(),
                 entry.getKind(), AUTOMATIC.equals(detail) ? " automatically" : "", principalId, purged.files(), entry.getBytes());
         return purged;
+    }
+
+    private void requireNotGuardedFile(int fileInfoId) {
+        for (TrashPurgeGuard guard : purgeGuards) {
+            guard.reasonFileCannotBePurged(fileInfoId).ifPresent(reason -> {
+                throw new DependencyResourceException("cannot purge file id=" + fileInfoId + ": " + reason);
+            });
+        }
+        for (FileDetails rev : fileDetailsRepository.findByFileInfoIdIn(List.of(fileInfoId))) {
+            requireNotGuardedRevision(rev.getId());
+        }
+    }
+
+    private void requireNotGuardedRevision(int fileDetailsId) {
+        for (TrashPurgeGuard guard : purgeGuards) {
+            guard.reasonRevisionCannotBePurged(fileDetailsId).ifPresent(reason -> {
+                throw new DependencyResourceException("cannot purge revision id=" + fileDetailsId + ": " + reason);
+            });
+        }
     }
 
     /**

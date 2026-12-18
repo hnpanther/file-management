@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl" xmlns="http://www.w3.org/1999/xhtml" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <th:block th:replace="~{fragments.html :: head-assets}"></th:block>
+    <title th:text="#{nav.notifications}">اعلان‌ها</title>
+</head>
+<body>
+<div th:replace="~{navbar.html :: navbar}"></div>
+<main class="container-fluid app-content workspace-page">
+    <header class="page-header">
+        <div>
+            <div class="page-kicker">صندوق اعلان‌ها</div>
+            <h1 th:text="#{nav.notifications}">اعلان‌ها</h1>
+            <p class="page-description">رویدادهای مرتبط با وظایف، ممیزی‌ها، اقدامات اصلاحی و اسناد کنترل‌شده شما.</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+            <a th:href="@{/notifications(unread=${!unreadOnly})}" class="btn btn-outline-secondary btn-sm"
+               th:text="${unreadOnly} ? 'نمایش همه اعلان‌ها' : 'فقط خوانده‌نشده‌ها'">فیلتر</a>
+            <form th:if="${unreadCount > 0}" th:action="@{/notifications/read-all}" method="post" class="inline">
+                <button type="submit" class="btn btn-primary btn-sm">علامت‌گذاری همه به عنوان خوانده‌شده</button>
+            </form>
+        </div>
+    </header>
+
+    <section class="card">
+        <div class="card-body">
+            <p th:if="${#lists.isEmpty(notifications)}" class="text-sm text-ink-500">هیچ اعلانی برای نمایش وجود ندارد.</p>
+            <div th:unless="${#lists.isEmpty(notifications)}" class="flex flex-col divide-y divide-ink-100">
+                <article th:each="n : ${notifications}" class="flex flex-wrap items-start justify-between gap-3 py-3"
+                         th:classappend="${!n.read()} ? 'bg-brand-50/40 px-3 rounded-[var(--radius-control)]' : ''">
+                    <div class="min-w-0 flex-1">
+                        <div class="flex items-center gap-2">
+                            <span th:if="${!n.read()}" class="badge badge-success">جدید</span>
+                            <h2 class="text-sm font-semibold text-ink-900" th:text="${n.title()}"></h2>
+                        </div>
+                        <p th:if="${n.body() != null}" class="mt-1 text-xs text-ink-600" th:text="${n.body()}"></p>
+                        <div class="mt-1 text-xs text-ink-400 technical" dir="ltr" th:text="${@jalali.format(n.createdAt())}"></div>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <form th:action="@{/notifications/{id}/read(id=${n.externalId()})}" method="post" class="inline">
+                            <input type="hidden" name="redirect" th:value="${n.linkUrl()}">
+                            <button type="submit" class="btn btn-sm btn-outline-secondary"
+                                    th:text="${n.linkUrl() != null} ? 'مشاهده' : 'خواندم'">مشاهده</button>
+                        </form>
+                    </div>
+                </article>
+            </div>
+        </div>
+    </section>
+</main>
+<th:block th:replace="~{fragments.html :: scripts}"></th:block>
+</body>
+</html>
