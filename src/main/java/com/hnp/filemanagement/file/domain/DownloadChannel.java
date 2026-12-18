@@ -18,5 +18,7 @@ public enum DownloadChannel {
      * The S3-compatible API at {@code /s3} (2.9.0), with an S3 key - apart from {@code API_V2}, so
      * that whether the old v2 is still used can be read from this log (roadmap 9.10.12 step 0).
      */
-    S3
+    S3,
+    /** WebDAV network drive ({@code /dav/**}, roadmap 13.19): Windows Explorer, Office, macOS/Linux DAV clients. */
+    DAV
 }

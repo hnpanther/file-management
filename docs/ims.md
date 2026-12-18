@@ -98,9 +98,13 @@ User management, Roles, Permissions, and Folder Access stay in the shared **«ک
 
 ---
 
-## 4. Word (`.docx`) Template Authoring Guide
+## 4. Word (`.docx`) Template Authoring Guide (Apache POI)
 
-`DocxTemplateEngine` is **100% self-hosted in pure Java** (no LibreOffice, no external API, no internet dependency, hardened against XXE and ZIP bombs) and processes `word/document.xml`, `word/header*.xml`, and `word/footer*.xml`.
+`DocxTemplateEngine` is powered by the standard **Apache POI (`org.apache.poi:poi-ooxml`)** library
+(`XWPFDocument`) — **100% self-hosted inside the JVM** (no LibreOffice, no external API, no internet
+dependency) and hardened against path traversal, ZIP bombs (`ZipSecureFile` + entry/byte caps),
+duplicate OOXML entries (CVE-2025-31672), and XXE. It processes body paragraphs, tables (including
+nested tables), headers (`XWPFHeader`), and footers (`XWPFFooter`).
 
 ### Supported Field Types in Form Schema (`JSON`)
 
@@ -129,20 +133,60 @@ User management, Roles, Permissions, and Folder Access stay in the shared **«ک
 
 ### Placeholder Syntax in Microsoft Word
 
-- **Scalar fields:** `{{field_key}}` anywhere in paragraphs, tables, headers, or footers. Even when Microsoft Word splits a placeholder across multiple internal `<w:r>` XML runs, `DocxTemplateEngine` reassembles and replaces it while preserving the first run's font/style (`<w:rPr>`).
+- **Scalar fields:** `{{field_key}}` anywhere in paragraphs, tables (including nested tables), headers, or footers. Even when Microsoft Word splits a placeholder across multiple internal `<w:r>` XML runs or spell-check markers, `DocxTemplateEngine` reassembles and replaces it via POI `XWPFRun` while preserving the first run's font/style (`CTRPr`). Multi-line text values (`\n` from `textarea` fields) are converted into real Word line breaks (`run.addBreak()`).
 - **Automatic system placeholders:**
   - `{{submission_code}}` — atomic unique submission code (e.g., `FR_MIN-1405-001`)
   - `{{submission_title}}` — submission title
   - `{{submitted_by}}` — submitter display name
   - `{{submitted_date_jalali}}` — formatted Jalali timestamp
   - `{{template_key}}`, `{{template_title}}`, `{{document_type}}`
-- **Repeating table rows:** Place `{{#group_key}}` in the first cell and `{{/group_key}}` in the last cell of a Word table row, with `{{col_key}}` placeholders inside the cells. On submission, that table row is cloned once per submitted item row.
-- **Starter template download:** On any template page (`/ims/templates/{id}`), click **«دانلود قالب نمونه Word با فیلدهای فرم»** to download a valid RTL Persian `.docx` pre-populated with all `{{placeholders}}`, customize it with corporate branding in MS Word, upload it back into the draft version, and click **Publish**.
+- **Repeating table rows:** Place `{{#group_key}}` in the first cell and `{{/group_key}}` in the last cell of a Word table row, with `{{col_key}}` placeholders inside the cells. On submission, Apache POI clones the underlying `CTRow` once per submitted item row — preserving exact column widths, borders, cell shading, fonts, and RTL layout (if 0 rows are submitted, the template row is removed cleanly).
+- **Starter template download:** On any template page (`/ims/templates/{id}`), click **«دانلود قالب نمونه Word با فیلدهای فرم»** to download a valid RTL Persian `.docx` generated with Apache POI and pre-populated with all `{{placeholders}}`, customize it with corporate branding/logos/headers in MS Word, upload it back into the draft version, and click **Publish**.
 - **Version immutability:** Once a template version is `PUBLISHED`, editing the schema creates a new `DRAFT` version (`v+1`) so historical submissions remain permanently faithful to the version they were filled with.
 
 ---
 
-## 5. Configuration & Database Migration
+## 5. Step-by-Step Operational & User Workflows
+
+### 5.1 Initial Organization Setup (`/ims/settings/*`)
+
+1. **Organizational Units (`/ims/settings/org-units`):** Build your company hierarchy (e.g. *مدیریت کیفیت*, *تولید*, *فناوری اطلاعات*). Units maintain materialized paths so sub-unit inheritance works automatically.
+2. **Role Unit Grants:** On the Org Units page, grant each role `READ` or `WRITE` scope on specific units (with optional *include sub-units*). Combine this with IMS permission groups on the shared Role edit page (`/roles`).
+3. **Standards & Clauses (`/ims/settings/standards`):** Register standards (e.g. `ISO 9001`), editions (`2015`), and clauses (`§7.5`, `§8.5`, `§10.2`) so audit findings and CAPA cases link directly to standard clauses.
+4. **Lookups & Jalali Work Calendar (`/ims/settings/lookups`):** Configure custom lookup values and register official Jalali holidays used in SLA / working-day calculations.
+
+### 5.2 ISO 19011 Audit Lifecycle (`/ims/audits`)
+
+1. **Create Programme:** Define the annual or periodic programme (`INTERNAL` or `EXTERNAL`), scope, and dates (using the self-hosted Jalali date picker).
+2. **Schedule Audit Session & Team:** Add sessions under the programme, assign the lead auditor and team members, target unit, and confidentiality level.
+3. **Record Findings & Attach DMS Evidence:** Log findings typed as `MAJ` (Major NC), `MIN` (Minor NC), `OFI`, `PO` (Positive Observation), or `REFERENCE` (informational only — never counted as a nonconformity). Attach supporting files from DMS via `DOC-LINK` (viewer redaction applies automatically).
+4. **Approve & Amend Findings:** Approvers (`IMS_FINDING_APPROVE`) approve findings; any post-approval amendment requires an explicit reason and is logged in the append-only event stream.
+5. **Issue Frozen Audit Report:** Click **Issue Report** to snapshot the audit into an immutable RTL `.docx` revision (stored in DMS when `filemanagement.ims.report-folder-id` or a folder is configured) and protected from Recycle Bin purge.
+6. **Convert Finding to CAPA:** Click **Create CAPA** on any approved finding to open a linked corrective action case idempotently (`CAPA-AC-01` — clicking twice never creates duplicates).
+
+### 5.3 ISO 9001 §10.2 CAPA Lifecycle (`/ims/capa`)
+
+1. **Open Case:** Created from an audit finding or directly as a `NONCONFORMITY` / `IMPROVEMENT` case.
+2. **Root Cause Analysis:** Record structured root causes (`5-WHY`, `FISHBONE`, `FAULT-TREE`).
+3. **Create Action Tasks:** Assign one or more `WorkTask` items with responsible person, verifier, and Jalali due date. Assigned users immediately receive an in-app notification (`/notifications`) and see the task in **Task Inbox (`/ims/inbox`)**.
+4. **Execute, Extend, Delegate & Verify:** Assignees start and submit tasks with completion notes (or request a deadline extension — preserving `original_due_at` — or delegate with full audit trail). A separate verifier (`IMS_CAPA_VERIFY`) verifies or returns the task; when `enforce-verifier-independence=true`, the executor cannot verify their own task (`ISO SEC-06`).
+5. **Effectiveness Assessment:** Once actions are verified, evaluators (`IMS_CAPA_EFFECTIVENESS`) score effectiveness (`0–100`). Scores at or above `effectiveness-min-score` (default `70`) close the case as `EFFECTIVE`; lower scores automatically reopen the case (`REOPENED`) for a new corrective round while preserving prior assessment history.
+
+### 5.4 ISO 9001 §7.5 Controlled Documents (`/ims/documents`)
+
+1. **Register Document:** Choose document type (`PR`, `WI`, `BL`, `FR`, `PL`, `ST`), title, owner unit, and review cycle; the atomic numbering service assigns a unique system-wide code.
+2. **Manage Revisions:** Upload or link a DMS file revision as `DRAFT`, advance through `IN_REVIEW → APPROVED → EFFECTIVE`. Making a new revision `EFFECTIVE` atomically supersedes the prior `EFFECTIVE` revision (database unique partial index `uq_ims_dr_one_effective` guarantees at most one effective revision per document).
+3. **Purge Protection:** Every DMS file/revision referenced by a controlled document, audit evidence, form template, or generated submission is automatically blocked from Recycle Bin purge by `ImsTrashPurgeGuard`.
+
+### 5.5 Form Builder & Word Document Generation (`/ims/templates`)
+
+1. **Create Template:** Define template key, title, document type, target DMS folder, optional linked Controlled Document, and JSON form schema.
+2. **Attach Word (`.docx`) Design:** Download the auto-generated RTL starter `.docx`, style it in Microsoft Word (keeping `{{field_key}}` and `{{#group}}...{{/group}}` markers), and upload it to the draft version. The UI lists all auto-detected placeholders so you can verify they match the schema.
+3. **Publish & Submit:** Publish the version (`PUBLISHED`), then submit filled forms (`/ims/templates/{id}/submit`). The server validates all fields, fills the `.docx` via Apache POI, stores the generated Word document in the target DMS folder (enforcing folder access, quotas, and SHA-256 checksums), and optionally attaches it as a revision on the linked Controlled Document.
+
+---
+
+## 6. Configuration & Database Migration
 
 All IMS settings live in `application.properties` and can be overridden via environment variables:
 
@@ -158,11 +202,11 @@ Schema migration: `src/main/resources/db/migration/V3.26__Ims_module.sql` (docum
 
 ---
 
-## 6. Automated Test Coverage
+## 7. Automated Test Coverage
 
 | Test Suite | Coverage |
 |---|---|
-| `DocxTemplateEngineTest` | Split MS Word XML runs, headers/footers, repeating table rows, RTL Persian generation, XML escaping, ZIP traversal & XXE rejection |
+| `DocxTemplateEngineTest` | Apache POI `XWPFDocument` split MS Word runs, headers & footers, multi-line line breaks, repeating table rows (populated & empty), RTL Persian generation, XML character safety, ZIP traversal & XXE rejection |
 | `ImsModuleBoundaryTest` | Verifies zero unauthorized imports from DMS/Identity/Trash/Storage internals outside `ims/adapter/` |
 | `ImsFoundationAndSecurityTest` | Org-unit materialized paths, unit grants, confidentiality gates, standards/clauses, Jalali work calendar, atomic numbering, DOC-LINK redaction, `TrashPurgeGuard`, notification deduplication |
 | `ImsAuditCapaWorkflowTest` | ISO 19011 audit lifecycle, `REFERENCE` nonconformity exclusion, approved-finding amendments, frozen `.docx` report issuance, idempotent finding-to-CAPA creation, conservative NC guard, task extensions, verifier independence (`SEC-06`), effectiveness threshold & automatic reopening |

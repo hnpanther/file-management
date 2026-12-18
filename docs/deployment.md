@@ -3487,6 +3487,30 @@ Exclusive edit locks (`CHECK_OUT_FILE`, granted to `USER` and `ADMIN`) block con
 | `FILEMANAGEMENT_LOCKS_MAX_HOURS` | `168` | Maximum allowed check-out or extension duration in hours (7 days) |
 | `FILEMANAGEMENT_LOCKS_SWEEP_EVERY_MINUTES` | `15` | Background sweep interval for clearing expired locks |
 
+### WebDAV network drive (`/dav/**`, roadmap 13.19)
+
+Exposes the DMS folder tree as an RFC 4918 Class 2 WebDAV drive so Windows Explorer (*Map network drive* → `https://<host>/dav/`) and Microsoft Office can browse, open, edit, and save files directly — with every save creating a new DMS version (never overwriting), every delete moving to the Recycle Bin, every `LOCK`/`UNLOCK` backed by `FileLockService` (13.4), and Microsoft Office temp/lock files (`~$*`, `~WRL*.tmp`, etc.) isolated in a per-user private scratch area under `upload-temp-dir/webdav-scratch/`.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `FILEMANAGEMENT_WEBDAV_ENABLED` | `true` | Enable or disable `/dav/**` (returns `404` when `false`) |
+| `FILEMANAGEMENT_WEBDAV_REQUIRE_HTTPS` | **`true`** | Refuse plain-HTTP requests with `403`; honours TLS terminated at a reverse proxy via `X-Forwarded-Proto: https` (set `false` only on isolated local development machines) |
+| `FILEMANAGEMENT_WEBDAV_MAX_LISTING` | `5000` | Maximum items returned by a single `PROPFIND Depth: 1`; appends `_MORE_ITEMS_TRUNCATED.txt` if capped |
+| `FILEMANAGEMENT_WEBDAV_SCRATCH_RETENTION_HOURS` | `24` | Retention window before abandoned Office/OS scratch files are swept hourly |
+| `FILEMANAGEMENT_WEBDAV_DEFAULT_LOCK_SECONDS` | `3600` | Default RFC 4918 `LOCK` timeout in seconds when the client omits a `Timeout` header |
+
+**Windows client notes (GPO / IT administration):**
+
+* **HTTPS is mandatory** for Windows' built-in `WebClient` service (Microsoft blocks HTTP Basic over plain HTTP by default). Publish `/dav/` through your HTTPS reverse proxy with a certificate trusted by Windows machines (e.g., your internal CA).
+* **Ensure the `WebClient` service is running** on Windows workstations (`services.msc` → `WebClient` → Automatic / Started).
+* **Files larger than 50 MB on Windows Explorer:** Windows `WebClient` defaults to a 50 MB download/upload cap. Raise it via Group Policy or Registry:
+  `HKLM\SYSTEM\CurrentControlSet\Services\WebClient\Parameters\FileSizeLimitInBytes` (DWORD, e.g., `0xffffffff` for 4 GB), then restart `WebClient`.
+* **Slow first open in Explorer:** Uncheck *Automatically detect settings* in Windows *Internet Options → Connections → LAN settings* (Windows probes WPAD before each WebDAV call if left enabled).
+* **Reverse proxy forwarding:** Forward all RFC 4918 verbs (`OPTIONS`, `PROPFIND`, `PROPPATCH`, `MKCOL`, `COPY`, `MOVE`, `LOCK`, `UNLOCK`, `GET`, `HEAD`, `PUT`, `DELETE`), the `Destination`, `Depth`, `Overwrite`, `Lock-Token`, `Timeout`, `If`, and `X-Forwarded-Proto` headers, and match the proxy's body size limit to `FILEMANAGEMENT_UPLOAD_MAX_FILE_SIZE`.
+* **Access control:** Only accounts with `WEBDAV_ACCESS` (permission group *وب‌داو (درایو شبکه)*) or `ADMIN` can connect; `USER` does **not** hold it by default. Users with access see a ready-to-copy drive URL and setup instructions on their profile page.
+
+For full end-user instructions (Windows Explorer, Microsoft Office, macOS, Linux), reverse proxy examples (Nginx, Caddy, IIS), and troubleshooting, see [docs/webdav.md](webdav.md).
+
 ---
 
 ## When it will not start
@@ -3513,6 +3537,8 @@ Exclusive edit locks (`CHECK_OUT_FILE`, granted to `USER` and `ADMIN`) block con
 ## Related
 
 - [arch.md](arch.md) — how the application is built, and what the configuration keys do
+- [ims.md](ims.md) — Integrated Management System (IMS) module, Apache POI Word templates, workflows, and configuration
+- [webdav.md](webdav.md) — WebDAV network-drive end-user, Windows GPO, and reverse-proxy guide
 - [issues.md](issues.md) — known defects, including [45](issues.md) (`base-dir` concatenation)
 - [roadmap.md](roadmap.md) — where this is going; Phase 3 replaces MySQL with PostgreSQL and Phase 4
   moves file storage to S3, both of which change this document

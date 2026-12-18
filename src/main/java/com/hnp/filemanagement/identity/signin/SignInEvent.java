@@ -17,9 +17,9 @@ public record SignInEvent(Instant occurredAt, Kind event, Channel channel, Strin
         SIGNED_IN, SIGN_IN_FAILED, SIGNED_OUT, SESSION_ENDED, SESSION_EXPIRED
     }
 
-    /** The sign-in form, the v1 API's password (HTTP Basic), a V1 API key, or an S3 access key. */
+    /** The sign-in form, the v1 API's password (HTTP Basic), a V1 API key, an S3 access key, or WebDAV. */
     public enum Channel {
-        WEB, API, KEY, S3
+        WEB, API, KEY, S3, DAV
     }
 
     public enum Reason {

@@ -15,7 +15,11 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import com.hnp.filemanagement.identity.domain.ApiKeyService;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
+import org.springframework.security.web.firewall.HttpFirewall;
+import org.springframework.security.web.firewall.StrictHttpFirewall;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
+import java.util.List;
 import java.util.Map;
 import org.springframework.security.web.authentication.ExceptionMappingAuthenticationFailureHandler;
 import org.springframework.security.web.authentication.AuthenticationFailureHandler;
@@ -336,6 +340,49 @@ public class SecurityConfig {
      * <p>Writing the status with {@code setStatus} instead of {@code sendError} skips the error
      * dispatch entirely, so 401 stays 401.
      */
+    /**
+     * Permits RFC 4918 WebDAV HTTP methods ({@code PROPFIND}, {@code PROPPATCH}, {@code MKCOL},
+     * {@code COPY}, {@code MOVE}, {@code LOCK}, {@code UNLOCK}) in addition to the standard HTTP
+     * methods while keeping all other {@link StrictHttpFirewall} protections active (roadmap 13.19).
+     */
+    @Bean
+    public HttpFirewall webDavAwareHttpFirewall() {
+        StrictHttpFirewall firewall = new StrictHttpFirewall();
+        firewall.setAllowedHttpMethods(List.of(
+                "GET", "HEAD", "POST", "PUT", "DELETE", "OPTIONS", "PATCH",
+                "PROPFIND", "PROPPATCH", "MKCOL", "COPY", "MOVE", "LOCK", "UNLOCK"));
+        return firewall;
+    }
+
+    /**
+     * The WebDAV network-drive surface ({@code /dav/**}, roadmap 13.19): HTTP Basic over HTTPS,
+     * stateless, no cookies or CSRF, never anonymous, gated by {@code WEBDAV_ACCESS} (or {@code ADMIN})
+     * and the shared lockout-protected {@link AuthenticationManager}.
+     */
+    @Bean
+    @Order(0)
+    public SecurityFilterChain davSecurityFilterChain(HttpSecurity httpSecurity,
+                                                      AuthenticationManager authenticationManager,
+                                                      com.hnp.filemanagement.webdav.WebDavService webDavService,
+                                                      com.hnp.filemanagement.webdav.WebDavProperties webDavProperties) throws Exception {
+        return httpSecurity
+                .securityMatcher(com.hnp.filemanagement.webdav.WebDavService.MOUNT,
+                        com.hnp.filemanagement.webdav.WebDavService.MOUNT + "/**")
+                .csrf(AbstractHttpConfigurer::disable)
+                .cors(AbstractHttpConfigurer::disable)
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(auth -> auth.anyRequest().hasAnyAuthority("WEBDAV_ACCESS", "ADMIN"))
+                .httpBasic(basic -> basic.authenticationEntryPoint(unauthorizedEntryPoint()))
+                .exceptionHandling(exception -> exception
+                        .authenticationEntryPoint(unauthorizedEntryPoint())
+                        .accessDeniedHandler((request, response, accessDeniedException) ->
+                                response.setStatus(HttpStatus.FORBIDDEN.value())))
+                .authenticationManager(authenticationManager)
+                .addFilterAfter(new com.hnp.filemanagement.webdav.WebDavFilter(webDavService, webDavProperties),
+                        AuthorizationFilter.class)
+                .build();
+    }
+
     /**
      * The S3-compatible surface (roadmap 9.10): {@code /s3/**}, authenticated by AWS Signature V4
      * with an S3 key ({@code S3AuthenticationFilter}) and nothing else - no session, no CSRF (a

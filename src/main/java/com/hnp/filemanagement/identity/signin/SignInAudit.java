@@ -36,6 +36,7 @@ import java.util.List;
 public class SignInAudit {
 
     private static final String API_PREFIX = "/api/";
+    private static final String DAV_PREFIX = "/dav";
 
     private final SignInRecorder recorder;
 
@@ -136,6 +137,9 @@ public class SignInAudit {
             return Channel.WEB;
         }
         String path = request.getRequestURI().substring(request.getContextPath().length());
+        if (path.equals(DAV_PREFIX) || path.startsWith(DAV_PREFIX + "/")) {
+            return Channel.DAV;
+        }
         return path.startsWith(API_PREFIX) ? Channel.API : Channel.WEB;
     }
 

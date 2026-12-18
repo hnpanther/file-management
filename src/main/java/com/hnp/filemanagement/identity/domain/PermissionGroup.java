@@ -155,7 +155,10 @@ public enum PermissionGroup {
             IMS_FORM_TEMPLATE_MANAGE, IMS_FORM_SUBMIT),
 
     /** IMS base administration: organizational units, unit grants, standards/clauses, lookups, and work calendar (roadmap 8.15). */
-    IMS_ADMIN(IMS_SETTINGS_MANAGE);
+    IMS_ADMIN(IMS_SETTINGS_MANAGE),
+
+    /** Mounting folders as a network drive over WebDAV (/dav/**) in Windows Explorer / Office (roadmap 13.19). */
+    WEBDAV(WEBDAV_ACCESS);
 
     /** Held, never offered on the role page; see the class comment. */
     public static final Set<PermissionEnum> NOT_ASSIGNABLE = Collections.unmodifiableSet(EnumSet.of(ADMIN, API_KEY));

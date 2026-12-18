@@ -13,6 +13,7 @@ import com.hnp.filemanagement.folder.persistence.FolderRepository;
 import com.hnp.filemanagement.folder.persistence.TagGroupRepository;
 import com.hnp.filemanagement.identity.domain.ApiKeyDTO;
 import com.hnp.filemanagement.identity.domain.ApiKeyService;
+import com.hnp.filemanagement.identity.domain.Role;
 import com.hnp.filemanagement.identity.domain.User;
 import com.hnp.filemanagement.identity.persistence.RoleRepository;
 import com.hnp.filemanagement.identity.persistence.UserRepository;
@@ -110,7 +111,9 @@ class WebhookOutboxTest extends DatabaseSupport {
     @BeforeEach
     void setUp() {
         User admin = TestData.user();
-        admin.getRoles().add(roleRepository.save(TestData.role("ADMIN")));
+        Role adminRole = roleRepository.findByRoleNameIgnoreCase("ADMIN")
+                .orElseGet(() -> roleRepository.save(TestData.role("ADMIN")));
+        admin.getRoles().add(adminRole);
         admin = userRepository.save(admin);
         adminId = admin.getId();
         adminName = admin.getUsername();

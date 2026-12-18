@@ -4884,7 +4884,7 @@ needs underneath it, and are cheaper built first than inside it.
 | 13.16 | **The audit trail out** to the organisation's log system (below) | the records survive the server, and are read beside the network's | none | 2-3 days |
 | 13.17 | **Encryption at rest**, the operators' (below) | a disk taken is a disk read | none | the operators' |
 | 13.18 | **Webhooks**: a call to n8n or the ERP when a file is uploaded, deleted, restored or moved beneath a folder, as S3's event notifications (below) - **written in 2.19.0** | asked for: n8n lists folders over and over to find what changed | `webhook`, `webhook_delivery` (`V3.21`) | 4-6 days |
-| 13.19 | **The folders as a drive in Windows Explorer** (WebDAV): browse, open, save as a new version, drag in and out, delete to the bin - as the person, with their access (below) | asked for; nothing to install on a computer | a lock, a scratch area | 6-9 days |
+| 13.19 | **The folders as a drive in Windows Explorer** (WebDAV): browse, open, save as a new version, drag in and out, delete to the bin - as the person, with their access (below) - **written** | asked for; nothing to install on a computer | `V3.27` (`DAV` channel), `webdav/` filter + scratch store | 6-9 days |
 | 13.20 | **Spreadsheets handed to n8n**: an `xlsx` uploaded in a folder starts an n8n workflow, its outcome written back to the revision; then, if the pilot asks, a record of the processing, a "send for processing" button, the uploader told (below) | asked for (2026-12-17); most of it is configuration on 13.18 | none at step 0; `file_processing` at step 1 | a day, then 3-4 + 2-3 days |
 
 **The proposed order**: 13.1 (the most risk removed for the least work), 13.2 with the rest of Phase 4,
@@ -5401,7 +5401,9 @@ fixed, each with a test:
 * A receiver slower than the timeout: given up after it, said on the page ("no answer within 5 s"), not tried twice at
   once.
 
-### 13.19 The folders as a drive in Windows Explorer (WebDAV) — planned (2026-10-28)
+### 13.19 The folders as a drive in Windows Explorer (WebDAV) — written (planned 2026-10-28)
+
+**As built:** Mounted at `/dav/**` inside a dedicated stateless Spring Security filter chain (`davSecurityFilterChain`, `@Order(0)`) with a custom `StrictHttpFirewall` allowing RFC 4918 verbs (`PROPFIND`, `PROPPATCH`, `MKCOL`, `COPY`, `MOVE`, `LOCK`, `UNLOCK`). Authenticated via HTTP Basic through the shared lockout-protected `AuthenticationManager` (refusals recorded in `sign_in_event` under channel `DAV`, `V3.27`), HTTPS-enforced by default (`filemanagement.webdav.require-https=true`), and gated by `WEBDAV_ACCESS` (group `WEBDAV`, granted to `ADMIN` and opt-in for other roles; kept out of `USER`). Every operation enforces existing endpoint permissions, folder/class grants, upload policies, and quotas; writes always create new DMS revisions (never overwrite); deletes move to the Recycle Bin (`REST_DELETE_FOLDER_TREE` required for non-empty folders); `GET` logs downloads under `DownloadChannel.DAV`; `LOCK`/`UNLOCK` bridge directly to `FileLockService` (13.4) with `423 Locked` on conflicts; Windows Explorer 0-byte `PUT`s and Microsoft Office safe-save temp/lock files (`~$*`, `~WRL*.tmp`, etc.) are isolated in `WebDavScratchStore` per user and swept hourly; authorized users see a copyable drive URL and setup guide on their profile page. Verified by `WebDavEndToEndTest` and `WebDavHttpsAndScratchTest`.
 
 **What is asked.** What document stores of this kind offer: the folders seen in Windows Explorer as a drive - opened,
 a file dragged in, one dragged out, one deleted, a Word document opened and saved where it is - without the web page.

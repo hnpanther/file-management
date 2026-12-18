@@ -11,9 +11,7 @@ of any depth up to a configured limit (six by default), upload them into any fol
 additional **versions** and **formats** of the same logical file; each user may have a folder of
 their own, with a quota, and anyone who may read a file can hand out a temporary link to one of
 its revisions that works without a sign-in. Files live on the local filesystem (or an optional
-self-hosted S3-compatible store); all metadata lives in PostgreSQL. A small machine-facing REST API
-(`/api/v1/files`) was added later for programmatic upload, download and delete, and an S3-style one
-(`/api/v2` and `/s3`) after it.
+self-hosted S3-compatible store); all metadata lives in PostgreSQL. A small machine-facing REST API (`/api/v1/files`) was added later for programmatic upload, download and delete, an S3-style one (`/api/v2` and `/s3`) after it, and an RFC 4918 WebDAV drive surface (`/dav/**`, roadmap 13.19) for Windows Explorer and Microsoft Office.
 
 ### Core engineering principles
 
@@ -47,6 +45,7 @@ self-hosted S3-compatible store); all metadata lives in PostgreSQL. A small mach
 | Security | Spring Security 7, optional Active Directory via `spring-security-ldap`, local password policy (`13.14`) | |
 | Boilerplate | Lombok (`1.18.48`, explicit `annotationProcessorPaths`) | |
 | Content detection | Apache Tika (`tika-core` only: magic-byte detection for the content-kinds probe; full-text extraction runs in `deploy/tika`) | 3.4.0 |
+| Word (`.docx`) engine | Apache POI (`poi-ooxml`: `XWPFDocument` for IMS form templates, starter `.docx`, and frozen audit reports; pinned `>= 5.4.0` for CVE-2025-31672) | 6.0.1 |
 | Object storage | AWS SDK v2 S3 (`2.60.4`, synchronous Apache 5 client) for optional S3 backend | 2.60.4 |
 | OpenAPI | `springdoc-openapi-starter-webmvc-ui` (self-hosted classpath UI) | 3.3.0 |
 | Build | Maven wrapper | 3.9.5 |
@@ -77,6 +76,8 @@ com.hnp.filemanagement
 │               sweeper, checksum backfill, and periodic SHA-256 integrity scrubber (13.2)
 ├── task/       shared work task engine with extensions, delegation, and verifier independence (8.15)
 ├── trash/      the recycle bin (2.18.0): into it, back out, purged, its page
+├── webdav/     RFC 4918 WebDAV network-drive surface (/dav/**, roadmap 13.19, docs/webdav.md):
+│               filter, service, per-user Office scratch store, StAX XML codec, and lock bridge
 ├── webhook/    webhooks (2.19.0): the subscriptions, the matching in memory, the outbox, the sender, the page
 └── shared/     config/, domain/ (AbstractEntity), exception/, util/ (SearchKey, SearchTerms),
                 validation/, web/ (the logging interceptor, the exception advice, ApiResult,

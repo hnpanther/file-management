@@ -33,6 +33,7 @@ WORKDIR /opt/file-management
 COPY --from=build --chown=filemgmt:filemgmt /workspace/target/file-management.jar /opt/file-management/file-management.jar
 
 ENV JAVA_OPTS="-Xms256m -Xmx1g -Dfile.encoding=UTF-8" \
+    SPRING_PROFILES_ACTIVE=prod \
     FILEMANAGEMENT_PORT=8122 \
     FILEMANAGEMENT_BASE_DIR=/opt/file-management/files/ \
     FILEMANAGEMENT_LOG_PATH=/opt/file-management/logs \

@@ -455,7 +455,13 @@ public enum PermissionEnum {
     IMS_FORM_SUBMIT,
 
     // ImsSettingsController @GetMapping/@PostMapping("/ims/settings/**")
-    IMS_SETTINGS_MANAGE
+    IMS_SETTINGS_MANAGE,
+
+    // ===================================================================================================
+    // WebDAV Network Drive (roadmap 13.19) ==============================================================
+
+    // WebDavFilter @/dav/** — mount folders as a drive in Windows Explorer / macOS / Linux
+    WEBDAV_ACCESS
 
     // ===================================================================================================
 

@@ -1,48 +1,63 @@
 package com.hnp.filemanagement.ims.document.domain;
 
 import com.hnp.filemanagement.shared.exception.InvalidDataException;
+import org.apache.poi.openxml4j.util.ZipSecureFile;
+import org.apache.poi.xwpf.usermodel.IBody;
+import org.apache.poi.xwpf.usermodel.ParagraphAlignment;
+import org.apache.poi.xwpf.usermodel.XWPFDocument;
+import org.apache.poi.xwpf.usermodel.XWPFFooter;
+import org.apache.poi.xwpf.usermodel.XWPFHeader;
+import org.apache.poi.xwpf.usermodel.XWPFParagraph;
+import org.apache.poi.xwpf.usermodel.XWPFRun;
+import org.apache.poi.xwpf.usermodel.XWPFTable;
+import org.apache.poi.xwpf.usermodel.XWPFTableCell;
+import org.apache.poi.xwpf.usermodel.XWPFTableRow;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTBorder;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTPPr;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTRPr;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTRow;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTSectPr;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTShd;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTTblBorders;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTTblPr;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTTcPr;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.STBorder;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.STShd;
 import org.springframework.stereotype.Component;
-import org.w3c.dom.Document;
-import org.w3c.dom.Element;
-import org.w3c.dom.Node;
-import org.w3c.dom.NodeList;
 
-import javax.xml.XMLConstants;
-import javax.xml.parsers.DocumentBuilder;
-import javax.xml.parsers.DocumentBuilderFactory;
-import javax.xml.transform.OutputKeys;
-import javax.xml.transform.Transformer;
-import javax.xml.transform.TransformerFactory;
-import javax.xml.transform.dom.DOMSource;
-import javax.xml.transform.stream.StreamResult;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
-import java.util.zip.ZipOutputStream;
 
 /**
- * 100% self-hosted, zero-external-dependency OOXML Word ({@code .docx}) template engine.
+ * Standard Apache POI ({@code poi-ooxml}) Word ({@code .docx}) template & report engine for IMS.
  *
- * <p>Capabilities:
+ * <p>100% self-hosted inside the JVM (no LibreOffice, no external API, no internet dependency).
+ * Capabilities:
  * <ul>
- *   <li>Handles Microsoft Word split XML runs ({@code <w:r><w:t>}) across paragraphs, tables,
- *       headers, and footers while preserving formatting ({@code <w:rPr>}) and RTL/Persian text.</li>
+ *   <li>Reads and writes real Microsoft Word {@code .docx} files via {@link XWPFDocument}, across
+ *       body paragraphs, tables (including nested tables), headers, and footers.</li>
+ *   <li>Handles Microsoft Word split runs ({@link XWPFRun}) and spell-check markers while
+ *       preserving the first run's styling (font, size, bold, color, RTL) and turning newlines
+ *       into proper Word line breaks.</li>
  *   <li>Supports scalar placeholders ({@code {{field_key}}}) and repeating table rows
- *       ({@code {{#group_key}} ... {{col_key}} ... {{/group_key}}} inside a {@code <w:tr>}).</li>
- *   <li>Auto-extracts placeholders from an uploaded {@code .docx} template.</li>
- *   <li>Generates standards-compliant RTL Persian {@code .docx} files (starter templates & reports).</li>
- *   <li>Hardened against XXE (DOCTYPE disallowed) and ZIP bombs (bounded entry count and bytes).</li>
+ *       ({@code {{#group_key}} ... {{col_key}} ... {{/group_key}}}) by cloning {@link CTRow}
+ *       with full border/width/shading fidelity.</li>
+ *   <li>Generates clean RTL Persian {@code .docx} starter templates and frozen audit reports.</li>
+ *   <li>Hardened against path-traversal archives, ZIP bombs (bounded entries/bytes plus POI's
+ *       {@link ZipSecureFile}), duplicate OOXML entries (CVE-2025-31672), and XXE.</li>
  * </ul>
  */
 @Component
@@ -51,67 +66,39 @@ public class DocxTemplateEngine {
     public static final String DOCX_CONTENT_TYPE =
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
-    private static final String W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
-    private static final String XML_NS = "http://www.w3.org/XML/1998/namespace";
-
     private static final int MAX_ZIP_ENTRIES = 500;
     private static final long MAX_UNCOMPRESSED_BYTES = 25L * 1024 * 1024;
+    private static final String DEFAULT_RTL_FONT = "Tahoma";
 
     private static final Pattern PLACEHOLDER = Pattern.compile("\\{\\{\\s*([a-zA-Z0-9_.-]+)\\s*}}");
     private static final Pattern LOOP_OPEN = Pattern.compile("\\{\\{\\s*#([a-zA-Z0-9_.-]+)\\s*}}");
     private static final Pattern LOOP_CLOSE = Pattern.compile("\\{\\{\\s*/([a-zA-Z0-9_.-]+)\\s*}}");
 
+    static {
+        // Explicit ZIP-bomb floor on Apache POI's ZipSecureFile (safe for high-compression Persian XML).
+        ZipSecureFile.setMinInflateRatio(0.005);
+    }
+
     public record ExtractedPlaceholders(List<String> fields, Map<String, List<String>> groups) {}
 
     /**
-     * Scans a {@code .docx} template (body, headers, footers) and extracts all scalar placeholders
-     * and repeating-row groups, even when Microsoft Word split them across multiple XML runs.
+     * Scans a {@code .docx} template (body, tables, headers, footers) and extracts all scalar
+     * placeholders and repeating-row groups, even when Word split them across multiple runs.
      */
     public ExtractedPlaceholders extractPlaceholders(byte[] docxBytes) {
-        Map<String, byte[]> entries = readZipSafely(docxBytes);
+        validateArchiveSafety(docxBytes);
         Set<String> fields = new LinkedHashSet<>();
         Map<String, Set<String>> groups = new LinkedHashMap<>();
 
-        for (Map.Entry<String, byte[]> e : entries.entrySet()) {
-            if (!isTemplateXmlPart(e.getKey())) {
-                continue;
+        try (XWPFDocument doc = openDocx(docxBytes)) {
+            for (IBody body : allBodies(doc)) {
+                extractFromBody(body, fields, groups);
             }
-            Document doc = parseXmlSafely(e.getValue());
-
-            // First inspect repeating table rows so group-scoped placeholders are classified under their group.
-            Set<Element> groupParagraphs = new LinkedHashSet<>();
-            NodeList rows = doc.getElementsByTagNameNS(W_NS, "tr");
-            for (int i = 0; i < rows.getLength(); i++) {
-                Element row = (Element) rows.item(i);
-                String rowText = collectRowText(row);
-                Matcher open = LOOP_OPEN.matcher(rowText);
-                if (open.find()) {
-                    String groupName = open.group(1);
-                    Set<String> cols = groups.computeIfAbsent(groupName, k -> new LinkedHashSet<>());
-                    String stripped = LOOP_CLOSE.matcher(LOOP_OPEN.matcher(rowText).replaceAll("")).replaceAll("");
-                    Matcher m = PLACEHOLDER.matcher(stripped);
-                    while (m.find()) {
-                        cols.add(m.group(1));
-                    }
-                    NodeList ps = row.getElementsByTagNameNS(W_NS, "p");
-                    for (int p = 0; p < ps.getLength(); p++) {
-                        groupParagraphs.add((Element) ps.item(p));
-                    }
-                }
-            }
-
-            NodeList paragraphs = doc.getElementsByTagNameNS(W_NS, "p");
-            for (int i = 0; i < paragraphs.getLength(); i++) {
-                Element p = (Element) paragraphs.item(i);
-                if (groupParagraphs.contains(p)) {
-                    continue;
-                }
-                String text = collectParagraphText(p);
-                Matcher m = PLACEHOLDER.matcher(text);
-                while (m.find()) {
-                    fields.add(m.group(1));
-                }
-            }
+        } catch (InvalidDataException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new InvalidDataException("invalid Word (.docx) template: " + e.getMessage(),
+                    "ims.template.error.invalidDocx");
         }
 
         Map<String, List<String>> groupLists = new LinkedHashMap<>();
@@ -121,211 +108,248 @@ public class DocxTemplateEngine {
 
     /**
      * Fills a {@code .docx} template with scalar {@code values} and optional repeating-row
-     * {@code repeatingGroups}, returning the resulting valid {@code .docx} archive bytes.
+     * {@code repeatingGroups}, returning the resulting valid {@code .docx} bytes.
      */
     public byte[] fill(byte[] templateDocx, Map<String, String> values,
                        Map<String, List<Map<String, String>>> repeatingGroups) {
-        Map<String, byte[]> entries = readZipSafely(templateDocx);
+        validateArchiveSafety(templateDocx);
         Map<String, String> safeValues = values == null ? Map.of() : values;
         Map<String, List<Map<String, String>>> safeGroups = repeatingGroups == null ? Map.of() : repeatingGroups;
 
-        for (Map.Entry<String, byte[]> e : entries.entrySet()) {
-            if (!isTemplateXmlPart(e.getKey())) {
-                continue;
+        try (XWPFDocument doc = openDocx(templateDocx);
+             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            for (IBody body : allBodies(doc)) {
+                expandTablesInBody(body, safeGroups, safeValues);
+                replaceParagraphsInBody(body, safeValues);
             }
-            Document doc = parseXmlSafely(e.getValue());
-            expandRepeatingRows(doc, safeGroups, safeValues);
-            replaceParagraphPlaceholders(doc, safeValues);
-            e.setValue(serializeXml(doc));
+            doc.write(out);
+            return out.toByteArray();
+        } catch (InvalidDataException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new InvalidDataException("could not fill Word (.docx) template: " + e.getMessage(),
+                    "ims.template.error.invalidDocx");
         }
-        return writeZip(entries);
     }
 
     /**
-     * Builds a clean, valid, RTL Persian {@code .docx} document from scratch (used both for
-     * starter Word templates containing {@code {{placeholders}}} and for direct Audit Report exports).
+     * Builds a clean, valid, RTL Persian {@code .docx} document using Apache POI (used for
+     * starter Word templates with {@code {{placeholders}}} and for frozen Audit Report exports).
      */
     public byte[] createSimpleRtlDocx(String title, String subtitle,
                                       Map<String, String> keyValues,
                                       List<String> tableHeaders,
                                       List<List<String>> tableRows) {
-        StringBuilder body = new StringBuilder();
-        body.append(rtlParagraph(title, true, 32));
-        if (subtitle != null && !subtitle.isBlank()) {
-            body.append(rtlParagraph(subtitle, false, 22));
-        }
-        if (keyValues != null && !keyValues.isEmpty()) {
-            body.append("<w:tbl><w:tblPr><w:bidiVisual/>")
-                    .append("<w:tblBorders>")
-                    .append("<w:top w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"CBD5E1\"/>")
-                    .append("<w:bottom w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"CBD5E1\"/>")
-                    .append("<w:left w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"CBD5E1\"/>")
-                    .append("<w:right w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"CBD5E1\"/>")
-                    .append("<w:insideH w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"E2E8F0\"/>")
-                    .append("<w:insideV w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"E2E8F0\"/>")
-                    .append("</w:tblBorders></w:tblPr>");
-            for (Map.Entry<String, String> kv : keyValues.entrySet()) {
-                body.append("<w:tr>")
-                        .append("<w:tc>").append(rtlParagraph(kv.getKey(), true, 22)).append("</w:tc>")
-                        .append("<w:tc>").append(rtlParagraph(kv.getValue() == null ? "" : kv.getValue(), false, 22)).append("</w:tc>")
-                        .append("</w:tr>");
-            }
-            body.append("</w:tbl>");
-            body.append(rtlParagraph("", false, 20));
-        }
+        try (XWPFDocument doc = new XWPFDocument();
+             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            CTSectPr sectPr = doc.getDocument().getBody().isSetSectPr()
+                    ? doc.getDocument().getBody().getSectPr()
+                    : doc.getDocument().getBody().addNewSectPr();
+            sectPr.addNewBidi();
 
-        if (tableHeaders != null && !tableHeaders.isEmpty()) {
-            body.append("<w:tbl><w:tblPr><w:bidiVisual/>")
-                    .append("<w:tblBorders>")
-                    .append("<w:top w:val=\"single\" w:sz=\"6\" w:space=\"0\" w:color=\"94A3B8\"/>")
-                    .append("<w:bottom w:val=\"single\" w:sz=\"6\" w:space=\"0\" w:color=\"94A3B8\"/>")
-                    .append("<w:left w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"CBD5E1\"/>")
-                    .append("<w:right w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"CBD5E1\"/>")
-                    .append("<w:insideH w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"E2E8F0\"/>")
-                    .append("<w:insideV w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"E2E8F0\"/>")
-                    .append("</w:tblBorders></w:tblPr>");
-            body.append("<w:tr>");
-            for (String h : tableHeaders) {
-                body.append("<w:tc><w:tcPr><w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"F1F5F9\"/></w:tcPr>")
-                        .append(rtlParagraph(h, true, 20)).append("</w:tc>");
+            writeRtlParagraph(doc.createParagraph(), title, true, 16);
+            if (subtitle != null && !subtitle.isBlank()) {
+                writeRtlParagraph(doc.createParagraph(), subtitle, false, 11);
             }
-            body.append("</w:tr>");
-            if (tableRows != null) {
-                for (List<String> row : tableRows) {
-                    body.append("<w:tr>");
-                    for (int i = 0; i < tableHeaders.size(); i++) {
-                        String cell = i < row.size() && row.get(i) != null ? row.get(i) : "";
-                        body.append("<w:tc>").append(rtlParagraph(cell, false, 20)).append("</w:tc>");
+
+            if (keyValues != null && !keyValues.isEmpty()) {
+                XWPFTable kvTable = doc.createTable(keyValues.size(), 2);
+                styleRtlTable(kvTable, "CBD5E1", 4);
+                int r = 0;
+                for (Map.Entry<String, String> kv : keyValues.entrySet()) {
+                    XWPFTableRow row = kvTable.getRow(r++);
+                    setCellRtlText(row.getCell(0), kv.getKey(), true, 11, "F8FAFC");
+                    setCellRtlText(row.getCell(1), kv.getValue() == null ? "" : kv.getValue(), false, 11, null);
+                }
+                doc.createParagraph();
+            }
+
+            if (tableHeaders != null && !tableHeaders.isEmpty()) {
+                int rowCount = 1 + (tableRows == null ? 0 : tableRows.size());
+                XWPFTable dataTable = doc.createTable(rowCount, tableHeaders.size());
+                styleRtlTable(dataTable, "94A3B8", 6);
+
+                XWPFTableRow headerRow = dataTable.getRow(0);
+                for (int c = 0; c < tableHeaders.size(); c++) {
+                    setCellRtlText(headerRow.getCell(c), tableHeaders.get(c), true, 10, "F1F5F9");
+                }
+                if (tableRows != null) {
+                    for (int r = 0; r < tableRows.size(); r++) {
+                        List<String> values = tableRows.get(r);
+                        XWPFTableRow row = dataTable.getRow(r + 1);
+                        for (int c = 0; c < tableHeaders.size(); c++) {
+                            String cellText = (values != null && c < values.size() && values.get(c) != null)
+                                    ? values.get(c) : "";
+                            setCellRtlText(row.getCell(c), cellText, false, 10, null);
+                        }
                     }
-                    body.append("</w:tr>");
                 }
             }
-            body.append("</w:tbl>");
+
+            doc.write(out);
+            return out.toByteArray();
+        } catch (IOException e) {
+            throw new IllegalStateException("failed to generate Word (.docx) document", e);
         }
-
-        String documentXml = """
-                <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-                <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
-                  <w:body>
-                """ + body + """
-                    <w:sectPr><w:bidi/></w:sectPr>
-                  </w:body>
-                </w:document>
-                """;
-
-        String contentTypes = """
-                <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-                <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
-                  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
-                  <Default Extension="xml" ContentType="application/xml"/>
-                  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
-                </Types>
-                """;
-
-        String rels = """
-                <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-                <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-                  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
-                </Relationships>
-                """;
-
-        Map<String, byte[]> parts = new LinkedHashMap<>();
-        parts.put("[Content_Types].xml", contentTypes.getBytes(StandardCharsets.UTF_8));
-        parts.put("_rels/.rels", rels.getBytes(StandardCharsets.UTF_8));
-        parts.put("word/document.xml", documentXml.getBytes(StandardCharsets.UTF_8));
-        return writeZip(parts);
     }
 
-    // ------------------------------------------------------------------ internals
+    // ------------------------------------------------------------------ extraction & replacement
 
-    private void expandRepeatingRows(Document doc,
-                                     Map<String, List<Map<String, String>>> groups,
-                                     Map<String, String> rootValues) {
-        NodeList rowNodes = doc.getElementsByTagNameNS(W_NS, "tr");
-        List<Element> snapshot = new ArrayList<>();
-        for (int i = 0; i < rowNodes.getLength(); i++) {
-            snapshot.add((Element) rowNodes.item(i));
+    private List<IBody> allBodies(XWPFDocument doc) {
+        List<IBody> bodies = new ArrayList<>();
+        bodies.add(doc);
+        for (XWPFHeader header : doc.getHeaderList()) {
+            bodies.add(header);
         }
+        for (XWPFFooter footer : doc.getFooterList()) {
+            bodies.add(footer);
+        }
+        return bodies;
+    }
 
-        for (Element row : snapshot) {
+    private void extractFromBody(IBody body, Set<String> fields, Map<String, Set<String>> groups) {
+        for (XWPFParagraph p : body.getParagraphs()) {
+            extractScalarPlaceholders(p, fields);
+        }
+        for (XWPFTable table : body.getTables()) {
+            extractFromTable(table, fields, groups);
+        }
+    }
+
+    private void extractFromTable(XWPFTable table, Set<String> fields, Map<String, Set<String>> groups) {
+        for (XWPFTableRow row : table.getRows()) {
+            String rowText = collectRowText(row);
+            Matcher open = LOOP_OPEN.matcher(rowText);
+            if (open.find()) {
+                String groupName = open.group(1);
+                Set<String> cols = groups.computeIfAbsent(groupName, k -> new LinkedHashSet<>());
+                String stripped = LOOP_CLOSE.matcher(LOOP_OPEN.matcher(rowText).replaceAll("")).replaceAll("");
+                Matcher m = PLACEHOLDER.matcher(stripped);
+                while (m.find()) {
+                    cols.add(m.group(1));
+                }
+                continue;
+            }
+            for (XWPFTableCell cell : row.getTableCells()) {
+                extractFromBody(cell, fields, groups);
+            }
+        }
+    }
+
+    private void extractScalarPlaceholders(XWPFParagraph p, Set<String> fields) {
+        String text = paragraphText(p);
+        Matcher m = PLACEHOLDER.matcher(text);
+        while (m.find()) {
+            fields.add(m.group(1));
+        }
+    }
+
+    private void expandTablesInBody(IBody body,
+                                    Map<String, List<Map<String, String>>> groups,
+                                    Map<String, String> rootValues) {
+        for (XWPFTable table : body.getTables()) {
+            expandTable(table, groups, rootValues);
+        }
+    }
+
+    private void expandTable(XWPFTable table,
+                             Map<String, List<Map<String, String>>> groups,
+                             Map<String, String> rootValues) {
+        int i = 0;
+        while (i < table.getNumberOfRows()) {
+            XWPFTableRow row = table.getRow(i);
             String rowText = collectRowText(row);
             Matcher open = LOOP_OPEN.matcher(rowText);
             if (!open.find()) {
-                continue;
-            }
-            String groupName = open.group(1);
-            List<Map<String, String>> items = groups.getOrDefault(groupName, List.of());
-            Node parent = row.getParentNode();
-            if (parent == null) {
+                for (XWPFTableCell cell : row.getTableCells()) {
+                    expandTablesInBody(cell, groups, rootValues);
+                }
+                i++;
                 continue;
             }
 
+            String groupName = open.group(1);
+            List<Map<String, String>> items = groups.getOrDefault(groupName, List.of());
+            int insertPos = i;
             for (Map<String, String> item : items) {
-                Element clone = (Element) row.cloneNode(true);
+                CTRow clonedCtRow = (CTRow) row.getCtRow().copy();
+                XWPFTableRow clonedRow = new XWPFTableRow(clonedCtRow, table);
+                table.addRow(clonedRow, insertPos);
+                insertPos++;
+
                 Map<String, String> merged = new LinkedHashMap<>(rootValues);
                 if (item != null) {
                     merged.putAll(item);
                 }
-                stripLoopTagsInElement(clone, groupName);
-                replaceParagraphPlaceholdersInElement(clone, merged);
-                parent.insertBefore(clone, row);
+                stripLoopTagsInRow(clonedRow, groupName);
+                replaceParagraphsInRow(clonedRow, merged);
             }
-            parent.removeChild(row);
+            // Remove the original template row (now shifted to insertPos).
+            table.removeRow(insertPos);
+            i = insertPos;
         }
     }
 
-    private void stripLoopTagsInElement(Element container, String groupName) {
-        NodeList ps = container.getElementsByTagNameNS(W_NS, "p");
+    private void stripLoopTagsInRow(XWPFTableRow row, String groupName) {
         Pattern openTag = Pattern.compile("\\{\\{\\s*#" + Pattern.quote(groupName) + "\\s*}}");
         Pattern closeTag = Pattern.compile("\\{\\{\\s*/" + Pattern.quote(groupName) + "\\s*}}");
-        for (int i = 0; i < ps.getLength(); i++) {
-            Element p = (Element) ps.item(i);
-            rewriteParagraph(p, text -> closeTag.matcher(openTag.matcher(text).replaceAll("")).replaceAll(""));
+        UnaryOperator<String> strip = text -> closeTag.matcher(openTag.matcher(text).replaceAll("")).replaceAll("");
+        for (XWPFTableCell cell : row.getTableCells()) {
+            rewriteAllParagraphsInBody(cell, strip);
         }
     }
 
-    private void replaceParagraphPlaceholders(Document doc, Map<String, String> values) {
-        replaceParagraphPlaceholdersInElement(doc.getDocumentElement(), values);
+    private void replaceParagraphsInRow(XWPFTableRow row, Map<String, String> values) {
+        for (XWPFTableCell cell : row.getTableCells()) {
+            replaceParagraphsInBody(cell, values);
+        }
     }
 
-    private void replaceParagraphPlaceholdersInElement(Element root, Map<String, String> values) {
-        NodeList paragraphs = root.getElementsByTagNameNS(W_NS, "p");
-        for (int i = 0; i < paragraphs.getLength(); i++) {
-            Element p = (Element) paragraphs.item(i);
-            rewriteParagraph(p, text -> {
-                Matcher m = PLACEHOLDER.matcher(text);
-                if (!m.find()) {
-                    return text;
+    private void replaceParagraphsInBody(IBody body, Map<String, String> values) {
+        rewriteAllParagraphsInBody(body, text -> substitutePlaceholders(text, values));
+    }
+
+    private void rewriteAllParagraphsInBody(IBody body, UnaryOperator<String> transform) {
+        for (XWPFParagraph p : body.getParagraphs()) {
+            rewriteParagraph(p, transform);
+        }
+        for (XWPFTable table : body.getTables()) {
+            for (XWPFTableRow row : table.getRows()) {
+                for (XWPFTableCell cell : row.getTableCells()) {
+                    rewriteAllParagraphsInBody(cell, transform);
                 }
-                StringBuilder out = new StringBuilder();
-                int last = 0;
-                do {
-                    out.append(text, last, m.start());
-                    String key = m.group(1);
-                    String replacement = values.containsKey(key) ? (values.get(key) == null ? "" : values.get(key)) : "";
-                    out.append(replacement);
-                    last = m.end();
-                } while (m.find());
-                out.append(text, last, text.length());
-                return out.toString();
-            });
+            }
         }
+    }
+
+    private static String substitutePlaceholders(String text, Map<String, String> values) {
+        Matcher m = PLACEHOLDER.matcher(text);
+        if (!m.find()) {
+            return text;
+        }
+        StringBuilder out = new StringBuilder();
+        int last = 0;
+        do {
+            out.append(text, last, m.start());
+            String key = m.group(1);
+            String replacement = values.containsKey(key) && values.get(key) != null ? values.get(key) : "";
+            out.append(replacement);
+            last = m.end();
+        } while (m.find());
+        out.append(text, last, text.length());
+        return out.toString();
     }
 
     /**
-     * Rewrites a paragraph's text across split {@code <w:t>} runs while preserving the formatting
-     * ({@code <w:rPr>}) of the first run that contains text.
+     * Rewrites a paragraph's text across split {@link XWPFRun}s while preserving the first run's
+     * formatting ({@link CTRPr}) and converting {@code \n} into real Word line breaks.
      */
-    private void rewriteParagraph(Element p, java.util.function.UnaryOperator<String> transform) {
-        List<Element> textNodes = collectTextElements(p);
-        if (textNodes.isEmpty()) {
+    private static void rewriteParagraph(XWPFParagraph p, UnaryOperator<String> transform) {
+        List<XWPFRun> runs = p.getRuns();
+        if (runs == null || runs.isEmpty()) {
             return;
         }
-        StringBuilder full = new StringBuilder();
-        for (Element t : textNodes) {
-            full.append(t.getTextContent());
-        }
-        String original = full.toString();
+        String original = paragraphText(p);
         if (!original.contains("{{")) {
             return;
         }
@@ -333,68 +357,136 @@ public class DocxTemplateEngine {
         if (replaced.equals(original)) {
             return;
         }
-        // Put the transformed text into the first <w:t> (preserving its run's <w:rPr>) and clear the rest.
-        Element first = textNodes.get(0);
-        first.setTextContent(replaced);
-        if (replaced.startsWith(" ") || replaced.endsWith(" ")) {
-            first.setAttributeNS(XML_NS, "xml:space", "preserve");
+        XWPFRun first = runs.getFirst();
+        for (int i = runs.size() - 1; i >= 1; i--) {
+            p.removeRun(i);
         }
-        for (int i = 1; i < textNodes.size(); i++) {
-            textNodes.get(i).setTextContent("");
+        String[] lines = replaced.split("\\r?\\n", -1);
+        first.setText(lines[0], 0);
+        for (int i = 1; i < lines.length; i++) {
+            first.addBreak();
+            first.setText(lines[i]);
         }
     }
 
-    private static List<Element> collectTextElements(Element paragraph) {
-        NodeList list = paragraph.getElementsByTagNameNS(W_NS, "t");
-        List<Element> out = new ArrayList<>(list.getLength());
-        for (int i = 0; i < list.getLength(); i++) {
-            out.add((Element) list.item(i));
+    private static String paragraphText(XWPFParagraph p) {
+        List<XWPFRun> runs = p.getRuns();
+        if (runs == null || runs.isEmpty()) {
+            return "";
         }
-        return out;
-    }
-
-    private static String collectParagraphText(Element p) {
         StringBuilder sb = new StringBuilder();
-        for (Element t : collectTextElements(p)) {
-            sb.append(t.getTextContent());
+        for (XWPFRun run : runs) {
+            String t = run.text();
+            if (t != null) {
+                sb.append(t);
+            }
         }
         return sb.toString();
     }
 
-    private static String collectRowText(Element row) {
+    private static String collectRowText(XWPFTableRow row) {
         StringBuilder sb = new StringBuilder();
-        NodeList ps = row.getElementsByTagNameNS(W_NS, "p");
-        for (int i = 0; i < ps.getLength(); i++) {
-            sb.append(collectParagraphText((Element) ps.item(i))).append('\n');
+        for (XWPFTableCell cell : row.getTableCells()) {
+            for (XWPFParagraph p : cell.getParagraphs()) {
+                sb.append(paragraphText(p)).append('\n');
+            }
         }
         return sb.toString();
     }
 
-    private static boolean isTemplateXmlPart(String name) {
-        return name.equals("word/document.xml")
-                || (name.startsWith("word/header") && name.endsWith(".xml"))
-                || (name.startsWith("word/footer") && name.endsWith(".xml"));
+    // ------------------------------------------------------------------ RTL styling helpers
+
+    private static void writeRtlParagraph(XWPFParagraph p, String text, boolean bold, int fontSizePt) {
+        p.setAlignment(ParagraphAlignment.RIGHT);
+        CTPPr pPr = p.getCTP().isSetPPr() ? p.getCTP().getPPr() : p.getCTP().addNewPPr();
+        pPr.addNewBidi();
+
+        XWPFRun run = p.createRun();
+        run.setBold(bold);
+        run.setFontSize(fontSizePt);
+        run.setFontFamily(DEFAULT_RTL_FONT);
+        CTRPr rPr = run.getCTR().isSetRPr() ? run.getCTR().getRPr() : run.getCTR().addNewRPr();
+        rPr.addNewRtl();
+        if (bold) {
+            rPr.addNewBCs();
+        }
+        String safe = text == null ? "" : text;
+        String[] lines = safe.split("\\r?\\n", -1);
+        run.setText(lines[0], 0);
+        for (int i = 1; i < lines.length; i++) {
+            run.addBreak();
+            run.setText(lines[i]);
+        }
     }
 
-    private static Map<String, byte[]> readZipSafely(byte[] bytes) {
+    private static void setCellRtlText(XWPFTableCell cell, String text, boolean bold, int fontSizePt, String fillHex) {
+        if (fillHex != null) {
+            CTTcPr tcPr = cell.getCTTc().isSetTcPr() ? cell.getCTTc().getTcPr() : cell.getCTTc().addNewTcPr();
+            CTShd shd = tcPr.addNewShd();
+            shd.setVal(STShd.CLEAR);
+            shd.setColor("auto");
+            shd.setFill(fillHex);
+        }
+        XWPFParagraph p = cell.getParagraphs().isEmpty() ? cell.addParagraph() : cell.getParagraphs().getFirst();
+        writeRtlParagraph(p, text, bold, fontSizePt);
+    }
+
+    private static void styleRtlTable(XWPFTable table, String outerColor, int outerSize) {
+        CTTblPr tblPr = table.getCTTbl().getTblPr();
+        if (tblPr == null) {
+            tblPr = table.getCTTbl().addNewTblPr();
+        }
+        tblPr.addNewBidiVisual();
+        CTTblBorders borders = tblPr.isSetTblBorders() ? tblPr.getTblBorders() : tblPr.addNewTblBorders();
+        configureBorder(borders.isSetTop() ? borders.getTop() : borders.addNewTop(), outerColor, outerSize);
+        configureBorder(borders.isSetBottom() ? borders.getBottom() : borders.addNewBottom(), outerColor, outerSize);
+        configureBorder(borders.isSetLeft() ? borders.getLeft() : borders.addNewLeft(), "CBD5E1", 4);
+        configureBorder(borders.isSetRight() ? borders.getRight() : borders.addNewRight(), "CBD5E1", 4);
+        configureBorder(borders.isSetInsideH() ? borders.getInsideH() : borders.addNewInsideH(), "E2E8F0", 4);
+        configureBorder(borders.isSetInsideV() ? borders.getInsideV() : borders.addNewInsideV(), "E2E8F0", 4);
+    }
+
+    private static void configureBorder(CTBorder border, String colorHex, int sz) {
+        border.setVal(STBorder.SINGLE);
+        border.setSz(BigInteger.valueOf(sz));
+        border.setSpace(BigInteger.ZERO);
+        border.setColor(colorHex);
+    }
+
+    // ------------------------------------------------------------------ ZIP & POI loading safety
+
+    private static XWPFDocument openDocx(byte[] docxBytes) throws IOException {
+        try {
+            return new XWPFDocument(new ByteArrayInputStream(docxBytes));
+        } catch (RuntimeException e) {
+            throw new InvalidDataException("invalid Word (.docx) archive: " + e.getMessage(),
+                    "ims.template.error.invalidDocx");
+        }
+    }
+
+    private static void validateArchiveSafety(byte[] bytes) {
         if (bytes == null || bytes.length < 4) {
             throw new InvalidDataException("invalid docx archive", "ims.template.error.invalidDocx");
         }
-        Map<String, byte[]> entries = new LinkedHashMap<>();
+        int entryCount = 0;
         long totalBytes = 0;
+        boolean hasDocumentXml = false;
         try (ZipInputStream zis = new ZipInputStream(new ByteArrayInputStream(bytes))) {
             ZipEntry entry;
+            byte[] buf = new byte[8192];
             while ((entry = zis.getNextEntry()) != null) {
-                if (entries.size() >= MAX_ZIP_ENTRIES) {
+                entryCount++;
+                if (entryCount > MAX_ZIP_ENTRIES) {
                     throw new InvalidDataException("docx archive has too many entries", "ims.template.error.invalidDocx");
                 }
                 String name = entry.getName();
                 if (name.contains("..") || name.startsWith("/") || name.startsWith("\\")) {
                     throw new InvalidDataException("unsafe entry path in docx archive", "ims.template.error.invalidDocx");
                 }
+                if ("word/document.xml".equals(name)) {
+                    hasDocumentXml = true;
+                }
                 if (!entry.isDirectory()) {
-                    ByteArrayOutputStream baos = new ByteArrayOutputStream();
-                    byte[] buf = new byte[8192];
                     int read;
                     while ((read = zis.read(buf)) != -1) {
                         totalBytes += read;
@@ -402,82 +494,16 @@ public class DocxTemplateEngine {
                             throw new InvalidDataException("docx archive exceeds maximum uncompressed size",
                                     "ims.template.error.invalidDocx");
                         }
-                        baos.write(buf, 0, read);
                     }
-                    entries.put(name, baos.toByteArray());
                 }
                 zis.closeEntry();
             }
         } catch (IOException e) {
             throw new InvalidDataException("could not read docx archive", "ims.template.error.invalidDocx");
         }
-        if (!entries.containsKey("word/document.xml")) {
+        if (!hasDocumentXml) {
             throw new InvalidDataException("not a valid Word (.docx) file: missing word/document.xml",
                     "ims.template.error.invalidDocx");
         }
-        return entries;
-    }
-
-    private static byte[] writeZip(Map<String, byte[]> entries) {
-        ByteArrayOutputStream baos = new ByteArrayOutputStream();
-        try (ZipOutputStream zos = new ZipOutputStream(baos)) {
-            for (Map.Entry<String, byte[]> e : entries.entrySet()) {
-                zos.putNextEntry(new ZipEntry(e.getKey()));
-                zos.write(e.getValue());
-                zos.closeEntry();
-            }
-        } catch (IOException e) {
-            throw new IllegalStateException("failed to write docx archive", e);
-        }
-        return baos.toByteArray();
-    }
-
-    private static Document parseXmlSafely(byte[] xmlBytes) {
-        try {
-            DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
-            factory.setNamespaceAware(true);
-            factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
-            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
-            factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
-            factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
-            factory.setXIncludeAware(false);
-            factory.setExpandEntityReferences(false);
-            DocumentBuilder builder = factory.newDocumentBuilder();
-            return builder.parse(new ByteArrayInputStream(xmlBytes));
-        } catch (Exception e) {
-            throw new InvalidDataException("invalid XML inside docx template", "ims.template.error.invalidDocx");
-        }
-    }
-
-    private static byte[] serializeXml(Document doc) {
-        try {
-            TransformerFactory tf = TransformerFactory.newInstance();
-            tf.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
-            Transformer transformer = tf.newTransformer();
-            transformer.setOutputProperty(OutputKeys.ENCODING, "UTF-8");
-            transformer.setOutputProperty(OutputKeys.STANDALONE, "yes");
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            transformer.transform(new DOMSource(doc), new StreamResult(out));
-            return out.toByteArray();
-        } catch (Exception e) {
-            throw new IllegalStateException("failed to serialize docx XML", e);
-        }
-    }
-
-    private static String rtlParagraph(String text, boolean bold, int halfPoints) {
-        String escaped = escapeXml(text == null ? "" : text);
-        String bTag = bold ? "<w:b/><w:bCs/>" : "";
-        return "<w:p><w:pPr><w:bidi/><w:jc w:val=\"right\"/></w:pPr>"
-                + "<w:r><w:rPr><w:rtl/>" + bTag
-                + "<w:sz w:val=\"" + halfPoints + "\"/><w:szCs w:val=\"" + halfPoints + "\"/>"
-                + "</w:rPr><w:t xml:space=\"preserve\">" + escaped + "</w:t></w:r></w:p>";
-    }
-
-    private static String escapeXml(String s) {
-        return s.replace("&", "&amp;")
-                .replace("<", "&lt;")
-                .replace(">", "&gt;")
-                .replace("\"", "&quot;")
-                .replace("'", "&apos;");
     }
 }

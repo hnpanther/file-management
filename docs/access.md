@@ -229,6 +229,8 @@ union.
 | Check out, extend, or check in a file (roadmap 13.4) | `CHECK_OUT_FILE` (included in `USER` via `FILE_WRITE`) | `WRITE` on the file's folder |
 | Force-unlock another user's checked-out file (roadmap 13.4) | `FORCE_UNLOCK_FILE` (`FILE_LOCK_ADMIN`, `ADMIN` by default) | `WRITE` on the file's folder |
 | Run an on-demand SHA-256 storage integrity check (roadmap 13.2) | `RUN_INTEGRITY_CHECK` (`SETTINGS_ADMIN`) | - (whole storage) |
+| Mount folders as a network drive over WebDAV (`/dav/**`, roadmap 13.19, [docs/webdav.md](webdav.md)) | `WEBDAV_ACCESS` (`WEBDAV`, `ADMIN` by default; NOT in `USER`) | Each operation checks the same endpoint permission (`DOWNLOAD_FILE`, `SAVE_NEW_FILE`, `SAVE_NEW_FILE_DETAILS`, `REST_CREATE_FOLDER`, `REST_DELETE_FILE_INFO`, `REST_DELETE_FOLDER`, `REST_DELETE_FOLDER_TREE`, `CHECK_OUT_FILE`, …) and the user's folder/class grants (`READ` or `WRITE`) |
+| Integrated Management System (`/ims/**`, [docs/ims.md](ims.md)) | Five IMS groups (`IMS_CORE`, `IMS_AUDIT`, `IMS_CAPA`, `IMS_DOCUMENT_CONTROL`, `IMS_ADMIN`; `ADMIN` by default; NOT in `USER`) | Enforces three layers: endpoint permission, `org_unit` role grants + participation + confidentiality (`ImsScopeService`), and DMS folder grants on linked documents (`DOC-LINK` redaction) |
 | Change one's own local password (roadmap 13.14) | any signed-in local user (`isAuthenticated()`, `/account/change-password`) | - (own account only; AD-only accounts excluded) |
 
 ---

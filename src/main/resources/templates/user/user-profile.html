@@ -177,6 +177,32 @@
                     <a th:href="@{'/users/' + ${user.getId()} + '/roles'}" class="btn btn-outline-secondary w-full" th:text="#{ui.user.roles}"></a>
                 </div>
             </section>
+            <section th:if="${@webdavNav.enabled()}"
+                     sec:authorize="hasAuthority('WEBDAV_ACCESS') || hasAuthority('ADMIN')"
+                     class="card" id="webdav-drive-card"
+                     x-data="{ davUrl: window.location.origin + '/dav/', copied: false }">
+                <div class="card-body">
+                    <div class="section-heading">
+                        <i class="bi bi-hdd-network" aria-hidden="true"></i>
+                        <div>
+                            <h2 th:text="#{webdav.profile.title}">اتصال به‌صورت درایو ویندوزی (WebDAV)</h2>
+                            <p th:text="#{webdav.profile.description}"></p>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2 mb-2">
+                        <code class="technical text-xs bg-ink-50 border border-ink-200 rounded px-2 py-1.5 flex-1 truncate" dir="ltr" x-text="davUrl">/dav/</code>
+                        <button type="button" class="btn btn-sm btn-outline-secondary shrink-0"
+                                @click="appCopy(davUrl, $el).then(ok => { copied = ok; if (ok) setTimeout(() => copied = false, 1600) })">
+                            <i class="bi" :class="copied ? 'bi-clipboard-check' : 'bi-clipboard'" aria-hidden="true"></i>
+                            <span x-show="!copied" th:text="#{webdav.profile.copy}">کپی آدرس</span>
+                            <span x-show="copied" x-cloak th:text="#{action.copied}">کپی شد</span>
+                        </button>
+                    </div>
+                    <p class="field-hint mb-2" th:text="#{webdav.profile.steps}"></p>
+                    <p class="field-hint mb-1" th:text="#{webdav.profile.limitHint}"></p>
+                    <code class="block technical text-[0.7rem] bg-ink-50 border border-ink-200 rounded p-2 break-all" dir="ltr">HKLM\SYSTEM\CurrentControlSet\Services\WebClient\Parameters\FileSizeLimitInBytes</code>
+                </div>
+            </section>
         </aside>
     </div>
 </main>

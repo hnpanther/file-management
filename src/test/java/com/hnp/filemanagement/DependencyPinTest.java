@@ -115,6 +115,15 @@ class DependencyPinTest {
         assertThat(atLeast(property("testcontainers.version"), "1.21.0")).isTrue();
     }
 
+    /** Apache POI >= 5.4.0 fixes CVE-2025-31672 (strict duplicate OOXML entry validation). */
+    @Test
+    void apachePoiIsAtOrAboveTheSecurityFloor() throws IOException {
+        String pinned = property("poi.version");
+        assertThat(atLeast(pinned, "5.4.0"))
+                .as("poi.version is %s; 5.4.0 fixes CVE-2025-31672", pinned)
+                .isTrue();
+    }
+
     /**
      * Moved from 21 in 1.4.0, once the JDK on every host was 25 and every bytecode-reading
      * dependency (Lombok, Byte Buddy for Mockito) read Java 25 classes. Pinned so that the level
