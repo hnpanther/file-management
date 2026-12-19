@@ -135,26 +135,33 @@
                 <div th:if="${r.status() == 'PENDING_IMS_CHECK'}"
                      class="rounded-[var(--radius-card)] border border-sky-300 bg-sky-50 px-3 py-2 text-xs text-sky-900">
                     <strong>در انتظار بررسی مسئول IMS:</strong>
-                    <span>این نسخه توسط درخواست‌کننده نهایی و جهت بررسی اولیه ارسال شده است. مسئول IMS می‌تواند آن را برای اصلاح به پیش‌نویس (DRAFT) برگرداند یا با تعیین تأییدکنندگان به گردش تأیید (IN_REVIEW) بیندازد.</span>
+                    <span>این نسخه توسط درخواست‌کننده نهایی و جهت بررسی اولیه ارسال شده است. هر یک از مسئولین IMS می‌تواند آن را با توضیح به پیش‌نویس (DRAFT) برگرداند یا با تعیین مراحل و تأییدکنندگان به گردش تأیید (IN_REVIEW) بیندازد.</span>
                 </div>
 
-                <!-- DRAFT author handoff to IMS Manager -->
+                <!-- APPROVED awaiting finalization banner -->
+                <div th:if="${r.status() == 'APPROVED'}"
+                     class="rounded-[var(--radius-card)] border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
+                    <strong>تمامی مراحل تأیید تکمیل شد — در انتظار نهایی‌سازی توسط مسئول IMS:</strong>
+                    <span>با کلیک روی دکمه «نافذسازی (EFFECTIVE)» در بالا، سند نهایی و منتشر می‌شود و از کارتابل تمام مسئولین IMS بسته خواهد شد.</span>
+                </div>
+
+                <!-- DRAFT author handoff to IMS Manager (NO approval stage setup allowed in DRAFT) -->
                 <div th:if="${r.status() == 'DRAFT'}"
                      sec:authorize="hasAuthority('IMS_DOCUMENT_SUBMIT_DRAFT') || hasAuthority('IMS_DOCUMENT_MANAGE') || hasAuthority('ADMIN')"
                      class="rounded-[var(--radius-card)] border border-sky-200 bg-sky-50/50 p-3">
                     <h3 class="mb-1 text-xs font-semibold text-sky-900">ارسال پیش‌نویس آماده برای بررسی مسئول IMS</h3>
-                    <p class="mb-2 text-[0.7rem] text-ink-600">پس از تکمیل و بارگذاری نسخه مورد نظر، آن را به وضعیت «در انتظار بررسی مسئول IMS» ارسال کنید تا مسئول IMS بررسی و به گردش بیندازد.</p>
+                    <p class="mb-2 text-[0.7rem] text-ink-600">پس از تکمیل و بارگذاری نسخه مورد نظر، آن را به کارتابل مسئولین IMS ارسال کنید تا مراحل تأیید را مشخص و به گردش بیندازند (تعیین مراحل تأیید در وضعیت پیش‌نویس مجاز نیست).</p>
                     <form th:action="@{/ims/documents/{d}/revisions/{r}/send-to-ims(d=${doc.externalId()},r=${r.externalId()})}"
                           method="post" class="flex flex-wrap items-center gap-2">
                         <input type="text" name="note" class="form-control !max-w-md !py-1.5 text-xs" placeholder="توضیح اختیاری برای مسئول IMS">
-                        <button type="submit" class="btn btn-primary btn-sm">ارسال به مسئول IMS</button>
+                        <button type="submit" class="btn btn-primary btn-sm">ارسال به کارتابل مسئول IMS</button>
                     </form>
                 </div>
 
-                <!-- DRAFT / PENDING_IMS_CHECK Controls: edit & multi-stage submit -->
+                <!-- DRAFT / PENDING_IMS_CHECK Edit Controls -->
                 <div th:if="${r.status() == 'DRAFT' or r.status() == 'PENDING_IMS_CHECK'}"
                      sec:authorize="hasAuthority('IMS_DOCUMENT_MANAGE') || hasAuthority('IMS_DOCUMENT_SUBMIT_DRAFT') || hasAuthority('IMS_DOCUMENT_PUBLISH') || hasAuthority('ADMIN')"
-                     class="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                     class="grid grid-cols-1 gap-4">
                     <div th:if="${r.status() == 'DRAFT' or #authorization.expression('hasAuthority(''IMS_DOCUMENT_MANAGE'') || hasAuthority(''IMS_DOCUMENT_PUBLISH'') || hasAuthority(''ADMIN'')')}"
                          class="rounded-[var(--radius-card)] border border-ink-200 bg-ink-50/40 p-3">
                         <h3 class="mb-2 text-xs font-semibold text-ink-800">ویرایش پیش‌نویس یا جایگزینی فایل (ثبت کامل در تاریخچه)</h3>
@@ -167,79 +174,99 @@
                             <button type="submit" class="btn btn-outline-secondary btn-sm self-start">ذخیره تغییرات / جایگزینی فایل پیش‌نویس</button>
                         </form>
                     </div>
+                </div>
 
-                    <div sec:authorize="hasAuthority('IMS_DOCUMENT_MANAGE') || hasAuthority('IMS_DOCUMENT_PUBLISH') || hasAuthority('ADMIN')"
-                         class="rounded-[var(--radius-card)] border border-brand-200 bg-brand-50/30 p-3"
-                         x-data="imsStageApproverBuilder()">
-                        <h3 class="mb-2 text-xs font-semibold text-brand-900">ارسال به بررسی (IN_REVIEW) و تعریف مراحل تأیید</h3>
-                        <p class="mb-2 text-[0.7rem] text-ink-600">می‌توانید افراد را با <strong>شماره پرسنلی</strong> یا <strong>نام و نام خانوادگی</strong> جستجو کنید و ترتیب مراحل (مرحله ۱، ۲، ...) و قاعده هر مرحله (تأیید همه اعضا یا تأیید اولین نفر) را مشخص نمایید.</p>
-                        <form th:action="@{/ims/documents/{d}/revisions/{r}/submit(d=${doc.externalId()},r=${r.externalId()})}"
-                              method="post" class="flex flex-col gap-2">
-                            <div class="flex flex-wrap items-center gap-3 text-xs pb-1">
-                                <label class="font-medium">نحوه پیشروی مراحل:</label>
-                                <label class="flex items-center gap-1">
-                                    <input type="radio" name="approvalMode" value="SEQUENTIAL" checked>
-                                    <span>ترتیبی (مرحله ۱ → سپس مرحله ۲)</span>
-                                </label>
-                                <label class="flex items-center gap-1">
-                                    <input type="radio" name="approvalMode" value="PARALLEL">
-                                    <span>موازی (همه مراحل هم‌زمان)</span>
-                                </label>
-                            </div>
+                <!-- Multi-Stage & Multi-Approver Builder: STRICTLY ONLY in PENDING_IMS_CHECK (never in DRAFT) -->
+                <div th:if="${r.status() == 'PENDING_IMS_CHECK'}"
+                     sec:authorize="hasAuthority('IMS_DOCUMENT_MANAGE') || hasAuthority('IMS_DOCUMENT_PUBLISH') || hasAuthority('ADMIN')"
+                     class="rounded-[var(--radius-card)] border border-brand-200 bg-brand-50/30 p-4"
+                     x-data="imsStageApproverBuilder()">
+                    <h3 class="mb-1 text-sm font-semibold text-brand-900">تعریف مراحل تأیید (چندنفره در هر مرحله) و ارسال به چرخه بررسی (IN_REVIEW)</h3>
+                    <p class="mb-3 text-xs text-ink-600">برای هر مرحله می‌توانید <strong>یک یا چند تأییدکننده</strong> (با جستجو بر اساس شماره پرسنلی یا نام و نام خانوادگی) اضافه کرده و تعیین کنید همه اعضای آن مرحله باید تأیید کنند یا تأیید یک نفر کافی است.</p>
+                    <form th:action="@{/ims/documents/{d}/revisions/{r}/submit(d=${doc.externalId()},r=${r.externalId()})}"
+                          method="post" class="flex flex-col gap-3">
+                        <div class="flex flex-wrap items-center gap-4 text-xs pb-1">
+                            <label class="font-semibold">نحوه پیشروی بین مراحل:</label>
+                            <label class="flex items-center gap-1 cursor-pointer">
+                                <input type="radio" name="approvalMode" value="SEQUENTIAL" checked>
+                                <span>ترتیبی (ابتدا مرحله ۱، پس از اتمام وارد مرحله ۲ شود)</span>
+                            </label>
+                            <label class="flex items-center gap-1 cursor-pointer">
+                                <input type="radio" name="approvalMode" value="PARALLEL">
+                                <span>موازی (همه مراحل هم‌زمان به کارتابل بروند)</span>
+                            </label>
+                        </div>
 
-                            <template x-for="(row, idx) in rows" :key="idx">
-                                <div class="rounded border border-ink-200 bg-white p-2 flex flex-col gap-2">
-                                    <div class="grid grid-cols-1 gap-2 sm:grid-cols-12 items-center">
-                                        <div class="sm:col-span-2">
-                                            <label class="text-[0.65rem] text-ink-500">مرحله</label>
-                                            <input type="number" name="approverStages" x-model="row.stage" min="1" max="20"
-                                                   class="form-control !py-1 text-xs technical" dir="ltr">
-                                        </div>
-                                        <div class="sm:col-span-3">
-                                            <label class="text-[0.65rem] text-ink-500">قاعده مرحله</label>
-                                            <select name="approverStageRules" x-model="row.rule" class="form-control !py-1 text-xs">
-                                                <option value="ALL">همه تأیید کنند</option>
-                                                <option value="ANY">اولین تأیید کافی است</option>
+                        <div class="flex flex-col gap-3">
+                            <template x-for="(st, sIdx) in stages" :key="st.uid">
+                                <div class="rounded-[var(--radius-card)] border border-brand-200 bg-white p-3 flex flex-col gap-3">
+                                    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-ink-100 pb-2">
+                                        <div class="flex flex-wrap items-center gap-3">
+                                            <span class="badge badge-success font-bold" x-text="'مرحله ' + (sIdx + 1)"></span>
+                                            <label class="text-xs text-ink-600">شرط عبور از این مرحله:</label>
+                                            <select x-model="st.rule" class="form-control !w-auto !py-1 text-xs">
+                                                <option value="ALL">همه تأییدکنندگان این مرحله باید تأیید کنند (ALL)</option>
+                                                <option value="ANY">تأیید هر یک از تأییدکنندگان کافی است (ANY)</option>
                                             </select>
                                         </div>
-                                        <div class="sm:col-span-5 relative">
-                                            <label class="text-[0.65rem] text-ink-500">جستجوی فرد (شماره پرسنلی / نام)</label>
-                                            <input type="hidden" name="approverUserIds" :value="row.userId">
-                                            <input type="text" x-model="row.query" @input.debounce.250ms="searchUser(idx)"
-                                                   @focus="searchUser(idx)"
-                                                   class="form-control !py-1 text-xs"
-                                                   placeholder="کد پرسنلی یا نام خانوادگی...">
-                                            <div x-show="row.results && row.results.length > 0"
-                                                 class="absolute z-30 mt-1 w-full max-h-40 overflow-y-auto rounded border border-ink-200 bg-white shadow-md">
-                                                <template x-for="u in row.results" :key="u.id">
-                                                    <button type="button"
-                                                            @click="pickUser(idx, u)"
-                                                            class="block w-full px-2 py-1.5 text-start text-xs hover:bg-brand-50">
-                                                        <span x-text="u.label"></span>
-                                                    </button>
-                                                </template>
-                                            </div>
-                                        </div>
-                                        <div class="sm:col-span-2 flex justify-end pt-3">
-                                            <button type="button" @click="rows.splice(idx, 1)" x-show="rows.length > 1"
-                                                    class="btn btn-sm btn-danger-outline">حذف</button>
+                                        <div class="flex items-center gap-2">
+                                            <button type="button" @click="addMember(sIdx)" class="btn btn-sm btn-outline-secondary">
+                                                + افزودن فرد به مرحله <span x-text="sIdx + 1"></span>
+                                            </button>
+                                            <button type="button" @click="removeStage(sIdx)" x-show="stages.length > 1"
+                                                    class="btn btn-sm btn-danger-outline">حذف مرحله</button>
                                         </div>
                                     </div>
-                                    <div class="flex items-center gap-2">
-                                        <input type="text" name="approverRoles" x-model="row.role"
-                                               class="form-control !py-1 text-xs" placeholder="سمت / نقش تأییدکننده (مثلاً مدیر فنی)">
-                                        <span x-show="row.selectedLabel" class="text-[0.7rem] text-emerald-700 whitespace-nowrap"
-                                              x-text="'انتخاب‌شده: ' + row.selectedLabel"></span>
+
+                                    <div class="flex flex-col gap-2">
+                                        <template x-for="(m, mIdx) in st.members" :key="m.uid">
+                                            <div class="grid grid-cols-1 gap-2 rounded border border-ink-100 bg-ink-50/40 p-2 sm:grid-cols-12 items-end">
+                                                <input type="hidden" name="approverStages" :value="sIdx + 1">
+                                                <input type="hidden" name="approverStageRules" :value="st.rule">
+                                                <input type="hidden" name="approverUserIds" :value="m.userId">
+
+                                                <div class="sm:col-span-6 relative">
+                                                    <label class="text-[0.65rem] text-ink-500">جستجوی تأییدکننده (کد پرسنلی / نام و نام خانوادگی / نام کاربری)</label>
+                                                    <input type="text" x-model="m.query"
+                                                           @input.debounce.200ms="searchUser(sIdx, mIdx)"
+                                                           @focus="searchUser(sIdx, mIdx)"
+                                                           class="form-control !py-1 text-xs"
+                                                           placeholder="شماره پرسنلی یا نام را تایپ کنید...">
+                                                    <div x-show="m.results && m.results.length > 0"
+                                                         class="absolute z-30 mt-1 w-full max-h-44 overflow-y-auto rounded border border-ink-200 bg-white shadow-md">
+                                                        <template x-for="u in m.results" :key="u.id">
+                                                            <button type="button" @click="pickUser(sIdx, mIdx, u)"
+                                                                    class="block w-full px-2.5 py-1.5 text-start text-xs hover:bg-brand-50">
+                                                                <span x-text="u.label"></span>
+                                                            </button>
+                                                        </template>
+                                                    </div>
+                                                    <span x-show="m.selectedLabel" class="mt-0.5 block text-[0.7rem] text-emerald-700"
+                                                          x-text="'انتخاب‌شده: ' + m.selectedLabel"></span>
+                                                </div>
+
+                                                <div class="sm:col-span-4">
+                                                    <label class="text-[0.65rem] text-ink-500">سمت / نقش در این مرحله</label>
+                                                    <input type="text" name="approverRoles" x-model="m.role"
+                                                           class="form-control !py-1 text-xs" placeholder="مثلاً: مدیر فنی / مدیر کیفیت">
+                                                </div>
+
+                                                <div class="sm:col-span-2 flex justify-end">
+                                                    <button type="button" @click="removeMember(sIdx, mIdx)" x-show="st.members.length > 1"
+                                                            class="btn btn-sm btn-danger-outline">حذف فرد</button>
+                                                </div>
+                                            </div>
+                                        </template>
                                     </div>
                                 </div>
                             </template>
+                        </div>
 
-                            <div class="flex flex-wrap items-center gap-2 pt-1">
-                                <button type="button" @click="addRow()" class="btn btn-sm btn-outline-secondary">+ افزودن تأییدکننده</button>
-                                <button type="submit" class="btn btn-sm btn-primary">ارسال به مرحله بررسی (IN_REVIEW)</button>
-                            </div>
-                        </form>
-                    </div>
+                        <div class="flex flex-wrap items-center gap-2 pt-1">
+                            <button type="button" @click="addStage()" class="btn btn-sm btn-outline-secondary">+ افزودن مرحله بعدی</button>
+                            <button type="submit" class="btn btn-sm btn-primary">شروع چرخه تأیید (ارسال به IN_REVIEW)</button>
+                        </div>
+                    </form>
                 </div>
 
                 <!-- Approval Steps Table -->
@@ -380,27 +407,53 @@
 <th:block th:replace="~{fragments.html :: scripts}"></th:block>
 <script>
     function imsStageApproverBuilder() {
+        let nextUid = 1;
+        const makeMember = (role = 'تأییدکننده') => ({
+            uid: nextUid++,
+            role,
+            userId: '',
+            query: '',
+            selectedLabel: '',
+            results: []
+        });
+        const makeStage = (role = 'تأیید فنی') => ({
+            uid: nextUid++,
+            rule: 'ALL',
+            members: [makeMember(role)]
+        });
         return {
-            rows: [{ stage: 1, rule: 'ALL', role: 'تأیید فنی', userId: '', query: '', selectedLabel: '', results: [] }],
-            addRow() {
-                const nextStage = this.rows.length > 0 ? Number(this.rows[this.rows.length - 1].stage) + 1 : 1;
-                this.rows.push({ stage: nextStage, rule: 'ALL', role: 'تأییدکننده', userId: '', query: '', selectedLabel: '', results: [] });
+            stages: [makeStage('تأیید فنی')],
+            addStage() {
+                this.stages.push(makeStage('تصویب نهایی'));
             },
-            searchUser(idx) {
-                const row = this.rows[idx];
-                fetch('/ims/users/search?q=' + encodeURIComponent(row.query || '') + '&limit=20', {
+            removeStage(sIdx) {
+                if (this.stages.length > 1) {
+                    this.stages.splice(sIdx, 1);
+                }
+            },
+            addMember(sIdx) {
+                this.stages[sIdx].members.push(makeMember('تأییدکننده'));
+            },
+            removeMember(sIdx, mIdx) {
+                if (this.stages[sIdx].members.length > 1) {
+                    this.stages[sIdx].members.splice(mIdx, 1);
+                }
+            },
+            searchUser(sIdx, mIdx) {
+                const m = this.stages[sIdx].members[mIdx];
+                fetch('/ims/users/search?q=' + encodeURIComponent(m.query || '') + '&limit=20', {
                     headers: { 'Accept': 'application/json' }
                 })
                 .then(r => r.ok ? r.json() : [])
-                .then(list => { row.results = Array.isArray(list) ? list : []; })
-                .catch(() => { row.results = []; });
+                .then(list => { m.results = Array.isArray(list) ? list : []; })
+                .catch(() => { m.results = []; });
             },
-            pickUser(idx, user) {
-                const row = this.rows[idx];
-                row.userId = user.id;
-                row.query = user.label;
-                row.selectedLabel = user.label;
-                row.results = [];
+            pickUser(sIdx, mIdx, user) {
+                const m = this.stages[sIdx].members[mIdx];
+                m.userId = user.id;
+                m.query = user.label;
+                m.selectedLabel = user.label;
+                m.results = [];
             }
         };
     }

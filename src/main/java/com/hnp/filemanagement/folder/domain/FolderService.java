@@ -247,6 +247,20 @@ public class FolderService {
     @Transactional
     public FolderDTO create(int parentId, String name, String displayName, Integer tagGroupId,
                             String newTagGroupName, int principalId) {
+        return createInternal(parentId, name, displayName, tagGroupId, newTagGroupName, principalId, true);
+    }
+
+    /**
+     * Creates a managed child folder inside a system-designated module root (such as the configured
+     * IMS root folder) where module-level authorization governs access instead of DMS folder grants.
+     */
+    @Transactional
+    public FolderDTO createManagedSubfolder(int parentId, String name, String displayName, int principalId) {
+        return createInternal(parentId, name, displayName, null, null, principalId, false);
+    }
+
+    private FolderDTO createInternal(int parentId, String name, String displayName, Integer tagGroupId,
+                                     String newTagGroupName, int principalId, boolean checkFolderAccess) {
         // Shared with every other folder being made; a rewrite of class paths waits for it, and it for one (FolderClassLock).
         folderClassLock.shared();
         Folder parent = folderAccessService.requireFolder(parentId);
@@ -254,8 +268,10 @@ public class FolderService {
         // after writing what this transaction holds of it (a parent made just before: its path is set after its insert).
         entityManager.flush();
         entityManager.refresh(parent);
-        FolderAccess access = folderAccessService.accessFor(principalId);
-        folderAccessService.requireWriteAccess(access, parent);
+        if (checkFolderAccess) {
+            FolderAccess access = folderAccessService.accessFor(principalId);
+            folderAccessService.requireWriteAccess(access, parent);
+        }
         requireRoomBelow(parent);
 
         boolean topLevel = parent.getKind() == FolderKind.ROOT;

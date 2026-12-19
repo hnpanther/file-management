@@ -371,6 +371,34 @@ public class WorkTaskService {
         });
     }
 
+    /**
+     * Closes all non-terminal tasks of a given {@code kind} linked to {@code (subjectType, subjectId)}.
+     * Used for pooled coordinator queues (e.g., IMS check or document finalization) so once one
+     * authorized manager acts, the item disappears from every other manager's inbox.
+     */
+    @Transactional
+    public void closeOpenTasksBySubjectAndKind(String subjectType, int subjectId, String kind,
+                                               boolean complete, String note, int principalId) {
+        List<WorkTask> tasks = taskRepository.findBySubjectTypeAndSubjectIdOrderByIdAsc(subjectType, subjectId);
+        Instant now = Instant.now(clock);
+        String cleanNote = note != null ? note.trim() : null;
+        for (WorkTask task : tasks) {
+            if (task.getStatus().isTerminal() || !kind.equals(task.getKind())) {
+                continue;
+            }
+            task.setStatus(complete ? WorkTaskStatus.VERIFIED : WorkTaskStatus.CANCELLED);
+            if (complete) {
+                task.setVerifiedAt(now);
+                task.setVerifiedByUserId(principalId);
+            }
+            task.setVerificationNote(cleanNote);
+            task.setUpdatedAt(now);
+            actionHistoryService.saveActionHistory(EntityEnum.WorkTask, task.getId(), ActionEnum.UPDATE_VALUES, principalId,
+                    complete ? "COMPLETE WORK TASK" : "CANCEL WORK TASK",
+                    (complete ? "Complete" : "Cancel") + " pooled workflow task id=" + task.getId() + " (" + kind + ")");
+        }
+    }
+
     private WorkTask requireByExternalId(String externalId) {
         return taskRepository.findByExternalId(externalId)
                 .orElseThrow(() -> new ResourceNotFoundException("work task not found, externalId=" + externalId));

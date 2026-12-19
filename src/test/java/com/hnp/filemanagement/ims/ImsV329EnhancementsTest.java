@@ -206,6 +206,8 @@ class ImsV329EnhancementsTest extends DatabaseSupport {
                 12, ImsConfidentiality.ORDINARY, admin.getId());
         ImsControlledDocumentService.RevisionDTO rev = documentService.listRevisions(doc.externalId(), admin.getId()).getFirst();
 
+        // Author sends draft to IMS check first, then IMS manager launches multi-stage review
+        documentService.sendDraftToImsCheck(doc.externalId(), rev.externalId(), "ارسال برای بررسی", admin.getId());
         // Stage 1: stage1A + stage1B (ANY: first approval completes Stage 1!)
         // Stage 2: stage2A + stage2B (ALL: both must approve before APPROVED!)
         documentService.submitRevisionForReview(doc.externalId(), rev.externalId(), "SEQUENTIAL", List.of(

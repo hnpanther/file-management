@@ -90,6 +90,12 @@ Before creating controlled documents or uploading audit evidence, an administrat
 * Create or select a top-level folder under `Home` (e.g., `Home / IMS`).
 * The selected IMS root folder is protected from deletion (`DependencyResourceException`) while configured.
 * If no IMS root folder is configured, attempting to create a controlled document or upload audit evidence fails with a clear error asking the user to contact the system administrator (`ims.error.imsRootFolderNotConfigured`).
+* **IMS-Managed Storage Without DMS Explorer Folder Grants:**
+  * Files stored under the configured IMS Root Folder are managed through dedicated IMS-authorized storage operations
+    (`FileService.createNewFileManaged` / `createNewFileDetailsManaged` / `deleteCompleteFileByIdManaged` and
+    `FolderService.createManagedSubfolder`), gated by IMS permissions and `ImsScopeService`.
+  * Consequently, regular users who submit or edit draft controlled documents do **not** need DMS `READ`/`WRITE` grants
+    on the IMS root folder and cannot browse raw IMS drafts in DMS Explorer.
 * **Automatic Hierarchical Unit Folders:**
   * Whenever an organizational unit is created (e.g., `Operations` → child `Maintenance`), IMS automatically creates the matching nested DMS folder path:
     `Home / IMS / Operations / Maintenance`
@@ -115,13 +121,25 @@ DRAFT ──▶ PENDING_IMS_CHECK ──▶ IN_REVIEW (Stage 1 ──▶ Stage 2
   └──────────────┴──────────────────┘  (IMS Manager can return to DRAFT for editing at any point before EFFECTIVE)
 ```
 
-### Author-to-IMS Handoff (`DRAFT → PENDING_IMS_CHECK`)
+### Author-to-IMS Handoff (`DRAFT → PENDING_IMS_CHECK`), Pooled IMS Inbox & Finalization
 
-1. A unit member with `IMS_DOCUMENT_SUBMIT_DRAFT` (included in default `USER` role) registers a document request and uploads/replaces draft files while the revision stays in `DRAFT`.
-2. When satisfied with the draft, the author clicks **Send to IMS Manager** (`POST /ims/documents/{ext}/revisions/{rev}/send-to-ims`), transitioning the revision from `DRAFT` to `PENDING_IMS_CHECK` and notifying all active IMS Managers (`IMS_DOCUMENT_MANAGE` / `IMS_DOCUMENT_PUBLISH`).
-3. While `PENDING_IMS_CHECK`, the regular author cannot modify the draft; the IMS Manager inspects it and either:
-   * **Returns to `DRAFT`** (`POST .../return-draft`) with mandatory feedback for the author to revise, OR
-   * **Launches the Multi-Stage Approval Workflow (`IN_REVIEW`)** by assigning stages, rules (`ALL` / `ANY`), and approvers.
+1. A unit member with `IMS_DOCUMENT_SUBMIT_DRAFT` (included in default `USER` role) registers a document request and
+   uploads/replaces draft files while the revision stays in `DRAFT`. **Approval stages cannot be configured while a
+   revision is in `DRAFT`** (enforced in both UI and `ImsControlledDocumentService`, even for IMS managers / admins).
+2. When satisfied with the draft, the author clicks **Send to IMS Manager Inbox**
+   (`POST /ims/documents/{ext}/revisions/{rev}/send-to-ims`), transitioning the revision from `DRAFT` to
+   `PENDING_IMS_CHECK`. **Every active IMS Manager** (`IMS_DOCUMENT_MANAGE` / `IMS_DOCUMENT_PUBLISH` / `ADMIN`)
+   receives both a notification and a pooled `DOCUMENT_IMS_CHECK` item in their Task Inbox (`/ims/inbox`).
+3. While `PENDING_IMS_CHECK`, the regular author cannot modify the draft. The first IMS Manager to handle it either:
+   * **Returns to `DRAFT`** (`POST .../return-draft`) with mandatory feedback — closing the pooled `DOCUMENT_IMS_CHECK`
+     tasks for all IMS Managers and placing a `DOCUMENT_DRAFT_REVISION` task + notification in the author's inbox, OR
+   * **Configures Multi-Stage Approvals and Launches `IN_REVIEW`** using the stage-grouped builder (Stage 1..N, each
+     stage supporting multiple approvers and per-stage `ALL` / `ANY` rule) — closing the pooled `DOCUMENT_IMS_CHECK`
+     tasks for all IMS Managers and activating Stage 1 approvers.
+4. Once all approval stages complete, the revision moves to `APPROVED` (not yet `EFFECTIVE`), and **every active IMS
+   Publisher/Manager** (`IMS_DOCUMENT_PUBLISH` / `ADMIN`) receives a `DOCUMENT_FINALIZE` task in their Task Inbox plus
+   a notification. When any IMS Manager finalizes (`publishRevision` → `EFFECTIVE`), all pooled `DOCUMENT_FINALIZE`
+   tasks close automatically and the document becomes searchable and active.
 
 ### Excel (`.xlsx`) Export Across All Lists & Bulk User Excel Import
 
@@ -283,4 +301,5 @@ Any authenticated user can receive real-time push notifications to an internal b
 * `ImsDocumentAndWordTemplateTest` — controlled document revisioning, single-`EFFECTIVE` enforcement, Word `.docx` form template placeholder extraction & generation.
 * `ImsDocumentApprovalAndRootFolderTest` — dedicated IMS root folder protection, multi-approver return/replace/remove, admin-only signatures, Apache POI `.docx` signature stamping.
 * `ImsV329EnhancementsTest` — mandatory IMS root folder error, hierarchical org-unit DMS folders, unit supervisors & member listings, next-code preview, hidden draft DMS search & draft file replacement, multi-stage `SEQUENTIAL` (`ANY` → `SKIPPED` → `WAITING` → `PENDING` → `ALL`) workflow, zero duplicate notifications, top-bar open-task counter, legacy pre-coded upload, Approved IMS Library, default `USER` unit-member visibility & downloads, personnel-code user search, direct audit evidence uploads, and signed personal notification webhook delivery.
+* `ImsWorkflowFixesTest` — regular author uploads/replaces drafts under IMS root with `folder-access.enabled=true` and zero DMS folder grants, strict `DRAFT` stage-setup lock, multi-IMS-manager pooled inbox (`DOCUMENT_IMS_CHECK` / `DOCUMENT_FINALIZE` / `DOCUMENT_DRAFT_REVISION`) and notifications, multi-approver stages (`ANY` then `ALL`), and org-unit member & supervisor removal.
 * `ImsWebAndNavigationTest` — navigation visibility, RBAC enforcement, and page rendering.

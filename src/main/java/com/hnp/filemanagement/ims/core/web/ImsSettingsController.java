@@ -161,6 +161,21 @@ public class ImsSettingsController {
         return "redirect:/ims/settings/org-units";
     }
 
+    @PostMapping("/org-units/{id}/clear-supervisor")
+    public String clearSupervisor(@PathVariable("id") int id,
+                                  @AuthenticationPrincipal UserDetailsImpl principal,
+                                  RedirectAttributes flash) {
+        featureGuard.requireEnabled();
+        globalGeneralLogging.detail("clear org unit supervisor id=" + id);
+        try {
+            orgUnitService.clearSupervisor(id, principal.getId());
+            flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.orgUnit.supervisorRemoved"));
+        } catch (RuntimeException e) {
+            flash.addFlashAttribute("imsError", e.getMessage());
+        }
+        return "redirect:/ims/settings/org-units";
+    }
+
     @PostMapping("/org-units/assign-user")
     public String assignUser(@RequestParam("userId") int userId,
                              @RequestParam(name = "orgUnitId", required = false) Integer orgUnitId,
@@ -170,6 +185,17 @@ public class ImsSettingsController {
         globalGeneralLogging.detail("assign userId=" + userId + " to orgUnitId=" + orgUnitId);
         orgUnitService.assignUserToUnit(userId, orgUnitId, principal.getId());
         flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.orgUnit.userAssigned"));
+        return "redirect:/ims/settings/org-units";
+    }
+
+    @PostMapping("/org-units/remove-user")
+    public String removeUserFromUnit(@RequestParam("userId") int userId,
+                                     @AuthenticationPrincipal UserDetailsImpl principal,
+                                     RedirectAttributes flash) {
+        featureGuard.requireEnabled();
+        globalGeneralLogging.detail("remove userId=" + userId + " from org unit");
+        orgUnitService.assignUserToUnit(userId, null, principal.getId());
+        flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.orgUnit.userRemoved"));
         return "redirect:/ims/settings/org-units";
     }
 

@@ -222,6 +222,20 @@ public class FileService {
      */
     @Transactional
     public FileDetailsDTO createNewFile(FileInfoDTO fileInfoDTO, int principalId, int publicFile) {
+        return createNewFileInternal(fileInfoDTO, principalId, publicFile, true);
+    }
+
+    /**
+     * Stores a new file inside a module-managed folder (such as the configured IMS root folder)
+     * where module-level authorization governs access so users do not need DMS Explorer folder grants.
+     */
+    @Transactional
+    public FileDetailsDTO createNewFileManaged(FileInfoDTO fileInfoDTO, int principalId, int publicFile) {
+        return createNewFileInternal(fileInfoDTO, principalId, publicFile, false);
+    }
+
+    private FileDetailsDTO createNewFileInternal(FileInfoDTO fileInfoDTO, int principalId, int publicFile,
+                                                 boolean checkFolderAccess) {
 
         MultipartFile multipartFile = fileInfoDTO.getMultipartFile();
         String originalFilename = requireStorableName(multipartFile);
@@ -232,7 +246,9 @@ public class FileService {
         // Where the file goes: a folder, named by its id - the one addressing there is since
         // Phase 7 step 4. Resolved first, then the access check, on the folder's own path.
         Folder folder = targetFolderOf(fileInfoDTO);
-        folderAccessService.requireWriteAccess(folderAccessService.accessFor(principalId), folder);
+        if (checkFolderAccess) {
+            folderAccessService.requireWriteAccess(folderAccessService.accessFor(principalId), folder);
+        }
 
         // Names are unique per folder, compared by their folded key (SearchKey): a name that differs
         // from one already there only by the half-space, the digits' script or case is the same
@@ -359,13 +375,29 @@ public class FileService {
      */
     @Transactional
     public void createNewFileDetails(FileUploadDTO fileUploadDTO, int principalId) {
+        createNewFileDetailsInternal(fileUploadDTO, principalId, true);
+    }
+
+    /**
+     * Adds a new version/format to a file inside a module-managed folder (such as the configured IMS root
+     * folder) where module-level authorization governs access instead of DMS Explorer folder grants.
+     */
+    @Transactional
+    public void createNewFileDetailsManaged(FileUploadDTO fileUploadDTO, int principalId) {
+        createNewFileDetailsInternal(fileUploadDTO, principalId, false);
+    }
+
+    private void createNewFileDetailsInternal(FileUploadDTO fileUploadDTO, int principalId,
+                                              boolean checkFolderAccess) {
 
         FileInfo fileInfo = getFileInfoWithFileDetails(fileUploadDTO.getFileId());
 
         // Both branches below - a new format and a new version - write into the folder this file
         // already sits in, so one check covers them - and it is the file's own folder that is
         // asked (roadmap 7.2 step 3), not the folder its tag happens to mirror.
-        folderAccessService.requireWriteAccess(folderAccessService.accessFor(principalId), fileInfo);
+        if (checkFolderAccess) {
+            folderAccessService.requireWriteAccess(folderAccessService.accessFor(principalId), fileInfo);
+        }
         fileLockService.requireNotLockedByOther(fileInfo, principalId);
 
         MultipartFile multipartFile = fileUploadDTO.getMultipartFile();
@@ -666,9 +698,24 @@ public class FileService {
      */
     @Transactional
     public void deleteCompleteFileById(int id, int principalId) {
+        deleteCompleteFileByIdInternal(id, principalId, true);
+    }
+
+    /**
+     * Moves a draft file inside a module-managed folder (such as the configured IMS root folder) to
+     * the recycle bin under module-level authorization rather than DMS Explorer folder grants.
+     */
+    @Transactional
+    public void deleteCompleteFileByIdManaged(int id, int principalId) {
+        deleteCompleteFileByIdInternal(id, principalId, false);
+    }
+
+    private void deleteCompleteFileByIdInternal(int id, int principalId, boolean checkFolderAccess) {
         FileInfo fileInfo = lockFile(id);
         // Removing a file is a write into its folder (issue 90), asked of the file as it is now that it is locked.
-        folderAccessService.requireWriteAccess(folderAccessService.accessFor(principalId), fileInfo);
+        if (checkFolderAccess) {
+            folderAccessService.requireWriteAccess(folderAccessService.accessFor(principalId), fileInfo);
+        }
         fileLockService.requireNotLockedByOther(fileInfo, principalId);
         trash.binFile(fileInfo, principalId);
     }

@@ -62,7 +62,17 @@ import java.util.stream.Collectors;
 public class ImsControlledDocumentService {
 
     public static final String SUBJECT_TYPE = "CONTROLLED_DOCUMENT";
+    public static final String TASK_KIND_IMS_CHECK = "DOCUMENT_IMS_CHECK";
+    public static final String TASK_KIND_FINALIZE = "DOCUMENT_FINALIZE";
+    public static final String TASK_KIND_DRAFT_REVISION = "DOCUMENT_DRAFT_REVISION";
+    public static final Set<String> DOCUMENT_TASK_KINDS = Set.of(
+            "DOCUMENT_APPROVAL", TASK_KIND_IMS_CHECK, TASK_KIND_FINALIZE, TASK_KIND_DRAFT_REVISION);
     private static final Set<String> VALID_TYPES = Set.of("PR", "WI", "BL", "FR", "PL", "ST");
+
+    public record DocumentInboxItemDTO(
+            int taskId, String kind, String documentExternalId, String documentCode,
+            String documentTitle, String title, String description, Instant createdAt
+    ) {}
 
     public record ApproverSpec(int approverUserId, String roleLabel, int stageNumber, String stageRule) {
         public ApproverSpec(int approverUserId, String roleLabel) {
@@ -316,6 +326,38 @@ public class ImsControlledDocumentService {
                     rev.getExternalId(), rev.getRevisionLabel(), rev.getReviewCycle(),
                     step.getExternalId(), step.getStepOrder(), step.getStageNumber(), step.getStageRule(),
                     step.getRoleLabel(), step.getCreatedAt()));
+        }
+        return out;
+    }
+
+    /**
+     * Lists open controlled-document action items in {@code userId}'s inbox:
+     * IMS manager initial checks ({@code DOCUMENT_IMS_CHECK}), finalization/publishing tasks
+     * ({@code DOCUMENT_FINALIZE}), and returned drafts needing author revision ({@code DOCUMENT_DRAFT_REVISION}).
+     */
+    public List<DocumentInboxItemDTO> listDocumentInboxItemsForUser(int userId) {
+        List<WorkTaskDTO> openDocTasks = workTaskService.listInbox(userId).stream()
+                .filter(t -> !t.status().isTerminal())
+                .filter(t -> SUBJECT_TYPE.equals(t.subjectType()))
+                .filter(t -> TASK_KIND_IMS_CHECK.equals(t.kind())
+                        || TASK_KIND_FINALIZE.equals(t.kind())
+                        || TASK_KIND_DRAFT_REVISION.equals(t.kind()))
+                .toList();
+        if (openDocTasks.isEmpty()) {
+            return List.of();
+        }
+        Set<Integer> docIds = openDocTasks.stream().map(WorkTaskDTO::subjectId).collect(Collectors.toSet());
+        Map<Integer, ImsControlledDocument> docsById = documentRepository.findAllById(docIds).stream()
+                .collect(Collectors.toMap(ImsControlledDocument::getId, d -> d));
+        List<DocumentInboxItemDTO> out = new ArrayList<>(openDocTasks.size());
+        for (WorkTaskDTO t : openDocTasks) {
+            ImsControlledDocument doc = docsById.get(t.subjectId());
+            if (doc == null) {
+                continue;
+            }
+            out.add(new DocumentInboxItemDTO(
+                    t.id(), t.kind(), doc.getExternalId(), doc.getCode(), doc.getTitle(),
+                    t.title(), t.description(), t.createdAt()));
         }
         return out;
     }
@@ -708,17 +750,36 @@ public class ImsControlledDocumentService {
         auditPort.record(EntityEnum.ImsControlledDocument, doc.getId(), ActionEnum.UPDATE_VALUES, principalId,
                 "SEND DRAFT TO IMS CHECK", "Send " + doc.getCode() + " " + rev.getRevisionLabel() + " to PENDING_IMS_CHECK");
 
-        Set<Integer> coordinators = new HashSet<>();
-        coordinators.addAll(identityPort.findActiveUserIdsWithAuthority("IMS_DOCUMENT_MANAGE"));
-        coordinators.addAll(identityPort.findActiveUserIdsWithAuthority("IMS_DOCUMENT_PUBLISH"));
-        coordinators.remove(principalId);
+        // Close any author returned-draft task and stale IMS-check tasks, then enqueue for ALL active IMS managers.
+        workTaskService.closeOpenTasksBySubjectAndKind(SUBJECT_TYPE, doc.getId(), TASK_KIND_DRAFT_REVISION,
+                true, "پیش‌نویس اصلاح و به مسئول IMS ارسال شد", principalId);
+        workTaskService.closeOpenTasksBySubjectAndKind(SUBJECT_TYPE, doc.getId(), TASK_KIND_IMS_CHECK,
+                false, "ارسال مجدد پیش‌نویس برای بررسی مسئول IMS", principalId);
+
+        Set<Integer> coordinators = findAllImsDocumentManagers();
         String link = "/ims/documents/" + doc.getExternalId();
+        String taskTitle = "بررسی و به گردش انداختن سند " + doc.getCode() + " (" + rev.getRevisionLabel() + ")";
+        String taskDesc = cleanNote != null ? cleanNote : doc.getTitle();
         for (int uid : coordinators) {
-            notificationService.notifyUser(uid, NotificationKind.DOCUMENT_REVIEW_REQUESTED,
-                    "درخواست بررسی و به گردش انداختن سند: " + doc.getCode() + " (" + rev.getRevisionLabel() + ")",
-                    cleanNote != null ? cleanNote : doc.getTitle(),
-                    SUBJECT_TYPE, doc.getId(), link, null);
+            workTaskService.createTask(SUBJECT_TYPE, doc.getId(), doc.getOwnerUnitId(), TASK_KIND_IMS_CHECK,
+                    taskTitle, taskDesc, uid, null, WorkTaskPriority.HIGH, null, link, false, principalId);
+            if (uid != principalId || coordinators.size() == 1) {
+                notificationService.notifyUser(uid, NotificationKind.DOCUMENT_REVIEW_REQUESTED,
+                        "درخواست بررسی و به گردش انداختن سند: " + doc.getCode() + " (" + rev.getRevisionLabel() + ")",
+                        taskDesc, SUBJECT_TYPE, doc.getId(), link, null);
+            }
         }
+    }
+
+    private Set<Integer> findAllImsDocumentManagers() {
+        Set<Integer> managers = new HashSet<>();
+        managers.addAll(identityPort.findActiveUserIdsWithAuthority("IMS_DOCUMENT_MANAGE"));
+        managers.addAll(identityPort.findActiveUserIdsWithAuthority("IMS_DOCUMENT_PUBLISH"));
+        return managers;
+    }
+
+    private Set<Integer> findAllImsPublishers() {
+        return new HashSet<>(identityPort.findActiveUserIdsWithAuthority("IMS_DOCUMENT_PUBLISH"));
     }
 
     private boolean isImsDocumentCoordinator(int userId) {
@@ -758,8 +819,8 @@ public class ImsControlledDocumentService {
                                         List<ApproverSpec> approvers, int principalId) {
         ImsControlledDocument doc = requireByExternalId(docExternalId);
         ImsDocumentRevision rev = requireRevision(doc, revExternalId);
-        if (!"DRAFT".equals(rev.getStatus()) && !"PENDING_IMS_CHECK".equals(rev.getStatus())) {
-            throw new BusinessException("only DRAFT or PENDING_IMS_CHECK revisions can be submitted for review");
+        if (!"PENDING_IMS_CHECK".equals(rev.getStatus())) {
+            throw new BusinessException("only PENDING_IMS_CHECK revisions can be submitted for review — send draft to IMS manager first");
         }
         String fromStatus = rev.getStatus();
         String normalizedMode = "PARALLEL".equalsIgnoreCase(approvalMode) ? "PARALLEL" : "SEQUENTIAL";
@@ -772,6 +833,10 @@ public class ImsControlledDocumentService {
         rev.setReturnedReason(null);
         rev.setStatus("IN_REVIEW");
         revisionRepository.saveAndFlush(rev);
+
+        // Close pooled IMS-check tasks for all IMS managers now that one manager launched the review cycle.
+        workTaskService.closeOpenTasksBySubjectAndKind(SUBJECT_TYPE, doc.getId(), TASK_KIND_IMS_CHECK,
+                true, "سند به چرخه تأیید (IN_REVIEW) ارسال شد", principalId);
 
         List<ApproverSpec> validSpecs = new ArrayList<>();
         if (approvers != null) {
@@ -1016,9 +1081,19 @@ public class ImsControlledDocumentService {
             auditPort.record(EntityEnum.ImsControlledDocument, doc.getId(), ActionEnum.UPDATE_VALUES, principalId,
                     "APPROVER RETURNED DOCUMENT", "Approver user=" + principalId + " returned " + doc.getCode() + " " + rev.getRevisionLabel());
 
-            notifyCoordinatorAndAuthor(doc, rev, NotificationKind.DOCUMENT_RETURNED,
+            notifyManagersAndAuthor(doc, rev, NotificationKind.DOCUMENT_RETURNED,
                     "برگشت سند برای بازبینی: " + doc.getCode() + " (" + rev.getRevisionLabel() + ")",
                     step.getRoleLabel() + ": " + cleanComment, principalId);
+            // Put returned document back into all active IMS managers' inboxes so they can review or return to DRAFT.
+            workTaskService.closeOpenTasksBySubjectAndKind(SUBJECT_TYPE, doc.getId(), TASK_KIND_IMS_CHECK,
+                    false, "برگشت جدید در چرخه بررسی", principalId);
+            String returnLink = "/ims/documents/" + doc.getExternalId();
+            for (int uid : findAllImsDocumentManagers()) {
+                workTaskService.createTask(SUBJECT_TYPE, doc.getId(), doc.getOwnerUnitId(), TASK_KIND_IMS_CHECK,
+                        "رسیدگی به برگشت سند " + doc.getCode() + " (" + rev.getRevisionLabel() + ")",
+                        step.getRoleLabel() + ": " + cleanComment, uid, null,
+                        WorkTaskPriority.HIGH, null, returnLink, false, principalId);
+            }
         }
     }
 
@@ -1058,15 +1133,26 @@ public class ImsControlledDocumentService {
         rev.setApprovedAt(null);
         rev.setApprovedByUserId(null);
 
+        // Close pooled IMS manager tasks now that the revision was returned to the author.
+        workTaskService.closeOpenTasksBySubjectAndKind(SUBJECT_TYPE, doc.getId(), TASK_KIND_IMS_CHECK,
+                true, "برگشت به پیش‌نویس: " + reason.trim(), principalId);
+        workTaskService.closeOpenTasksBySubjectAndKind(SUBJECT_TYPE, doc.getId(), TASK_KIND_FINALIZE,
+                false, "برگشت به پیش‌نویس: " + reason.trim(), principalId);
+
         eventService.record(SUBJECT_TYPE, doc.getId(), "RETURN_TO_DRAFT", from, "DRAFT",
                 principalId, reason.trim(), Map.of("revision", rev.getRevisionLabel(), "reviewCycle", rev.getReviewCycle()));
         auditPort.record(EntityEnum.ImsControlledDocument, doc.getId(), ActionEnum.UPDATE_VALUES, principalId,
                 "RETURN REVISION TO DRAFT", "Return " + doc.getCode() + " " + rev.getRevisionLabel() + " to DRAFT");
 
+        String docLink = "/ims/documents/" + doc.getExternalId();
+        workTaskService.createTask(SUBJECT_TYPE, doc.getId(), doc.getOwnerUnitId(), TASK_KIND_DRAFT_REVISION,
+                "اصلاح پیش‌نویس سند " + doc.getCode() + " (" + rev.getRevisionLabel() + ")",
+                reason.trim(), rev.getCreatedByUserId(), null, WorkTaskPriority.HIGH, null, docLink, false, principalId);
+
         if (!rev.getCreatedByUserId().equals(principalId)) {
             notificationService.notifyUser(rev.getCreatedByUserId(), NotificationKind.DOCUMENT_RETURNED,
                     "برگشت سند به پیش‌نویس برای ویرایش: " + doc.getCode() + " (" + rev.getRevisionLabel() + ")",
-                    reason.trim(), SUBJECT_TYPE, doc.getId(), "/ims/documents/" + doc.getExternalId(), null);
+                    reason.trim(), SUBJECT_TYPE, doc.getId(), docLink, null);
         }
     }
 
@@ -1096,6 +1182,8 @@ public class ImsControlledDocumentService {
                 principalId, note, Map.of("revision", rev.getRevisionLabel()));
         auditPort.record(EntityEnum.ImsControlledDocument, doc.getId(), ActionEnum.UPDATE_VALUES, principalId,
                 "APPROVE REVISION", "Approve " + doc.getCode() + " " + rev.getRevisionLabel());
+
+        enqueueFinalizationForImsManagers(doc, rev, principalId);
     }
 
     /**
@@ -1264,6 +1352,12 @@ public class ImsControlledDocumentService {
                 principalId, null, Map.of("revision", rev.getRevisionLabel(), "effectiveFrom", effDate.toString()));
         auditPort.record(EntityEnum.ImsControlledDocument, doc.getId(), ActionEnum.UPDATE_VALUES, principalId,
                 "PUBLISH CONTROLLED DOCUMENT", "Publish " + doc.getCode() + " " + rev.getRevisionLabel());
+
+        // Close all pooled IMS manager finalization & check tasks once published EFFECTIVE.
+        workTaskService.closeOpenTasksBySubjectAndKind(SUBJECT_TYPE, doc.getId(), TASK_KIND_FINALIZE,
+                true, "سند نافذ (EFFECTIVE) شد", principalId);
+        workTaskService.closeOpenTasksBySubjectAndKind(SUBJECT_TYPE, doc.getId(), TASK_KIND_IMS_CHECK,
+                true, "سند نافذ (EFFECTIVE) شد", principalId);
 
         if (!doc.getCreatedByUserId().equals(principalId)) {
             notificationService.notifyUser(doc.getCreatedByUserId(), NotificationKind.DOCUMENT_PUBLISHED,
@@ -1487,15 +1581,33 @@ public class ImsControlledDocumentService {
             rev.setReturnedReason(null);
             eventService.record(SUBJECT_TYPE, doc.getId(), "APPROVE_REVISION", "IN_REVIEW", "APPROVED",
                     principalId, "تمامی مراحل تأیید سند تکمیل شد", Map.of("revision", rev.getRevisionLabel()));
-            notifyCoordinatorAndAuthor(doc, rev, NotificationKind.DOCUMENT_APPROVED,
-                    "تأیید کامل سند: " + doc.getCode() + " (" + rev.getRevisionLabel() + ")",
-                    "تمامی مراحل تأیید سند تکمیل شد؛ آماده نافذسازی و درج امضا است.", principalId);
+            enqueueFinalizationForImsManagers(doc, rev, principalId);
         }
     }
 
-    private void notifyCoordinatorAndAuthor(ImsControlledDocument doc, ImsDocumentRevision rev,
-                                            NotificationKind kind, String title, String body, int actorId) {
-        Set<Integer> recipients = new HashSet<>();
+    private void enqueueFinalizationForImsManagers(ImsControlledDocument doc, ImsDocumentRevision rev, int actorId) {
+        workTaskService.closeOpenTasksBySubjectAndKind(SUBJECT_TYPE, doc.getId(), TASK_KIND_IMS_CHECK,
+                true, "تأیید سند تکمیل شد", actorId);
+        workTaskService.closeOpenTasksBySubjectAndKind(SUBJECT_TYPE, doc.getId(), TASK_KIND_FINALIZE,
+                false, "بروزرسانی کارتابل نهایی‌سازی", actorId);
+
+        String link = "/ims/documents/" + doc.getExternalId();
+        String taskTitle = "نهایی‌سازی و انتشار سند " + doc.getCode() + " (" + rev.getRevisionLabel() + ")";
+        String taskDesc = "تمامی مراحل تأیید سند «" + doc.getTitle() + "» تکمیل شد؛ آماده نهایی‌سازی (EFFECTIVE) و درج امضا است.";
+
+        Set<Integer> publishers = findAllImsPublishers();
+        for (int uid : publishers) {
+            workTaskService.createTask(SUBJECT_TYPE, doc.getId(), doc.getOwnerUnitId(), TASK_KIND_FINALIZE,
+                    taskTitle, taskDesc, uid, null, WorkTaskPriority.HIGH, null, link, false, actorId);
+        }
+        notifyManagersAndAuthor(doc, rev, NotificationKind.DOCUMENT_APPROVED,
+                "آماده نهایی‌سازی و انتشار سند: " + doc.getCode() + " (" + rev.getRevisionLabel() + ")",
+                taskDesc, actorId);
+    }
+
+    private void notifyManagersAndAuthor(ImsControlledDocument doc, ImsDocumentRevision rev,
+                                         NotificationKind kind, String title, String body, int actorId) {
+        Set<Integer> recipients = new HashSet<>(findAllImsDocumentManagers());
         recipients.add(doc.getCreatedByUserId());
         recipients.add(rev.getCreatedByUserId());
         recipients.remove(actorId);

@@ -31,6 +31,36 @@
 
     <th:block th:replace="~{fragments.html :: ims-search-bar('/ims/inbox', ${q}, 'جستجو در کارتابل (کد سند، عنوان، شرح وظیفه)...')}"></th:block>
 
+    <!-- IMS Manager & Draft-Author Controlled Document Action Queue -->
+    <section th:if="${docInboxItems != null and !#lists.isEmpty(docInboxItems)}" class="card mb-5 border-sky-200">
+        <div class="card-body">
+            <h2 class="mb-3 text-base font-semibold text-sky-900">اسناد کنترل‌شده منتظر بررسی مسئول IMS / نهایی‌سازی / اصلاح پیش‌نویس</h2>
+            <div class="overflow-x-auto">
+                <table class="table table-sm">
+                    <thead><tr><th>نوع اقدام</th><th>کد سند</th><th>عنوان سند</th><th>توضیح / شرح وظیفه</th><th>زمان</th><th>اقدام</th></tr></thead>
+                    <tbody>
+                    <tr th:each="di : ${docInboxItems}">
+                        <td>
+                            <span th:if="${di.kind() == 'DOCUMENT_IMS_CHECK'}" class="badge">بررسی و گردش (مسئول IMS)</span>
+                            <span th:if="${di.kind() == 'DOCUMENT_FINALIZE'}" class="badge badge-success">آماده نهایی‌سازی (EFFECTIVE)</span>
+                            <span th:if="${di.kind() == 'DOCUMENT_DRAFT_REVISION'}" class="badge badge-danger">نیازمند اصلاح پیش‌نویس</span>
+                        </td>
+                        <td class="technical" dir="ltr">
+                            <a th:href="@{/ims/documents/{id}(id=${di.documentExternalId()})}" class="font-semibold text-brand-700" th:text="${di.documentCode()}"></a>
+                        </td>
+                        <td><a th:href="@{/ims/documents/{id}(id=${di.documentExternalId()})}" th:text="${di.documentTitle()}"></a></td>
+                        <td class="text-xs text-ink-600" th:text="${di.description() != null ? di.description() : di.title()}"></td>
+                        <td class="technical text-xs" dir="ltr" th:text="${@jalali.format(di.createdAt())}"></td>
+                        <td>
+                            <a th:href="@{/ims/documents/{id}(id=${di.documentExternalId()})}" class="btn btn-sm btn-primary">مشاهده و اقدام</a>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+
     <!-- Pending Controlled Document Approvals for this user -->
     <section th:if="${pendingDocApprovals != null and !#lists.isEmpty(pendingDocApprovals)}" class="card mb-5 border-brand-200">
         <div class="card-body">

@@ -82,8 +82,9 @@ class ImsDocumentAndWordTemplateTest extends DatabaseSupport {
                 unit.id(), targetFolder.getId(), null, null, 12, ImsConfidentiality.ORDINARY, admin.getId()))
                 .isInstanceOf(DuplicateResourceException.class);
 
-        // Rev-01 -> submit -> approve -> publish (EFFECTIVE)
+        // Rev-01 -> send to IMS check -> submit -> approve -> publish (EFFECTIVE)
         var rev1 = controlledDocumentService.addRevision(doc.externalId(), null, "ویرایش اول", admin.getId());
+        controlledDocumentService.sendDraftToImsCheck(doc.externalId(), rev1.externalId(), "ارسال برای بررسی", admin.getId());
         controlledDocumentService.submitRevisionForReview(doc.externalId(), rev1.externalId(), admin.getId());
         controlledDocumentService.approveRevision(doc.externalId(), rev1.externalId(), "تأیید شد", admin.getId());
         controlledDocumentService.publishRevision(doc.externalId(), rev1.externalId(), LocalDate.of(2026, 12, 18), admin.getId());

@@ -109,12 +109,16 @@ public class ImsDashboardController {
                         Model model) {
         featureGuard.requireEnabled();
         int uid = principal.getId();
-        // Exclude DOCUMENT_APPROVAL tasks from the generic task list because they are displayed
-        // with full approve/return controls in pendingDocApprovals (prevents duplicate items in inbox).
+        // Exclude controlled-document workflow tasks from the generic CAPA/audit task list because
+        // they are rendered in dedicated action sections above (prevents duplicate items in inbox).
         List<WorkTaskDTO> allTasks = workTaskService.listInbox(uid).stream()
-                .filter(t -> !"DOCUMENT_APPROVAL".equals(t.kind()))
+                .filter(t -> !ImsControlledDocumentService.DOCUMENT_TASK_KINDS.contains(t.kind()))
                 .filter(t -> ImsPagination.matches(q, t.title(), t.description(), t.kind(), t.status().name()))
                 .toList();
+        List<ImsControlledDocumentService.DocumentInboxItemDTO> docInboxItems =
+                documentService.listDocumentInboxItemsForUser(uid).stream()
+                        .filter(i -> ImsPagination.matches(q, i.documentCode(), i.documentTitle(), i.title(), i.description()))
+                        .toList();
         List<ImsControlledDocumentService.PendingApprovalDTO> pendingApprovals = documentService.listPendingApprovalsForUser(uid).stream()
                 .filter(a -> ImsPagination.matches(q, a.documentCode(), a.documentTitle(), a.roleLabel(), a.revisionLabel()))
                 .toList();
@@ -123,6 +127,7 @@ public class ImsDashboardController {
         model.addAttribute("tasks", taskSlice.items());
         model.addAttribute("pageSlice", taskSlice);
         model.addAttribute("q", q == null ? "" : q);
+        model.addAttribute("docInboxItems", docInboxItems);
         model.addAttribute("pendingDocApprovals", pendingApprovals);
         model.addAttribute("mySignature", signatureService.findByUserId(uid).orElse(null));
         model.addAttribute("users", identityPort.listActiveUsers());

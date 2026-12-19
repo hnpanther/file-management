@@ -70,22 +70,35 @@
                                 <span class="block technical text-[0.65rem] text-ink-400" dir="ltr" th:text="${u.path()}"></span>
                             </td>
                             <td>
-                                <form th:action="@{/ims/settings/org-units/{id}/supervisor(id=${u.id()})}" method="post" class="flex items-center gap-1">
-                                    <input type="hidden" name="name" th:value="${u.name()}">
-                                    <input type="hidden" name="active" th:value="${u.active()}">
-                                    <select name="supervisorUserId" class="form-control !w-36 !py-1 text-xs">
-                                        <option value="">— بدون سرپرست —</option>
-                                        <option th:each="usr : ${users}" th:value="${usr.id()}"
-                                                th:selected="${u.supervisorUserId() != null and u.supervisorUserId() == usr.id()}"
-                                                th:text="${usr.displayLabel()}"></option>
-                                    </select>
-                                    <button type="submit" class="btn btn-sm btn-outline-secondary">ثبت</button>
-                                </form>
+                                <div class="flex flex-wrap items-center gap-1">
+                                    <form th:action="@{/ims/settings/org-units/{id}/supervisor(id=${u.id()})}" method="post" class="flex items-center gap-1">
+                                        <input type="hidden" name="name" th:value="${u.name()}">
+                                        <input type="hidden" name="active" th:value="${u.active()}">
+                                        <select name="supervisorUserId" class="form-control !w-36 !py-1 text-xs">
+                                            <option value="">— بدون سرپرست —</option>
+                                            <option th:each="usr : ${users}" th:value="${usr.id()}"
+                                                    th:selected="${u.supervisorUserId() != null and u.supervisorUserId() == usr.id()}"
+                                                    th:text="${usr.displayLabel()}"></option>
+                                        </select>
+                                        <button type="submit" class="btn btn-sm btn-outline-secondary">ثبت</button>
+                                    </form>
+                                    <form th:if="${u.supervisorUserId() != null}"
+                                          th:action="@{/ims/settings/org-units/{id}/clear-supervisor(id=${u.id()})}" method="post" class="inline">
+                                        <button type="submit" class="btn btn-sm btn-danger-outline" title="حذف سرپرست واحد">حذف سرپرست</button>
+                                    </form>
+                                </div>
                             </td>
                             <td class="text-xs">
                                 <span th:if="${#lists.isEmpty(u.members())}" class="text-ink-400">بدون عضو</span>
                                 <div th:unless="${#lists.isEmpty(u.members())}" class="flex flex-wrap gap-1">
-                                    <span th:each="m : ${u.members()}" class="badge" th:text="${m.displayLabel()}"></span>
+                                    <span th:each="m : ${u.members()}" class="badge inline-flex items-center gap-1">
+                                        <span th:text="${m.displayLabel()}"></span>
+                                        <form th:action="@{/ims/settings/org-units/remove-user}" method="post" class="inline">
+                                            <input type="hidden" name="userId" th:value="${m.id()}">
+                                            <button type="submit" class="text-red-600 hover:text-red-800 font-bold leading-none px-0.5"
+                                                    title="حذف کاربر از این واحد" aria-label="حذف از واحد">×</button>
+                                        </form>
+                                    </span>
                                 </div>
                             </td>
                             <td><span class="badge" th:classappend="${u.active()} ? 'badge-success' : ''" th:text="${u.active()} ? 'فعال' : 'غیرفعال'"></span></td>

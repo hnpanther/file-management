@@ -116,22 +116,24 @@ public class HostIdentityAdapter implements ImsIdentityPort {
         if (isAdmin(userId)) {
             return true;
         }
-        return userRepository.findById(userId)
-                .flatMap(u -> userRepository.findByUsernameWithRolesAndPermissions(u.getUsername()))
-                .map(u -> u.getRoles().stream()
-                        .flatMap(r -> r.getPermissions().stream())
-                        .anyMatch(p -> authorityName.equals(p.getPermissionName().name())
-                                || "ADMIN".equals(p.getPermissionName().name())))
-                .orElse(false);
+        try {
+            com.hnp.filemanagement.identity.domain.PermissionEnum perm =
+                    com.hnp.filemanagement.identity.domain.PermissionEnum.valueOf(authorityName);
+            return userRepository.userHasPermission(userId, perm, FixedRole.ADMIN.roleName());
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
     }
 
     @Override
     public List<Integer> findActiveUserIdsWithAuthority(String authorityName) {
-        return userRepository.findAll(Sort.by("id")).stream()
-                .filter(u -> u.getEnabled() == 1)
-                .map(User::getId)
-                .filter(uid -> hasAuthority(uid, authorityName))
-                .toList();
+        try {
+            com.hnp.filemanagement.identity.domain.PermissionEnum perm =
+                    com.hnp.filemanagement.identity.domain.PermissionEnum.valueOf(authorityName);
+            return userRepository.findActiveUserIdsWithPermission(perm, FixedRole.ADMIN.roleName());
+        } catch (IllegalArgumentException e) {
+            return List.of();
+        }
     }
 
     @Override

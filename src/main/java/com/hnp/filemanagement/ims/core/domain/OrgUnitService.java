@@ -209,6 +209,16 @@ public class OrgUnitService {
     }
 
     @Transactional
+    public void clearSupervisor(int id, int principalId) {
+        OrgUnit unit = unitRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("org unit not found, id=" + id));
+        unit.setSupervisorUserId(null);
+        unit.setUpdatedAt(Instant.now(clock));
+        auditPort.record(EntityEnum.OrgUnit, unit.getId(), ActionEnum.UPDATE_VALUES, principalId,
+                "CLEAR ORG UNIT SUPERVISOR", "Remove supervisor from org unit id=" + id);
+    }
+
+    @Transactional
     public void assignUserToUnit(int userId, Integer orgUnitId, int principalId) {
         identityPort.requireUser(userId);
         if (orgUnitId != null && !unitRepository.existsById(orgUnitId)) {

@@ -102,6 +102,37 @@ public interface UserRepository extends JpaRepository<User, Integer> {
     long countEnabledHoldersOfRoleOtherThan(@Param("roleName") String roleName, @Param("userId") int userId);
 
     /**
+     * All active (enabled) user IDs holding {@code permission}, or holding the ADMIN role/authority.
+     * Single query without lazy graph traversal so Hibernate L1 cache state cannot miss permissions.
+     */
+    @Query("""
+            SELECT DISTINCT u.id FROM User u
+            JOIN u.roles r
+            LEFT JOIN r.permissions p
+            WHERE u.enabled = 1
+              AND (UPPER(r.roleName) = UPPER(:adminRole)
+                   OR p.permissionName = :permission
+                   OR p.permissionName = com.hnp.filemanagement.identity.domain.PermissionEnum.ADMIN)
+            ORDER BY u.id ASC
+            """)
+    List<Integer> findActiveUserIdsWithPermission(@Param("permission") com.hnp.filemanagement.identity.domain.PermissionEnum permission,
+                                                  @Param("adminRole") String adminRole);
+
+    /** Whether {@code userId} holds {@code permission} or the ADMIN role/authority. */
+    @Query("""
+            SELECT COUNT(DISTINCT u.id) > 0 FROM User u
+            JOIN u.roles r
+            LEFT JOIN r.permissions p
+            WHERE u.id = :userId
+              AND (UPPER(r.roleName) = UPPER(:adminRole)
+                   OR p.permissionName = :permission
+                   OR p.permissionName = com.hnp.filemanagement.identity.domain.PermissionEnum.ADMIN)
+            """)
+    boolean userHasPermission(@Param("userId") int userId,
+                              @Param("permission") com.hnp.filemanagement.identity.domain.PermissionEnum permission,
+                              @Param("adminRole") String adminRole);
+
+    /**
      * The user list page. {@code search} matches the username or the full name, and
      * {@code searchNumber} the id or the personnel code. An empty box is the empty string and a
      * null number, and each matches everything. The text is never {@code null}: PostgreSQL cannot

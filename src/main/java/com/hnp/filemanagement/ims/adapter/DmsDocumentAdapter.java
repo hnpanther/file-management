@@ -226,6 +226,8 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
                                              byte[] content, String description, boolean hiddenFromSearch, int principalId) {
         MultipartFile multipart = new InMemoryMultipartFile("multipartFile", fileNameWithExt, contentType, content);
         String baseName = FileNames.withoutExtension(fileNameWithExt);
+        Folder targetFolder = folderRepository.findById(folderId).orElse(null);
+        boolean insideIms = isInsideImsRoot(targetFolder);
 
         Optional<FileInfo> existing = fileInfoRepository.findByFolderIdAndFileNameWithDetails(folderId, baseName);
         if (existing.isPresent()) {
@@ -244,7 +246,11 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
             upload.setFileNameWithoutExtension(fileInfo.getFileName());
             upload.setMultipartFile(multipart);
             upload.setReleaseLock(false);
-            fileService.createNewFileDetails(upload, principalId);
+            if (insideIms) {
+                fileService.createNewFileDetailsManaged(upload, principalId);
+            } else {
+                fileService.createNewFileDetails(upload, principalId);
+            }
             fileInfo.setSearchHidden(hiddenFromSearch);
 
             FileDetails newest = fileDetailsRepository.findByFileInfoIdIn(List.of(fileInfo.getId())).stream()
@@ -257,7 +263,9 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
         create.setFolderId(folderId);
         create.setDescription(description != null ? description : "");
         create.setMultipartFile(multipart);
-        FileDetailsDTO created = fileService.createNewFile(create, principalId, FileService.PRIVATE);
+        FileDetailsDTO created = insideIms
+                ? fileService.createNewFileManaged(create, principalId, FileService.PRIVATE)
+                : fileService.createNewFile(create, principalId, FileService.PRIVATE);
         if (hiddenFromSearch) {
             fileInfoRepository.findById(created.getFileInfoId()).ifPresent(fi -> fi.setSearchHidden(true));
         }
@@ -273,7 +281,12 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
     @Override
     @Transactional
     public void deleteDraftFile(int fileInfoId, int principalId) {
-        fileService.deleteCompleteFileById(fileInfoId, principalId);
+        FileInfo fileInfo = fileInfoRepository.findByIdWithFolderAndCreator(fileInfoId).orElse(null);
+        if (fileInfo != null && isInsideImsRoot(fileInfo.getFolder())) {
+            fileService.deleteCompleteFileByIdManaged(fileInfoId, principalId);
+        } else {
+            fileService.deleteCompleteFileById(fileInfoId, principalId);
+        }
     }
 
     @Override
@@ -406,9 +419,9 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
                 continue;
             }
             try {
-                currentId = folderService.create(currentId, clean, clean, null, null, principalId).id();
+                currentId = folderService.createManagedSubfolder(currentId, clean, clean, principalId).id();
             } catch (RuntimeException e) {
-                // Fall back to deepest existing folder if creation is blocked (e.g. max depth, access, or folder class).
+                // Fall back to deepest existing folder if creation is blocked (e.g. max depth or folder class).
                 break;
             }
         }

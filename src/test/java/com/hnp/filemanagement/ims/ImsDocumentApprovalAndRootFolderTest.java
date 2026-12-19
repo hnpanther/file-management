@@ -155,7 +155,8 @@ class ImsDocumentApprovalAndRootFolderTest extends DatabaseSupport {
         assertThat(rev.status()).isEqualTo("DRAFT");
         assertThat(rev.reviewCycle()).isEqualTo(1);
 
-        // 2. IMS Coordinator submits Rev-01 to IN_REVIEW with 3 approvers
+        // 2. Author sends DRAFT to IMS check, then IMS Coordinator submits Rev-01 to IN_REVIEW with 3 approvers
+        documentService.sendDraftToImsCheck(doc.externalId(), rev.externalId(), "آماده بررسی", admin.getId());
         documentService.submitRevisionForReview(doc.externalId(), rev.externalId(), List.of(
                 new ImsControlledDocumentService.ApproverSpec(approverA.getId(), "تأیید فنی"),
                 new ImsControlledDocumentService.ApproverSpec(approverB.getId(), "بررسی تضمین کیفیت"),
@@ -196,7 +197,8 @@ class ImsDocumentApprovalAndRootFolderTest extends DatabaseSupport {
         documentService.updateDraftRevision(doc.externalId(), rev.externalId(), uploadedV2.getId(),
                 "اصلاح فشار مجاز کمپرسور در بند ۴", admin.getId());
 
-        // 5. IMS Coordinator re-submits -> reviewCycle becomes 2
+        // 5. Author sends edited DRAFT to IMS check, then IMS Coordinator re-submits -> reviewCycle becomes 2
+        documentService.sendDraftToImsCheck(doc.externalId(), rev.externalId(), "نسخه اصلاح‌شده آماده است", admin.getId());
         documentService.submitRevisionForReview(doc.externalId(), rev.externalId(), List.of(
                 new ImsControlledDocumentService.ApproverSpec(approverA.getId(), "تأیید فنی"),
                 new ImsControlledDocumentService.ApproverSpec(approverB.getId(), "بررسی تضمین کیفیت"),
