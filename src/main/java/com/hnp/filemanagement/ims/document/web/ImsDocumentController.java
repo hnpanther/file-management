@@ -46,7 +46,6 @@ public class ImsDocumentController {
 
     private final ImsFeatureGuard featureGuard;
     private final ImsControlledDocumentService documentService;
-    private final OrgUnitService orgUnitService;
     private final ImsRecordEventService eventService;
     private final ImsDocumentPort documentPort;
     private final ImsIdentityPort identityPort;
@@ -56,7 +55,6 @@ public class ImsDocumentController {
 
     public ImsDocumentController(ImsFeatureGuard featureGuard,
                                  ImsControlledDocumentService documentService,
-                                 OrgUnitService orgUnitService,
                                  ImsRecordEventService eventService,
                                  ImsDocumentPort documentPort,
                                  ImsIdentityPort identityPort,
@@ -65,7 +63,6 @@ public class ImsDocumentController {
                                  UiMessages messages) {
         this.featureGuard = featureGuard;
         this.documentService = documentService;
-        this.orgUnitService = orgUnitService;
         this.eventService = eventService;
         this.documentPort = documentPort;
         this.identityPort = identityPort;
@@ -104,10 +101,12 @@ public class ImsDocumentController {
         ImsPagination.PageSlice<ImsControlledDocumentService.ControlledDocumentDTO> slice =
                 ImsPagination.slice(all, page, size);
 
-        List<OrgUnitService.OrgUnitDTO> units = orgUnitService.listActive();
+        List<OrgUnitService.OrgUnitDTO> units = documentService.selectableUnits(principal.getId(), false);
         Integer userUnitId = identityPort.findUser(principal.getId())
                 .map(ImsIdentityPort.UserSummary::orgUnitId).orElse(null);
-        Integer previewUnitId = userUnitId != null ? userUnitId : (units.isEmpty() ? null : units.get(0).id());
+        var writeUnits = documentService.selectableUnits(principal.getId(), true);
+        Integer previewUnitId = writeUnits.stream().anyMatch(unit -> Integer.valueOf(unit.id()).equals(userUnitId))
+                ? userUnitId : (writeUnits.isEmpty() ? null : writeUnits.getFirst().id());
 
         model.addAttribute("documents", slice.items());
         model.addAttribute("pageSlice", slice);
@@ -115,6 +114,7 @@ public class ImsDocumentController {
         model.addAttribute("selectedStatus", status == null ? "" : status);
         model.addAttribute("selectedUnitId", unitId);
         model.addAttribute("units", units);
+        model.addAttribute("writeUnits", writeUnits);
         model.addAttribute("userUnitId", userUnitId);
         model.addAttribute("nextCodePreview", documentService.peekNextCode("PR", previewUnitId));
         model.addAttribute("imsRootFolderId", documentPort.configuredImsRootFolderId().orElse(null));
@@ -125,9 +125,10 @@ public class ImsDocumentController {
     @GetMapping("/next-code")
     @ResponseBody
     public Map<String, String> nextCodePreview(@RequestParam(name = "documentType", defaultValue = "PR") String documentType,
-                                               @RequestParam(name = "ownerUnitId", required = false) Integer ownerUnitId) {
+                                               @RequestParam(name = "ownerUnitId", required = false) Integer ownerUnitId,
+                                               @AuthenticationPrincipal UserDetailsImpl principal) {
         featureGuard.requireEnabled();
-        return Map.of("nextCode", documentService.peekNextCode(documentType, ownerUnitId));
+        return Map.of("nextCode", documentService.previewCode(documentType, ownerUnitId, principal.getId()));
     }
 
     @PreAuthorize("hasAuthority('IMS_DOCUMENT_MANAGE') || hasAuthority('IMS_DOCUMENT_SUBMIT_DRAFT') || hasAuthority('ADMIN')")
@@ -161,7 +162,7 @@ public class ImsDocumentController {
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.document.created", created.code()));
             return "redirect:/ims/documents/" + created.externalId();
         } catch (IOException | RuntimeException e) {
-            flash.addFlashAttribute("imsError", resolveErrorMessage(e));
+            flash.addFlashAttribute("imsError", messages.error(e));
             return "redirect:/ims/documents";
         }
     }
@@ -192,7 +193,7 @@ public class ImsDocumentController {
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.document.legacyRegistered", created.code()));
             return "redirect:/ims/documents/" + created.externalId();
         } catch (IOException | RuntimeException e) {
-            flash.addFlashAttribute("imsError", resolveErrorMessage(e));
+            flash.addFlashAttribute("imsError", messages.error(e));
             return "redirect:/ims/documents";
         }
     }
@@ -203,9 +204,14 @@ public class ImsDocumentController {
                          @AuthenticationPrincipal UserDetailsImpl principal,
                          Model model) {
         featureGuard.requireEnabled();
-        ImsControlledDocumentService.ControlledDocumentDTO doc = documentService.getByExternalId(externalId, principal.getId());
+        ImsControlledDocumentService.ControlledDocumentDTO doc = documentService.openDocument(externalId, principal.getId());
         model.addAttribute("doc", doc);
-        model.addAttribute("revisions", documentService.listRevisions(externalId, principal.getId()));
+        var assignments = documentService.openAssignments(externalId, principal.getId());
+        model.addAttribute("assignments", assignments.holders());
+        model.addAttribute("authorTask", assignments.authorTask());
+        var revisions = documentService.listRevisions(externalId, principal.getId());
+        model.addAttribute("revisions", revisions);
+        model.addAttribute("pendingPublication", revisions.stream().anyMatch(r -> "APPROVED".equals(r.status())));
         model.addAttribute("events", eventService.historyOf(ImsControlledDocumentService.SUBJECT_TYPE, doc.id()));
         model.addAttribute("users", identityPort.listActiveUsers());
         return "ims/document-detail.html";
@@ -245,7 +251,7 @@ public class ImsDocumentController {
             }
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.document.revisionAdded"));
         } catch (IOException | RuntimeException e) {
-            flash.addFlashAttribute("imsError", resolveErrorMessage(e));
+            flash.addFlashAttribute("imsError", messages.error(e));
         }
         return "redirect:/ims/documents/" + externalId;
     }
@@ -275,7 +281,7 @@ public class ImsDocumentController {
             }
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.document.draftUpdated"));
         } catch (IOException | RuntimeException e) {
-            flash.addFlashAttribute("imsError", resolveErrorMessage(e));
+            flash.addFlashAttribute("imsError", messages.error(e));
         }
         return "redirect:/ims/documents/" + externalId;
     }
@@ -293,7 +299,7 @@ public class ImsDocumentController {
             documentService.sendDraftToImsCheck(externalId, revExternalId, note, principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.document.sentToImsCheck"));
         } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", resolveErrorMessage(e));
+            flash.addFlashAttribute("imsError", messages.error(e));
         }
         return "redirect:/ims/documents/" + externalId;
     }
@@ -330,7 +336,7 @@ public class ImsDocumentController {
             documentService.submitRevisionForReview(externalId, revExternalId, approvalMode, specs, principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.document.revisionSubmitted"));
         } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", resolveErrorMessage(e));
+            flash.addFlashAttribute("imsError", messages.error(e));
         }
         return "redirect:/ims/documents/" + externalId;
     }
@@ -351,7 +357,7 @@ public class ImsDocumentController {
             documentService.addApproverStep(externalId, revExternalId, approverUserId, roleLabel, stageNumber, stageRule, principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.document.approverAdded"));
         } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", resolveErrorMessage(e));
+            flash.addFlashAttribute("imsError", messages.error(e));
         }
         return "redirect:/ims/documents/" + externalId;
     }
@@ -371,7 +377,7 @@ public class ImsDocumentController {
             documentService.replaceApproverStep(externalId, revExternalId, stepExternalId, newApproverUserId, reason, principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.document.approverReplaced"));
         } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", e.getMessage());
+            flash.addFlashAttribute("imsError", messages.error(e));
         }
         return "redirect:/ims/documents/" + externalId;
     }
@@ -390,7 +396,7 @@ public class ImsDocumentController {
             documentService.removeApproverStep(externalId, revExternalId, stepExternalId, reason, principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.document.approverRemoved"));
         } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", e.getMessage());
+            flash.addFlashAttribute("imsError", messages.error(e));
         }
         return "redirect:/ims/documents/" + externalId;
     }
@@ -412,7 +418,7 @@ public class ImsDocumentController {
             flash.addFlashAttribute("imsSuccess", messages.get(
                     approved ? "ims.flash.document.stepApproved" : "ims.flash.document.stepReturned"));
         } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", e.getMessage());
+            flash.addFlashAttribute("imsError", messages.error(e));
         }
         return "redirect:" + ((returnTo != null && returnTo.startsWith("/ims")) ? returnTo : "/ims/documents/" + externalId);
     }
@@ -430,7 +436,7 @@ public class ImsDocumentController {
             documentService.returnRevisionToDraft(externalId, revExternalId, reason, principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.document.returnedToDraft"));
         } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", e.getMessage());
+            flash.addFlashAttribute("imsError", messages.error(e));
         }
         return "redirect:/ims/documents/" + externalId;
     }
@@ -448,7 +454,7 @@ public class ImsDocumentController {
             documentService.approveRevision(externalId, revExternalId, note, principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.document.revisionApproved"));
         } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", e.getMessage());
+            flash.addFlashAttribute("imsError", messages.error(e));
         }
         return "redirect:/ims/documents/" + externalId;
     }
@@ -465,7 +471,7 @@ public class ImsDocumentController {
             ImsDocumentPort.StoredDocument stored = documentService.generateSignedDocx(externalId, revExternalId, principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.document.signedGenerated", stored.fileName()));
         } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", e.getMessage());
+            flash.addFlashAttribute("imsError", messages.error(e));
         }
         return "redirect:/ims/documents/" + externalId;
     }
@@ -485,7 +491,7 @@ public class ImsDocumentController {
             documentService.publishRevision(externalId, revExternalId, date, stampSignatures, principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.document.revisionPublished"));
         } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", e.getMessage());
+            flash.addFlashAttribute("imsError", messages.error(e));
         }
         return "redirect:/ims/documents/" + externalId;
     }
@@ -502,15 +508,9 @@ public class ImsDocumentController {
             documentService.markObsolete(externalId, reason, principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.document.obsoleted"));
         } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", e.getMessage());
+            flash.addFlashAttribute("imsError", messages.error(e));
         }
         return "redirect:/ims/documents/" + externalId;
     }
 
-    private String resolveErrorMessage(Exception e) {
-        if (e instanceof com.hnp.filemanagement.shared.exception.InvalidDataException ide && ide.getMessageCode().isPresent()) {
-            return messages.get(ide.getMessageCode().get(), ide.getMessageArguments());
-        }
-        return e.getMessage();
-    }
 }

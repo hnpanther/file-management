@@ -19,7 +19,7 @@
             </p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-            <span class="badge" th:classappend="${doc.status() == 'ACTIVE'} ? 'badge-success' : (${doc.status() == 'OBSOLETE'} ? 'badge-danger' : '')" th:text="${doc.status()}"></span>
+            <span class="badge" th:classappend="${doc.status() == 'ACTIVE'} ? 'badge-success' : (${doc.status() == 'OBSOLETE'} ? 'badge-danger' : '')" th:text="${#messages.msg('ims.state.' + doc.status())}"></span>
             <a th:href="@{/ims/approved-documents}" class="btn btn-outline-secondary btn-sm">اسناد مصوب</a>
             <a sec:authorize="hasAuthority('IMS_DOCUMENT_PAGE') || hasAuthority('IMS_DOCUMENT_SUBMIT_DRAFT') || hasAuthority('ADMIN')"
                th:href="@{/ims/documents}" class="btn btn-outline-secondary btn-sm">فهرست اسناد</a>
@@ -29,9 +29,17 @@
     <div th:if="${imsSuccess != null}" class="alert alert-success" role="status" th:text="${imsSuccess}"></div>
     <div th:if="${imsError != null}" class="alert alert-warning" role="alert" th:text="${imsError}"></div>
 
+    <section class="card mb-5">
+        <div class="card-body">
+            <strong>کارتابل فعلی</strong>
+            <span th:if="${#lists.isEmpty(assignments)}">کار بازی در گردش نیست</span>
+            <span class="badge" th:each="holder : ${assignments}" th:text="${holder}"></span>
+        </div>
+    </section>
+
     <!-- Add new revision with direct Word/file upload into unit's DMS folder -->
     <section sec:authorize="hasAuthority('IMS_DOCUMENT_MANAGE') || hasAuthority('IMS_DOCUMENT_SUBMIT_DRAFT') || hasAuthority('ADMIN')"
-             th:if="${doc.status() != 'OBSOLETE'}" class="card mb-5">
+             th:if="${doc.status() != 'OBSOLETE' and (#lists.isEmpty(revisions) or revisions[0].status() == 'APPROVED' or revisions[0].status() == 'EFFECTIVE')}" class="card mb-5">
         <div class="card-body">
             <h2 class="mb-3 text-base font-semibold">ایجاد بازنگری (Revision) جدید با بارگذاری مستقیم فایل</h2>
             <form th:action="@{/ims/documents/{id}/revisions(id=${doc.externalId()})}" method="post" enctype="multipart/form-data"
@@ -65,7 +73,7 @@
                             <span class="technical text-base font-bold text-ink-900" dir="ltr" th:text="${r.revisionLabel()}"></span>
                             <span class="badge"
                                   th:classappend="${r.status() == 'EFFECTIVE'} ? 'badge-success' : (${r.status() == 'SUPERSEDED' or r.status() == 'OBSOLETE'} ? 'badge-danger' : '')"
-                                  th:text="${r.status()}"></span>
+                                  th:text="${#messages.msg('ims.state.' + r.status())}"></span>
                             <span class="badge" th:text="${'دور بررسی ' + r.reviewCycle()}"></span>
                             <span class="badge" th:text="${r.approvalMode() == 'PARALLEL' ? 'تأیید موازی' : 'تأیید مرحله‌ای (ترتیبی)'}"></span>
                             <span th:if="${r.hasReturnedSteps()}" class="badge badge-danger">برگشت داده شده برای اصلاح</span>
@@ -125,7 +133,7 @@
                 </div>
 
                 <!-- Returned notice banner -->
-                <div th:if="${r.returnedReason() != null and !r.returnedReason().isBlank()}"
+                <div th:if="${r.author() and r.status() == 'DRAFT' and authorTask and r.returnedReason() != null and !r.returnedReason().isBlank()}"
                      class="rounded-[var(--radius-card)] border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
                     <strong>توضیح برگشت / اصلاح موردنیاز:</strong>
                     <span th:text="${r.returnedReason()}"></span>
@@ -146,7 +154,7 @@
                 </div>
 
                 <!-- DRAFT author handoff to IMS Manager (NO approval stage setup allowed in DRAFT) -->
-                <div th:if="${r.status() == 'DRAFT'}"
+                <div th:if="${r.status() == 'DRAFT' and (r.author() or #authorization.expression('hasAuthority(''ADMIN'')'))}"
                      sec:authorize="hasAuthority('IMS_DOCUMENT_SUBMIT_DRAFT') || hasAuthority('IMS_DOCUMENT_MANAGE') || hasAuthority('ADMIN')"
                      class="rounded-[var(--radius-card)] border border-sky-200 bg-sky-50/50 p-3">
                     <h3 class="mb-1 text-xs font-semibold text-sky-900">ارسال پیش‌نویس آماده برای بررسی مسئول IMS</h3>
@@ -154,16 +162,16 @@
                     <form th:action="@{/ims/documents/{d}/revisions/{r}/send-to-ims(d=${doc.externalId()},r=${r.externalId()})}"
                           method="post" class="flex flex-wrap items-center gap-2">
                         <input type="text" name="note" class="form-control !max-w-md !py-1.5 text-xs" placeholder="توضیح اختیاری برای مسئول IMS">
-                        <button type="submit" class="btn btn-primary btn-sm">ارسال به کارتابل مسئول IMS</button>
+                        <button type="submit" class="btn btn-primary btn-sm" th:disabled="${pendingPublication}">ارسال به کارتابل مسئول IMS</button>
+                        <span th:if="${pendingPublication}" th:text="#{ims.error.publishFirst}"></span>
                     </form>
                 </div>
 
                 <!-- DRAFT / PENDING_IMS_CHECK Edit Controls -->
-                <div th:if="${r.status() == 'DRAFT' or r.status() == 'PENDING_IMS_CHECK'}"
+                <div th:if="${r.author() and r.status() == 'DRAFT'}"
                      sec:authorize="hasAuthority('IMS_DOCUMENT_MANAGE') || hasAuthority('IMS_DOCUMENT_SUBMIT_DRAFT') || hasAuthority('IMS_DOCUMENT_PUBLISH') || hasAuthority('ADMIN')"
                      class="grid grid-cols-1 gap-4">
-                    <div th:if="${r.status() == 'DRAFT' or #authorization.expression('hasAuthority(''IMS_DOCUMENT_MANAGE'') || hasAuthority(''IMS_DOCUMENT_PUBLISH'') || hasAuthority(''ADMIN'')')}"
-                         class="rounded-[var(--radius-card)] border border-ink-200 bg-ink-50/40 p-3">
+                    <div class="rounded-[var(--radius-card)] border border-ink-200 bg-ink-50/40 p-3">
                         <h3 class="mb-2 text-xs font-semibold text-ink-800">ویرایش پیش‌نویس یا جایگزینی فایل (ثبت کامل در تاریخچه)</h3>
                         <p class="mb-2 text-[0.7rem] text-ink-500">در صورت بارگذاری فایل جدید، فایل قبلی پیش‌نویس حذف (سطل زباله) و فایل جدید جایگزین می‌شود.</p>
                         <form th:action="@{/ims/documents/{d}/revisions/{r}/update-draft(d=${doc.externalId()},r=${r.externalId()})}"
@@ -228,6 +236,7 @@
                                                 <div class="sm:col-span-6 relative">
                                                     <label class="text-[0.65rem] text-ink-500">جستجوی تأییدکننده (کد پرسنلی / نام و نام خانوادگی / نام کاربری)</label>
                                                     <input type="text" x-model="m.query"
+                                                           @input="m.userId = ''; m.selectedLabel = ''; m.results = []"
                                                            @input.debounce.200ms="searchUser(sIdx, mIdx)"
                                                            @focus="searchUser(sIdx, mIdx)"
                                                            class="form-control !py-1 text-xs"
@@ -301,7 +310,7 @@
                                 <td>
                                     <span class="badge"
                                           th:classappend="${st.status() == 'APPROVED'} ? 'badge-success' : (${st.status() == 'RETURNED' or st.status() == 'REMOVED'} ? 'badge-danger' : '')"
-                                          th:text="${st.status()}"></span>
+                                          th:text="${#messages.msg('ims.state.' + st.status())}"></span>
                                 </td>
                                 <td class="text-xs">
                                     <span th:if="${st.decisionComment() != null}" th:text="${st.decisionComment()}"></span>
@@ -363,7 +372,8 @@
                         <button type="submit" class="btn btn-sm btn-outline-secondary">افزودن</button>
                     </form>
 
-                    <form th:action="@{/ims/documents/{d}/revisions/{r}/return-draft(d=${doc.externalId()},r=${r.externalId()})}"
+                    <form th:if="${r.status() != 'APPROVED' or revisions[0].status() != 'DRAFT'}"
+                          th:action="@{/ims/documents/{d}/revisions/{r}/return-draft(d=${doc.externalId()},r=${r.externalId()})}"
                           method="post" class="flex flex-wrap items-center gap-2">
                         <span class="text-xs font-medium text-amber-800">برگشت به پیش‌نویس (DRAFT) برای ویرایش:</span>
                         <input type="text" name="reason" required class="form-control !w-48 !py-1 text-xs" placeholder="شرح اصلاحات موردنیاز">
@@ -379,12 +389,13 @@
             <h2 class="mb-3 text-base font-semibold">تاریخچه غیرقابل تغییر سند</h2>
             <div class="overflow-x-auto">
                 <table class="table table-sm">
-                    <thead><tr><th>زمان</th><th>فرمان</th><th>وضعیت</th><th>کاربر</th><th>توضیح</th></tr></thead>
+                    <thead><tr><th>زمان</th><th sec:authorize="hasAuthority('ADMIN')">فرمان</th><th sec:authorize="hasAuthority('ADMIN')">وضعیت سیستمی</th><th>وضعیت</th><th>کاربر</th><th>توضیح</th></tr></thead>
                     <tbody>
                     <tr th:each="ev : ${events}">
                         <td class="technical text-xs" dir="ltr" th:text="${@jalali.format(ev.createdAt())}"></td>
-                        <td class="technical text-xs" th:text="${ev.command()}"></td>
-                        <td class="technical text-xs" th:text="${(ev.fromState() != null ? ev.fromState() + ' → ' : '') + ev.toState()}"></td>
+                        <td sec:authorize="hasAuthority('ADMIN')" class="technical text-xs" th:text="${ev.command()}"></td>
+                        <td sec:authorize="hasAuthority('ADMIN')" class="technical text-xs" th:text="${(ev.fromState() != null ? ev.fromState() + ' → ' : '') + ev.toState()}"></td>
+                        <td th:text="${ev.persianStatus()}"></td>
                         <td th:text="${ev.actorName()}"></td>
                         <td th:text="${ev.reason()}"></td>
                     </tr>
@@ -441,12 +452,15 @@
             },
             searchUser(sIdx, mIdx) {
                 const m = this.stages[sIdx].members[mIdx];
-                fetch('/ims/users/search?q=' + encodeURIComponent(m.query || '') + '&limit=20', {
+                const query = m.query;
+                fetch('/ims/users/search?q=' + encodeURIComponent(query || '') + '&limit=20', {
                     headers: { 'Accept': 'application/json' }
                 })
                 .then(r => r.ok ? r.json() : [])
-                .then(list => { m.results = Array.isArray(list) ? list : []; })
-                .catch(() => { m.results = []; });
+                .then(list => {
+                    if (m.query === query) m.results = Array.isArray(list) ? list : [];
+                })
+                .catch(() => { if (m.query === query) m.results = []; });
             },
             pickUser(sIdx, mIdx, user) {
                 const m = this.stages[sIdx].members[mIdx];
@@ -458,5 +472,6 @@
         };
     }
 </script>
+<script th:src="@{/js/ims-select.js}" defer></script>
 </body>
 </html>

@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.ims.adapter;
 
+import com.hnp.filemanagement.shared.util.SearchKey;
 import com.hnp.filemanagement.identity.domain.FixedRole;
 import com.hnp.filemanagement.identity.domain.Role;
 import com.hnp.filemanagement.identity.domain.User;
@@ -66,17 +67,17 @@ public class HostIdentityAdapter implements ImsIdentityPort {
 
     @Override
     public List<UserSummary> searchActiveUsers(String query, int limit) {
-        String q = query == null ? "" : query.trim().toLowerCase();
+        String q = SearchKey.forSearch(query);
         int bounded = Math.max(1, Math.min(limit, 100));
         return userRepository.findAll(Sort.by("username")).stream()
                 .filter(u -> u.getEnabled() == 1)
                 .filter(u -> q.isEmpty()
-                        || containsIgnoreCase(u.getUsername(), q)
-                        || containsIgnoreCase(u.getFirstName(), q)
-                        || containsIgnoreCase(u.getLastName(), q)
-                        || containsIgnoreCase((u.getFirstName() == null ? "" : u.getFirstName()) + " "
+                        || containsFolded(u.getUsername(), q)
+                        || containsFolded(u.getFirstName(), q)
+                        || containsFolded(u.getLastName(), q)
+                        || containsFolded((u.getFirstName() == null ? "" : u.getFirstName()) + " "
                                 + (u.getLastName() == null ? "" : u.getLastName()), q)
-                        || containsIgnoreCase(u.getPersonelCode() == null ? null : String.valueOf(u.getPersonelCode()), q))
+                        || containsFolded(u.getPersonelCode() == null ? null : String.valueOf(u.getPersonelCode()), q))
                 .limit(bounded)
                 .map(HostIdentityAdapter::toSummary)
                 .toList();
@@ -144,8 +145,8 @@ public class HostIdentityAdapter implements ImsIdentityPort {
         user.setOrgUnitId(orgUnitId);
     }
 
-    private static boolean containsIgnoreCase(String value, String needleLower) {
-        return value != null && value.toLowerCase().contains(needleLower);
+    private static boolean containsFolded(String value, String needle) {
+        return value != null && SearchKey.forSearch(value).contains(needle);
     }
 
     private static UserSummary toSummary(User u) {

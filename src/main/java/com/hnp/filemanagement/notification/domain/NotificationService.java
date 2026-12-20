@@ -152,6 +152,16 @@ public class NotificationService {
     }
 
     @Transactional
+    public void markTaskRead(int userId, int taskId) {
+        repository.markTaskRead(userId, "task-assigned:" + taskId + ":" + userId, Instant.now(clock));
+    }
+
+    @Transactional
+    public int markLinkRead(int userId, String link) {
+        return repository.markLinkRead(userId, link, Instant.now(clock));
+    }
+
+    @Transactional
     public int markAllRead(int userId) {
         return repository.markAllRead(userId, Instant.now(clock));
     }

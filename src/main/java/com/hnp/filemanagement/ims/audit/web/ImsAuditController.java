@@ -109,7 +109,7 @@ public class ImsAuditController {
         model.addAttribute("programmes", slice.items());
         model.addAttribute("pageSlice", slice);
         model.addAttribute("q", q == null ? "" : q);
-        model.addAttribute("units", orgUnitService.listActive());
+        model.addAttribute("units", auditService.programmeUnits(principal.getId()));
         model.addAttribute("users", identityPort.listActiveUsers());
         return "ims/audits-list.html";
     }
@@ -137,7 +137,7 @@ public class ImsAuditController {
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.audit.programmeCreated", created.code()));
             return "redirect:/ims/audits/" + created.externalId();
         } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", e.getMessage());
+            flash.addFlashAttribute("imsError", messages.error(e));
             return "redirect:/ims/audits";
         }
     }
@@ -148,7 +148,7 @@ public class ImsAuditController {
                                   @AuthenticationPrincipal UserDetailsImpl principal,
                                   Model model) {
         featureGuard.requireEnabled();
-        ImsAuditService.ProgrammeDTO programme = auditService.getProgramme(externalId, principal.getId());
+        ImsAuditService.ProgrammeDTO programme = auditService.openProgramme(externalId, principal.getId());
         model.addAttribute("programme", programme);
         model.addAttribute("sessions", auditService.listSessions(externalId, principal.getId()));
         model.addAttribute("events", eventService.historyOf(ImsAuditService.SUBJECT_PROGRAMME, programme.id()));
@@ -171,7 +171,7 @@ public class ImsAuditController {
             auditService.transitionProgramme(externalId, targetStatus, reason, principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.audit.programmeTransitioned"));
         } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", e.getMessage());
+            flash.addFlashAttribute("imsError", messages.error(e));
         }
         return "redirect:/ims/audits/" + externalId;
     }
@@ -195,7 +195,7 @@ public class ImsAuditController {
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.audit.sessionCreated", s.code()));
             return "redirect:/ims/audits/sessions/" + s.externalId();
         } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", e.getMessage());
+            flash.addFlashAttribute("imsError", messages.error(e));
             return "redirect:/ims/audits/" + programmeExternalId;
         }
     }
@@ -206,7 +206,7 @@ public class ImsAuditController {
                                 @AuthenticationPrincipal UserDetailsImpl principal,
                                 Model model) {
         featureGuard.requireEnabled();
-        ImsAuditService.SessionDTO session = auditService.getSession(sessionExternalId, principal.getId());
+        ImsAuditService.SessionDTO session = auditService.openSession(sessionExternalId, principal.getId());
         model.addAttribute("auditSession", session);
         model.addAttribute("findings", auditService.listFindings(sessionExternalId, principal.getId()));
         model.addAttribute("reports", auditService.listReportRevisions(sessionExternalId, principal.getId()));
@@ -232,7 +232,7 @@ public class ImsAuditController {
             auditService.transitionSession(sessionExternalId, targetStatus, reason, principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.audit.sessionTransitioned"));
         } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", e.getMessage());
+            flash.addFlashAttribute("imsError", messages.error(e));
         }
         return "redirect:/ims/audits/sessions/" + sessionExternalId;
     }
@@ -256,7 +256,7 @@ public class ImsAuditController {
                     title, description, requirementText, objectiveEvidence, confidentiality, principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.audit.findingCreated", f.code()));
         } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", e.getMessage());
+            flash.addFlashAttribute("imsError", messages.error(e));
         }
         return "redirect:/ims/audits/sessions/" + sessionExternalId;
     }
@@ -290,7 +290,7 @@ public class ImsAuditController {
                     ? messages.get("ims.flash.audit.findingApproved")
                     : messages.get("ims.flash.audit.findingReturned"));
         } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", e.getMessage());
+            flash.addFlashAttribute("imsError", messages.error(e));
         }
         return "redirect:/ims/audits/sessions/" + sessionExternalId;
     }
@@ -311,7 +311,7 @@ public class ImsAuditController {
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.capa.created", c.code()));
             return "redirect:/ims/capa/" + c.externalId();
         } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", e.getMessage());
+            flash.addFlashAttribute("imsError", messages.error(e));
             return "redirect:/ims/audits/sessions/" + sessionExternalId;
         }
     }
@@ -343,7 +343,7 @@ public class ImsAuditController {
             }
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.audit.linkAdded"));
         } catch (IOException | RuntimeException e) {
-            flash.addFlashAttribute("imsError", e.getMessage());
+            flash.addFlashAttribute("imsError", messages.error(e));
         }
         return "redirect:/ims/audits/sessions/" + sessionExternalId;
     }
@@ -363,7 +363,7 @@ public class ImsAuditController {
                     sessionExternalId, formCode, reason, targetFolderId, principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.audit.reportIssued", rev.revisionNumber()));
         } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", e.getMessage());
+            flash.addFlashAttribute("imsError", messages.error(e));
         }
         return "redirect:/ims/audits/sessions/" + sessionExternalId;
     }

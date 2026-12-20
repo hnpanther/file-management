@@ -22,6 +22,19 @@ import java.util.Optional;
  */
 public interface FolderRepository extends JpaRepository<Folder, Integer> {
 
+    interface ExplorerFolder {
+        Folder getFolder();
+        String getImsRootId();
+    }
+
+    /** Fetch the write restriction with the level, without a settings lookup per page or child. */
+    @Query("""
+            SELECT f AS folder, setting.value AS imsRootId FROM Folder f
+            LEFT JOIN AppSetting setting ON setting.key = 'ims.root-folder-id'
+            WHERE f.id = :id
+            """)
+    Optional<ExplorerFolder> findExplorerFolder(@Param("id") int id);
+
     /**
      * The single root. Declared as a list rather than an {@code Optional} because the schema cannot
      * enforce "only one row with a null parent" — a unique index treats nulls as distinct —

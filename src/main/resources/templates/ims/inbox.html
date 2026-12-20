@@ -163,7 +163,25 @@
             <th:block th:replace="~{fragments.html :: ims-pagination('/ims/inbox', ${q}, ${pageSlice})}"></th:block>
         </div>
     </section>
+    <section class="card mt-5" th:if="${!#lists.isEmpty(decisions)}">
+        <div class="card-body">
+            <h2 class="font-semibold">۱۰۰ تصمیم اخیر من</h2>
+            <div class="overflow-x-auto">
+                <table class="table">
+                    <thead><tr><th>سند</th><th>نسخه</th><th>تصمیم</th><th>توضیح</th><th>زمان</th></tr></thead>
+                    <tbody><tr th:each="item : ${decisions}">
+                        <td th:text="${item.code()}"></td>
+                        <td th:text="${item.revision()}"></td>
+                        <td th:text="${item.status() == 'APPROVED' ? 'تأیید' : 'برگشت'}"></td>
+                        <td th:text="${item.comment()}"></td>
+                        <td th:text="${@jalali.format(item.decidedAt())}"></td>
+                    </tr></tbody>
+                </table>
+            </div>
+        </div>
+    </section>
 </main>
 <th:block th:replace="~{fragments.html :: scripts}"></th:block>
+<script th:src="@{/js/ims-select.js}" defer></script>
 </body>
 </html>

@@ -53,6 +53,7 @@ class ImsDocumentAndWordTemplateTest extends DatabaseSupport {
     @Autowired private TagGroupRepository tagGroupRepository;
 
     private User admin;
+    @Autowired private com.hnp.filemanagement.settings.domain.AppSettingService settings;
     private Folder targetFolder;
 
     @BeforeEach
@@ -87,13 +88,17 @@ class ImsDocumentAndWordTemplateTest extends DatabaseSupport {
         controlledDocumentService.sendDraftToImsCheck(doc.externalId(), rev1.externalId(), "ارسال برای بررسی", admin.getId());
         controlledDocumentService.submitRevisionForReview(doc.externalId(), rev1.externalId(), admin.getId());
         controlledDocumentService.approveRevision(doc.externalId(), rev1.externalId(), "تأیید شد", admin.getId());
+        var rev2 = controlledDocumentService.addRevision(doc.externalId(), null, "بازنگری دوم", admin.getId());
+        assertThat(rev2.status()).isEqualTo("DRAFT");
+        assertThatThrownBy(() -> controlledDocumentService.sendDraftToImsCheck(
+                doc.externalId(), rev2.externalId(), null, admin.getId())).isInstanceOf(
+                com.hnp.filemanagement.shared.exception.InvalidDataException.class);
         controlledDocumentService.publishRevision(doc.externalId(), rev1.externalId(), LocalDate.of(2026, 12, 18), admin.getId());
 
         assertThat(controlledDocumentService.getByExternalId(doc.externalId(), admin.getId()).effectiveRevisionLabel())
                 .isEqualTo("Rev-01");
 
         // Rev-02 published -> atomically supersedes Rev-01
-        var rev2 = controlledDocumentService.addRevision(doc.externalId(), null, "بازنگری دوم", admin.getId());
         controlledDocumentService.approveRevision(doc.externalId(), rev2.externalId(), "تأیید", admin.getId());
         controlledDocumentService.publishRevision(doc.externalId(), rev2.externalId(), LocalDate.of(2026, 12, 20), admin.getId());
 
@@ -108,6 +113,7 @@ class ImsDocumentAndWordTemplateTest extends DatabaseSupport {
     @Test
     @DisplayName("versioned form + Word .docx template fills Persian values and repeating rows and stores output in DMS")
     void wordTemplateFormSubmissionEndToEnd() throws Exception {
+        settings.createAndSelectImsRootFolder("IMS_" + TestData.nextSequence(), admin.getId());
         String schema = """
                 {
                   "fields": [

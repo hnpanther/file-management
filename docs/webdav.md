@@ -32,6 +32,22 @@ Sign in to the web application and open your **Profile page** (click your name i
 If your account has WebDAV access, a **«اتصال به عنوان درایو شبکه (WebDAV)»** card displays your
 ready-to-copy drive URL (for example `https://files.example.org/dav/`) along with quick steps.
 
+### Local Windows HTTP test
+
+The registry setting only controls the Windows client. The server independently requires HTTPS by default.
+For development on the same machine, build the JAR, stop any instance using the same database, and run
+`.\deploy\run-local-webdav.ps1 -Port 18122` in PowerShell. The script binds to IPv4 loopback and
+disables the DAV HTTPS requirement for that process only. It leaves WebClient, the registry and saved
+credentials unchanged. Use the Windows path `\\127.0.0.1@18122\DavWWWRoot\dav` or run
+
+```powershell
+net.exe use '\\127.0.0.1@18122\DavWWWRoot\dav' * /user:YOUR_USERNAME /persistent:no
+Get-ChildItem -LiteralPath '\\127.0.0.1@18122\DavWWWRoot\dav'
+net.exe use '\\127.0.0.1@18122\DavWWWRoot\dav' /delete
+```
+
+Stop the application with Ctrl+C. The default script port is 8122. Use HTTPS for network access.
+
 ### Windows 10 / 11 (File Explorer)
 
 1. Open **File Explorer** (`Win + E`) and select **This PC** in the left sidebar.

@@ -65,8 +65,9 @@
                     <div>
                         <label class="text-xs font-medium">واحد سازمانی مالک سند</label>
                         <select id="new-doc-unit" name="ownerUnitId" x-model="unitId" @change="refreshCode()" class="form-control">
-                            <option value="">— کل سازمان —</option>
-                            <option th:each="u : ${units}" th:value="${u.id()}"
+                            <option sec:authorize="hasAuthority('ADMIN')" value="">— کل سازمان —</option>
+                            <option sec:authorize="!hasAuthority('ADMIN')" th:if="${#lists.isEmpty(writeUnits)}" value="" disabled>واحد مجاز تعریف نشده است</option>
+                            <option th:each="u : ${writeUnits}" th:value="${u.id()}"
                                     th:selected="${userUnitId != null and userUnitId == u.id()}"
                                     th:text="${u.code() + ' — ' + u.name()}"></option>
                         </select>
@@ -99,7 +100,7 @@
                         </select>
                     </div>
                     <div class="md:col-span-2">
-                        <button type="submit" class="btn btn-primary btn-sm" th:disabled="${imsRootFolderId == null}">ثبت پیش‌نویس سند</button>
+                        <button type="submit" class="btn btn-primary btn-sm" th:disabled="${imsRootFolderId == null or (#lists.isEmpty(writeUnits) and !#authorization.expression('hasAuthority(''ADMIN'')'))}">ثبت پیش‌نویس سند</button>
                     </div>
                 </form>
             </div>
@@ -134,7 +135,7 @@
                         <label class="text-xs font-medium">واحد سازمانی مالک (الزامی)</label>
                         <select name="ownerUnitId" required class="form-control">
                             <option value="">— انتخاب واحد —</option>
-                            <option th:each="u : ${units}" th:value="${u.id()}" th:text="${u.code() + ' — ' + u.name()}"></option>
+                            <option th:each="u : ${writeUnits}" th:value="${u.id()}" th:text="${u.code() + ' — ' + u.name()}"></option>
                         </select>
                     </div>
                     <div>
@@ -199,5 +200,6 @@
     </section>
 </main>
 <th:block th:replace="~{fragments.html :: scripts}"></th:block>
+<script th:src="@{/js/ims-select.js}" defer></script>
 </body>
 </html>

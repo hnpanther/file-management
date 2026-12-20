@@ -134,7 +134,7 @@ public class ImsCapaController {
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.capa.created", created.code()));
             return "redirect:/ims/capa/" + created.externalId();
         } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", e.getMessage());
+            flash.addFlashAttribute("imsError", messages.error(e));
             return "redirect:/ims/capa";
         }
     }
@@ -145,7 +145,7 @@ public class ImsCapaController {
                          @AuthenticationPrincipal UserDetailsImpl principal,
                          Model model) {
         featureGuard.requireEnabled();
-        ImsCapaService.ActionCaseDTO actionCase = capaService.getByExternalId(externalId, principal.getId());
+        ImsCapaService.ActionCaseDTO actionCase = capaService.openCase(externalId, principal.getId());
         model.addAttribute("actionCase", actionCase);
         model.addAttribute("rootCauses", capaService.listRootCauses(externalId));
         model.addAttribute("tasks", workTaskService.listForSubject(ImsCapaService.SUBJECT_TYPE, actionCase.id()));
@@ -170,7 +170,7 @@ public class ImsCapaController {
             capaService.transition(externalId, targetStatus, note, principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.capa.transitioned"));
         } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", e.getMessage());
+            flash.addFlashAttribute("imsError", messages.error(e));
         }
         return "redirect:/ims/capa/" + externalId;
     }
@@ -188,7 +188,7 @@ public class ImsCapaController {
             capaService.addRootCause(externalId, method, analysisText, principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.capa.rootCauseAdded"));
         } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", e.getMessage());
+            flash.addFlashAttribute("imsError", messages.error(e));
         }
         return "redirect:/ims/capa/" + externalId;
     }
@@ -213,7 +213,7 @@ public class ImsCapaController {
                     priority, due, principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.capa.taskAdded"));
         } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", e.getMessage());
+            flash.addFlashAttribute("imsError", messages.error(e));
         }
         return "redirect:/ims/capa/" + externalId;
     }
@@ -233,7 +233,7 @@ public class ImsCapaController {
             capaService.recordEffectiveness(externalId, decision, scorePercent, criteria, notes, principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.capa.effectivenessRecorded"));
         } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", e.getMessage());
+            flash.addFlashAttribute("imsError", messages.error(e));
         }
         return "redirect:/ims/capa/" + externalId;
     }
@@ -256,7 +256,7 @@ public class ImsCapaController {
                     purpose, rawReference, note, principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.capa.linkAdded"));
         } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", e.getMessage());
+            flash.addFlashAttribute("imsError", messages.error(e));
         }
         return "redirect:/ims/capa/" + externalId;
     }

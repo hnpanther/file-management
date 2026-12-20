@@ -105,39 +105,41 @@ public class ImsScopeService {
         return identityPort.hasAuthority(principalId, "IMS_READ_HIGHLY_CONFIDENTIAL");
     }
 
+    /** Resolve membership and grants once for the whole picker, including descendants. */
+    public List<OrgUnitService.OrgUnitDTO> selectableUnits(List<OrgUnitService.OrgUnitDTO> active,
+                                                         int userId, boolean writing, boolean includeMembership) {
+        if (identityPort.isAdmin(userId)) return active;
+        Integer ownUnit = includeMembership
+                ? identityPort.findUser(userId).map(ImsIdentityPort.UserSummary::orgUnitId).orElse(null) : null;
+        List<UnitGrant> grants = grantsFor(userId, writing);
+        return active.stream().filter(unit -> Integer.valueOf(unit.id()).equals(ownUnit)
+                || grants.stream().anyMatch(grant -> grant.covers(unit.id(), unit.path()))).toList();
+    }
+
+    private record UnitGrant(int id, String path, boolean includeBelow) {
+        boolean covers(int targetId, String targetPath) {
+            return id == targetId || (includeBelow && targetPath.startsWith(path));
+        }
+    }
+
     private boolean coversUnit(int principalId, int targetUnitId, boolean requireWrite) {
-        Set<Integer> roleIds = identityPort.roleIdsOf(principalId);
-        if (roleIds.isEmpty()) {
-            return false;
-        }
-        List<ImsRoleUnitGrant> grants = grantRepository.findByRoleIdIn(roleIds);
-        if (grants.isEmpty()) {
-            return false;
-        }
-        OrgUnit target = unitRepository.findById(targetUnitId).orElse(null);
-        if (target == null) {
-            return false;
-        }
-        Map<Integer, OrgUnit> grantedUnits = unitRepository.findAllById(
+        List<UnitGrant> grants = grantsFor(principalId, requireWrite);
+        return !grants.isEmpty() && unitRepository.findById(targetUnitId)
+                .map(unit -> grants.stream().anyMatch(grant -> grant.covers(targetUnitId, unit.getPath())))
+                .orElse(false);
+    }
+
+    private List<UnitGrant> grantsFor(int userId, boolean writing) {
+        Set<Integer> roles = identityPort.roleIdsOf(userId);
+        if (roles.isEmpty()) return List.of();
+        var grants = grantRepository.findByRoleIdIn(roles).stream()
+                .filter(g -> !writing || "WRITE".equalsIgnoreCase(g.getVerb())).toList();
+        if (grants.isEmpty()) return List.of();
+        Map<Integer, OrgUnit> units = unitRepository.findAllById(
                         grants.stream().map(ImsRoleUnitGrant::getOrgUnitId).collect(Collectors.toSet()))
                 .stream().collect(Collectors.toMap(OrgUnit::getId, u -> u));
-
-        for (ImsRoleUnitGrant g : grants) {
-            if (requireWrite && !"WRITE".equalsIgnoreCase(g.getVerb())) {
-                continue;
-            }
-            OrgUnit granted = grantedUnits.get(g.getOrgUnitId());
-            if (granted == null) {
-                continue;
-            }
-            if (g.isIncludeBelow()) {
-                if (target.getPath().startsWith(granted.getPath())) {
-                    return true;
-                }
-            } else if (target.getId().equals(granted.getId())) {
-                return true;
-            }
-        }
-        return false;
+        return grants.stream().filter(g -> units.containsKey(g.getOrgUnitId()))
+                .map(g -> new UnitGrant(g.getOrgUnitId(), units.get(g.getOrgUnitId()).getPath(), g.isIncludeBelow()))
+                .toList();
     }
 }

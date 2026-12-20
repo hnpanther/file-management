@@ -97,7 +97,7 @@ public class ImsTaskController {
                     ? messages.get("ims.flash.task.verified")
                     : messages.get("ims.flash.task.returned"));
         } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", e.getMessage());
+            flash.addFlashAttribute("imsError", messages.error(e));
         }
         return safeRedirect(returnTo);
     }

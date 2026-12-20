@@ -445,6 +445,7 @@ public class FolderService {
             return toDto(folder);
         }
         FolderAccess access = folderAccessService.accessFor(principalId);
+        folderAccessService.requireMovableTree(folder);
         folderAccessService.requireWriteAccess(access, oldParent);
         folderAccessService.requireWriteAccess(access, newParent);
 

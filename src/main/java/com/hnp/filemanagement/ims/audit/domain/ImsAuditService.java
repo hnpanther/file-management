@@ -144,6 +144,11 @@ public class ImsAuditService {
 
     // ------------------------------------------------------------------ Programmes
 
+    public List<OrgUnitService.OrgUnitDTO> programmeUnits(int userId) {
+        return scopeService.selectableUnits(orgUnitService.listActive(), userId, true,
+                identityPort.hasAuthority(userId, "IMS_AUDIT_MANAGE"));
+    }
+
     public List<ProgrammeDTO> listProgrammes(int principalId) {
         Map<Integer, OrgUnitService.OrgUnitDTO> units = orgUnitService.mapAll();
         List<ImsAuditProgramme> rows = programmeRepository.findAllByOrderByJalaliYearDescIdDesc().stream()
@@ -153,6 +158,13 @@ public class ImsAuditService {
         Map<Integer, ImsIdentityPort.UserSummary> users = identityPort.findUsersById(
                 rows.stream().map(ImsAuditProgramme::getCoordinatorUserId).collect(Collectors.toSet()));
         return rows.stream().map(p -> toProgrammeDto(p, units, users)).toList();
+    }
+
+    @Transactional
+    public ProgrammeDTO openProgramme(String externalId, int principalId) {
+        ProgrammeDTO result = getProgramme(externalId, principalId);
+        notificationService.markLinkRead(principalId, "/ims/audits/" + externalId);
+        return result;
     }
 
     public ProgrammeDTO getProgramme(String externalId, int principalId) {
@@ -178,7 +190,9 @@ public class ImsAuditService {
         int coordinator = coordinatorUserId != null ? coordinatorUserId : principalId;
         identityPort.requireUser(coordinator);
         ImsConfidentiality conf = confidentiality != null ? confidentiality : ImsConfidentiality.ORDINARY;
-        scopeService.requireWrite(principalId, ownerUnitId, conf, false, "new audit programme");
+        boolean ownUnit = identityPort.hasAuthority(principalId, "IMS_AUDIT_MANAGE")
+                && identityPort.findUser(principalId).map(u -> java.util.Objects.equals(u.orgUnitId(), ownerUnitId)).orElse(false);
+        scopeService.requireWrite(principalId, ownerUnitId, conf, ownUnit, "new audit programme");
 
         String code = numberingService.nextCode("AUD", String.valueOf(year));
         Instant now = Instant.now(clock);
@@ -252,6 +266,13 @@ public class ImsAuditService {
         Map<Integer, ImsIdentityPort.UserSummary> users = identityPort.findUsersById(
                 rows.stream().map(ImsAuditSession::getLeadAuditorUserId).collect(Collectors.toSet()));
         return rows.stream().map(s -> toSessionDto(s, p, units, users)).toList();
+    }
+
+    @Transactional
+    public SessionDTO openSession(String sessionExternalId, int principalId) {
+        SessionDTO result = getSession(sessionExternalId, principalId);
+        notificationService.markLinkRead(principalId, "/ims/audits/sessions/" + sessionExternalId);
+        return result;
     }
 
     public SessionDTO getSession(String sessionExternalId, int principalId) {

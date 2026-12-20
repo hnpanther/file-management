@@ -63,7 +63,7 @@ public class ImsSignatureController {
             signatureService.saveSignature(targetUserId, displayTitle, file.getBytes(), principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.signature.saved"));
         } catch (IOException | RuntimeException e) {
-            flash.addFlashAttribute("imsError", e.getMessage());
+            flash.addFlashAttribute("imsError", messages.error(e));
         }
         return "redirect:" + safeReturnTo(returnTo);
     }

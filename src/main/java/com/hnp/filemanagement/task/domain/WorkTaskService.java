@@ -158,8 +158,9 @@ public class WorkTaskService {
 
     @Transactional
     public WorkTaskDTO startTask(String externalId, int principalId, boolean isAdmin) {
-        WorkTask task = requireByExternalId(externalId);
+        WorkTask task = requireStandaloneTask(externalId);
         requireMayExecute(task, principalId, isAdmin);
+        notificationService.markTaskRead(principalId, task.getId());
         if (task.getStatus() != WorkTaskStatus.OPEN && task.getStatus() != WorkTaskStatus.RETURNED) {
             throw new BusinessException("task cannot be started from status " + task.getStatus());
         }
@@ -173,8 +174,9 @@ public class WorkTaskService {
 
     @Transactional
     public WorkTaskDTO submitTask(String externalId, String note, String linkUrl, int principalId, boolean isAdmin) {
-        WorkTask task = requireByExternalId(externalId);
+        WorkTask task = requireStandaloneTask(externalId);
         requireMayExecute(task, principalId, isAdmin);
+        notificationService.markTaskRead(principalId, task.getId());
         if (task.getStatus() != WorkTaskStatus.OPEN
                 && task.getStatus() != WorkTaskStatus.IN_PROGRESS
                 && task.getStatus() != WorkTaskStatus.RETURNED) {
@@ -206,7 +208,7 @@ public class WorkTaskService {
     @Transactional
     public WorkTaskDTO verifyTask(String externalId, boolean approved, String note,
                                   boolean enforceIndependence, String linkUrl, int principalId, boolean isAdmin) {
-        WorkTask task = requireByExternalId(externalId);
+        WorkTask task = requireStandaloneTask(externalId);
         if (task.getStatus() != WorkTaskStatus.SUBMITTED) {
             throw new BusinessException("only SUBMITTED tasks can be verified; current=" + task.getStatus());
         }
@@ -249,7 +251,7 @@ public class WorkTaskService {
         if (reason == null || reason.isBlank()) {
             throw new InvalidDataException("cancellation reason is required", "ims.error.reasonRequired");
         }
-        WorkTask task = requireByExternalId(externalId);
+        WorkTask task = requireStandaloneTask(externalId);
         if (task.getStatus().isTerminal()) {
             throw new BusinessException("task is already terminal: " + task.getStatus());
         }
@@ -272,7 +274,7 @@ public class WorkTaskService {
         if (newDueAt == null || reason == null || reason.isBlank()) {
             throw new InvalidDataException("new due date and reason are required", "ims.error.requiredField");
         }
-        WorkTask task = requireByExternalId(externalId);
+        WorkTask task = requireStandaloneTask(externalId);
         if (task.getStatus().isTerminal()) {
             throw new BusinessException("cannot extend a completed or cancelled task");
         }
@@ -308,7 +310,7 @@ public class WorkTaskService {
 
     @Transactional
     public WorkTaskDTO delegateTask(String externalId, int toUserId, String reason, int principalId, boolean isAdmin) {
-        WorkTask task = requireByExternalId(externalId);
+        WorkTask task = requireStandaloneTask(externalId);
         requireMayExecute(task, principalId, isAdmin);
         if (task.getStatus().isTerminal()) {
             throw new BusinessException("cannot delegate a terminal task");
@@ -397,6 +399,14 @@ public class WorkTaskService {
                     complete ? "COMPLETE WORK TASK" : "CANCEL WORK TASK",
                     (complete ? "Complete" : "Cancel") + " pooled workflow task id=" + task.getId() + " (" + kind + ")");
         }
+    }
+
+    private WorkTask requireStandaloneTask(String externalId) {
+        WorkTask task = requireByExternalId(externalId);
+        if ("CONTROLLED_DOCUMENT".equals(task.getSubjectType())) {
+            throw new AccessDeniedException("Use the document approval workflow");
+        }
+        return task;
     }
 
     private WorkTask requireByExternalId(String externalId) {

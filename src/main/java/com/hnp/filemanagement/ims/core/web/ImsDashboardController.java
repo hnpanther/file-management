@@ -128,6 +128,7 @@ public class ImsDashboardController {
         model.addAttribute("pageSlice", taskSlice);
         model.addAttribute("q", q == null ? "" : q);
         model.addAttribute("docInboxItems", docInboxItems);
+        model.addAttribute("decisions", documentService.recentDecisions(uid));
         model.addAttribute("pendingDocApprovals", pendingApprovals);
         model.addAttribute("mySignature", signatureService.findByUserId(uid).orElse(null));
         model.addAttribute("users", identityPort.listActiveUsers());

@@ -303,7 +303,7 @@ class ImsDocumentApprovalAndRootFolderTest extends DatabaseSupport {
         dto.setDescription("unsigned controlled doc draft");
         dto.setMultipartFile(new MockMultipartFile("multipartFile", fileName,
                 DocxTemplateEngine.DOCX_CONTENT_TYPE, bytes));
-        return fileService.createNewFile(dto, admin.getId(), FileService.PRIVATE);
+        return fileService.createNewFileManaged(dto, admin.getId(), FileService.PRIVATE);
     }
 
     private User createUser(String username, Role role) {

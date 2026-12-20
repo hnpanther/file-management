@@ -1,5 +1,11 @@
 package com.hnp.filemanagement.ims;
 
+import com.hnp.filemanagement.shared.exception.InvalidDataException;
+import org.springframework.security.access.AccessDeniedException;
+import com.hnp.filemanagement.ims.document.domain.ImsFormTemplateService;
+import com.hnp.filemanagement.file.domain.FileService;
+import com.hnp.filemanagement.ims.audit.domain.ImsAuditService;
+import com.hnp.filemanagement.folder.domain.FolderContentService;
 import com.hnp.filemanagement.folder.domain.Folder;
 import com.hnp.filemanagement.folder.domain.FolderAccess;
 import com.hnp.filemanagement.folder.domain.FolderAccessService;
@@ -76,6 +82,7 @@ class ImsWorkflowFixesTest extends DatabaseSupport {
     @Autowired private AppSettingService appSettingService;
     @Autowired private FolderAccessService folderAccessService;
     @Autowired private FolderRepository folderRepository;
+    @Autowired private FolderContentService explorer;
     @Autowired private DocxTemplateEngine docxTemplateEngine;
     @Autowired private WorkTaskService workTaskService;
     @Autowired private NotificationService notificationService;
@@ -110,6 +117,7 @@ class ImsWorkflowFixesTest extends DatabaseSupport {
                 PermissionEnum.IMS_INBOX_PAGE,
                 PermissionEnum.IMS_APPROVED_DOCS_PAGE,
                 PermissionEnum.IMS_DOCUMENT_SUBMIT_DRAFT,
+                PermissionEnum.IMS_AUDIT_MANAGE,
                 PermissionEnum.IMS_DOCUMENT_PAGE
         ));
 
@@ -161,6 +169,97 @@ class ImsWorkflowFixesTest extends DatabaseSupport {
 
         entityManager.flush();
         entityManager.clear();
+    }
+
+    @Autowired private ImsAuditService audits;
+    @Autowired private FileService files;
+
+    @Autowired private ImsFormTemplateService templates;
+
+    @Test
+    @DisplayName("Default Word templates have their own protected folder and direct writes are denied even to admin")
+    void wordTemplatesAreManaged() {
+        var template = templates.createTemplate("TPL_" + TestData.nextSequence(), "فرم", null,
+                "FR", null, unit.id(), null, admin.getId());
+        var folder = folderRepository.findByParentIdAndNameIgnoreCase(imsRootId, "Word Templates").orElseThrow();
+        assertThat(template.targetFolderId()).isEqualTo(folder.getId());
+        var listing = explorer.contentOf(folder.getId(), 0, 20, admin.getId());
+        assertThat(listing.writable()).isFalse();
+        assertThat(listing.manageable()).isFalse();
+        assertThat(listing.readable()).isTrue();
+        var version = templates.listVersions(template.externalId(), admin.getId()).getFirst();
+        templates.attachWordTemplate(version.externalId(), "form.docx",
+                templates.generateStarterDocx(version.externalId()), null, admin.getId());
+        var access = folderAccessService.accessFor(admin.getId());
+        assertThatThrownBy(() -> folderAccessService.requireWriteAccess(access, folder))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> folderAccessService.requireWriteAccess(access, folderRepository.findById(imsRootId).orElseThrow()))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    @DisplayName("An audit manager can create a programme in their unit but cannot select an unrelated unit")
+    void auditAndDocumentUnitsRespectMembership() {
+        var other = orgUnitService.create("OTHER" + TestData.nextSequence(), "واحد دیگر", null, admin.getId());
+        int user = regularAuthor.getId();
+        assertThat(documentService.selectableUnits(user, true)).extracting(OrgUnitService.OrgUnitDTO::id)
+                .contains(unit.id()).doesNotContain(other.id());
+        assertThat(documentService.selectableUnits(user, false)).extracting(OrgUnitService.OrgUnitDTO::id)
+                .contains(unit.id()).doesNotContain(other.id());
+        audits.createProgramme(1405, "INTERNAL", "ممیزی داخلی", null, null, unit.id(), user,
+                null, null, ImsConfidentiality.ORDINARY, user);
+        assertThatThrownBy(() -> audits.createProgramme(1405, "INTERNAL", "ممیزی دیگر", null, null,
+                other.id(), user, null, null, ImsConfidentiality.ORDINARY, user))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    @DisplayName("A returned ANY stage closes peer tasks and preserves only the reviewer's decision in their history")
+    void oneReturnEndsAnyStage() throws Exception {
+        int author = regularAuthor.getId();
+        int reviewer = approver1A.getId();
+        int peer = approver1B.getId();
+        var doc = documentService.createWithUpload("WI", null, "آزمون برگشت", unit.id(), "draft.docx",
+                DocxTemplateEngine.DOCX_CONTENT_TYPE,
+                docxTemplateEngine.createSimpleRtlDocx("عنوان", "نسخه", Map.of(), null, null),
+                12, ImsConfidentiality.ORDINARY, author);
+        var rev = documentService.listRevisions(doc.externalId(), author).getFirst();
+        assertThatThrownBy(() -> files.updateFileInfoDescription(doc.fileInfoId(), "ویرایش مستقیم", admin.getId()))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> files.deleteCompleteFileById(doc.fileInfoId(), admin.getId()))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> documentService.addRevision(doc.externalId(), null, "دوم", author))
+                .isInstanceOf(InvalidDataException.class);
+        assertThatThrownBy(() -> documentService.updateDraftRevision(doc.externalId(), rev.externalId(),
+                null, "ویرایش", imsManager1.getId())).isInstanceOf(AccessDeniedException.class);
+        documentService.sendDraftToImsCheck(doc.externalId(), rev.externalId(), null, author);
+        assertThatThrownBy(() -> documentService.updateDraftRevision(doc.externalId(), rev.externalId(),
+                null, "ویرایش", imsManager1.getId())).isInstanceOf(AccessDeniedException.class);
+        documentService.submitRevisionForReview(doc.externalId(), rev.externalId(), "SEQUENTIAL", List.of(
+                new ImsControlledDocumentService.ApproverSpec(reviewer, "اول", 1, "ANY"),
+                new ImsControlledDocumentService.ApproverSpec(peer, "دوم", 1, "ANY")
+        ), imsManager1.getId());
+        var step = documentService.listPendingApprovalsForUser(reviewer).getFirst();
+        var other = documentService.listPendingApprovalsForUser(peer).getFirst();
+        assertThat(notificationService.unreadCount(reviewer)).isPositive();
+        mockMvc.perform(get("/ims/documents/{id}", doc.externalId())
+                        .with(user(principalOf(approver1A, PermissionEnum.IMS_INBOX_PAGE))))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("کارتابل فعلی")))
+                .andExpect(content().string(not(containsString("SEND_TO_IMS_CHECK"))))
+                .andExpect(content().string(not(containsString("/update-draft"))));
+        assertThat(documentService.downloadRevision(doc.externalId(), rev.externalId(), false, reviewer).bytes())
+                .isNotEmpty();
+        assertThat(notificationService.unreadCount(reviewer)).isZero();
+        assertThat(notificationService.unreadCount(peer)).isPositive();
+        documentService.decideApprovalStep(doc.externalId(), rev.externalId(), step.stepExternalId(), false, "اصلاح", reviewer);
+        assertThat(documentService.listPendingApprovalsForUser(peer)).isEmpty();
+        assertThat(workTaskService.countOpenInbox(peer)).isZero();
+        assertThat(documentService.recentDecisions(reviewer)).extracting(ImsControlledDocumentService.Decision::status)
+                .containsExactly("RETURNED");
+        assertThat(documentService.recentDecisions(peer)).isEmpty();
+        assertThatThrownBy(() -> documentService.decideApprovalStep(doc.externalId(), rev.externalId(),
+                other.stepExternalId(), true, null, peer)).isInstanceOf(BusinessException.class);
     }
 
     @Test

@@ -139,6 +139,13 @@ public class ImsCapaService {
         return rows.stream().map(c -> toDto(c, units, users, today)).toList();
     }
 
+    @Transactional
+    public ActionCaseDTO openCase(String externalId, int principalId) {
+        ActionCaseDTO result = getByExternalId(externalId, principalId);
+        notificationService.markLinkRead(principalId, "/ims/capa/" + externalId);
+        return result;
+    }
+
     public ActionCaseDTO getByExternalId(String externalId, int principalId) {
         ImsActionCase c = requireCase(externalId);
         scopeService.requireRead(principalId, c.getOwnerUnitId(), c.getConfidentiality(),

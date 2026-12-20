@@ -127,7 +127,7 @@ public class ImsSettingsController {
             orgUnitService.create(code, name, parentId, supervisorUserId, principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.orgUnit.created"));
         } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", e.getMessage());
+            flash.addFlashAttribute("imsError", messages.error(e));
         }
         return "redirect:/ims/settings/org-units";
     }
@@ -156,7 +156,7 @@ public class ImsSettingsController {
             orgUnitService.update(id, name, supervisorUserId, active, principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.orgUnit.updated"));
         } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", e.getMessage());
+            flash.addFlashAttribute("imsError", messages.error(e));
         }
         return "redirect:/ims/settings/org-units";
     }
@@ -171,7 +171,7 @@ public class ImsSettingsController {
             orgUnitService.clearSupervisor(id, principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.orgUnit.supervisorRemoved"));
         } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", e.getMessage());
+            flash.addFlashAttribute("imsError", messages.error(e));
         }
         return "redirect:/ims/settings/org-units";
     }
@@ -252,7 +252,7 @@ public class ImsSettingsController {
             standardService.createStandard(code, title, description, principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.standard.created"));
         } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", e.getMessage());
+            flash.addFlashAttribute("imsError", messages.error(e));
         }
         return "redirect:/ims/settings/standards";
     }
@@ -269,7 +269,7 @@ public class ImsSettingsController {
             standardService.createEdition(standardId, editionCode, title, principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.edition.created"));
         } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", e.getMessage());
+            flash.addFlashAttribute("imsError", messages.error(e));
         }
         return "redirect:/ims/settings/standards";
     }
@@ -287,7 +287,7 @@ public class ImsSettingsController {
             standardService.createClause(editionId, code, title, description, principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.clause.created"));
         } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", e.getMessage());
+            flash.addFlashAttribute("imsError", messages.error(e));
         }
         return "redirect:/ims/settings/standards";
     }
@@ -323,7 +323,7 @@ public class ImsSettingsController {
             calendarService.createLookup(category, stableKey, labelFa, labelEn, sortOrder, principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.lookup.created"));
         } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", e.getMessage());
+            flash.addFlashAttribute("imsError", messages.error(e));
         }
         return "redirect:/ims/settings/lookups";
     }
@@ -339,7 +339,7 @@ public class ImsSettingsController {
             calendarService.addHoliday(LocalDate.parse(holidayDate), title, principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.holiday.created"));
         } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", e.getMessage());
+            flash.addFlashAttribute("imsError", messages.error(e));
         }
         return "redirect:/ims/settings/lookups";
     }

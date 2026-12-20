@@ -5,6 +5,7 @@ import com.hnp.filemanagement.file.domain.FileInfo;
 import com.hnp.filemanagement.shared.exception.InvalidDataException;
 import com.hnp.filemanagement.shared.exception.ResourceNotFoundException;
 import com.hnp.filemanagement.folder.persistence.FolderRepository;
+import com.hnp.filemanagement.settings.persistence.AppSettingRepository;
 import com.hnp.filemanagement.folder.persistence.GrantedPath;
 import com.hnp.filemanagement.folder.persistence.RoleGrantedPath;
 import com.hnp.filemanagement.identity.persistence.RoleRepository;
@@ -41,14 +42,17 @@ public class FolderAccessService {
 
     private static final String ADMIN_ROLE = com.hnp.filemanagement.identity.domain.FixedRole.ADMIN.roleName();
 
+    private final AppSettingRepository settings;
     private final FolderRepository folderRepository;
     private final RoleRepository roleRepository;
     private final boolean enforced;
 
     public FolderAccessService(FolderRepository folderRepository,
+                               AppSettingRepository settings,
                                RoleRepository roleRepository,
                                FileManagementProperties properties) {
         boolean enforced = properties.folderAccess().enabled();
+        this.settings = settings;
         this.folderRepository = folderRepository;
         this.roleRepository = roleRepository;
         this.enforced = enforced;
@@ -195,14 +199,42 @@ public class FolderAccessService {
 
     /** Refuses unless documents may be filed into this folder - the check for a new file (roadmap 7.2 step 3, reader 5). */
     public void requireWriteAccess(FolderAccess access, Folder folder) {
+        requireOutsideIms(folder);
         requireOutsideBin(folder);
         if (!access.canWrite(folder.getPath())) {
             throw new AccessDeniedException("no write access to folder id=" + folder.getId());
         }
     }
 
-    /** The same question about writing into the folder this file already sits in: a new version or format. */
+    boolean isImsManaged(Folder folder) {
+        return insideIms(folder, settings.findByKey("ims.root-folder-id").map(setting -> setting.getValue()).orElse(null));
+    }
+
+    static boolean insideIms(Folder folder, String rootId) {
+        return rootId != null && !rootId.isBlank() && folder.getPath().contains("/" + rootId.trim() + "/");
+    }
+
+    private void requireOutsideIms(Folder folder) {
+        if (isImsManaged(folder)) {
+            throw new AccessDeniedException("تغییر فایل‌های این پوشه فقط از طریق سامانه IMS مجاز است.");
+        }
+    }
+
+    /** Moving or deleting an ancestor would also relocate the managed tree. */
+    public void requireMovableTree(Folder folder) {
+        requireOutsideIms(folder);
+        settings.findByKey("ims.root-folder-id").map(setting -> setting.getValue())
+                .filter(id -> id.matches("[0-9]+"))
+                .flatMap(id -> folderRepository.findById(Integer.valueOf(id)))
+                .filter(root -> root.getPath().startsWith(folder.getPath()))
+                .ifPresent(root -> {
+                    throw new AccessDeniedException("این پوشه شامل مسیر اختصاصی IMS است.");
+                });
+    }
+
+    /** A new version or format is a write to the file's current folder. */
     public void requireWriteAccess(FolderAccess access, FileInfo file) {
+        requireOutsideIms(file.getFolder());
         requireOutsideBin(file);
         if (!holdsOn(access, file, FolderPermission.WRITE)) {
             throw new AccessDeniedException("no write access to the folder of file id=" + file.getId());

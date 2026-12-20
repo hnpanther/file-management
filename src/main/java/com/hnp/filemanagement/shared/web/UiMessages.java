@@ -26,6 +26,25 @@ public class UiMessages {
         this.messageSource = messageSource;
     }
 
+    /** Resolve IMS form errors without exposing exception text or submitted values. */
+    public String error(Exception error) {
+        if (error instanceof com.hnp.filemanagement.shared.exception.InvalidDataException invalid
+                && invalid.getMessageCode().isPresent()) {
+            return messageSource.getMessage(invalid.getMessageCode().get(), invalid.getMessageArguments(),
+                    get("ims.error.invalidInput"), LocaleContextHolder.getLocale());
+        }
+        if (error instanceof org.springframework.security.access.AccessDeniedException) {
+            return get("ims.error.denied");
+        }
+        if (error instanceof com.hnp.filemanagement.shared.exception.DuplicateResourceException) {
+            return get("ims.error.duplicateRecord");
+        }
+        if (error instanceof com.hnp.filemanagement.shared.exception.ResourceNotFoundException) {
+            return get("ims.error.missingRecord");
+        }
+        return get("ims.error.invalidInput");
+    }
+
     /** The message for this key, with {@code {0}}-style arguments filled in. */
     public String get(String code, Object... arguments) {
         return messageSource.getMessage(code, arguments, LocaleContextHolder.getLocale());

@@ -220,6 +220,7 @@ public class Trash {
             throw new InvalidDataException("a " + folder.getKind() + " folder cannot be deleted: id=" + folderId);
         }
         Folder parent = folder.getParent();
+        folderAccessService.requireMovableTree(folder);
         folderAccessService.requireWriteAccess(folderAccessService.accessFor(principalId), parent);
 
         long files = fileInfoRepository.countBySubtree(folder.getPath());

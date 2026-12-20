@@ -176,8 +176,11 @@ public class ImsFormTemplateService {
         if (templateRepository.findByTemplateKeyIgnoreCase(key).isPresent()) {
             throw new DuplicateResourceException("form template key already exists: " + key);
         }
+        documentPort.requireImsRootFolderId();
         if (targetFolderId != null) {
             documentPort.requireWritableFolder(targetFolderId, principalId);
+        } else {
+            targetFolderId = templateFolder(principalId);
         }
         String normalizedSchema = validateAndNormalizeSchema(
                 (initialSchemaJson == null || initialSchemaJson.isBlank()) ? defaultSchemaJson() : initialSchemaJson);
@@ -263,10 +266,13 @@ public class ImsFormTemplateService {
             throw new BusinessException("cannot modify a published template version; create a new draft version first");
         }
         ImsFormTemplate template = templateRepository.findById(version.getTemplateId()).orElseThrow();
+        documentPort.requireImsRootFolderId();
+        if (targetFolderOverride != null && !java.util.Objects.equals(targetFolderOverride, template.getTargetFolderId())) {
+            documentPort.requireWritableFolder(targetFolderOverride, principalId);
+        }
         Integer folderId = targetFolderOverride != null ? targetFolderOverride : template.getTargetFolderId();
         if (folderId == null) {
-            throw new InvalidDataException("a target DMS folder must be configured before uploading a Word template",
-                    "ims.template.error.folderRequired");
+            folderId = templateFolder(principalId);
         }
         if (originalFileName == null || !originalFileName.toLowerCase().endsWith(".docx")) {
             throw new InvalidDataException("template file must have .docx extension", "ims.template.error.invalidDocx");
@@ -428,7 +434,7 @@ public class ImsFormTemplateService {
 
         byte[] generatedDocx;
         if (version.getDocxFileDetailsId() != null) {
-            byte[] templateBytes = documentPort.readRevisionBytes(version.getDocxFileDetailsId(), principalId);
+            byte[] templateBytes = documentPort.downloadControlledRevision(version.getDocxFileDetailsId(), principalId).bytes();
             generatedDocx = docxEngine.fill(templateBytes, allValues, validatedGroups);
         } else {
             Map<String, String> summaryKv = new LinkedHashMap<>();
@@ -444,6 +450,9 @@ public class ImsFormTemplateService {
             generatedDocx = docxEngine.createSimpleRtlDocx(template.getTitle(), cleanTitle, summaryKv, null, null);
         }
 
+        if (targetFolderIdOverride != null && !java.util.Objects.equals(targetFolderIdOverride, template.getTargetFolderId())) {
+            documentPort.requireWritableFolder(targetFolderIdOverride, principalId);
+        }
         Integer folderId = targetFolderIdOverride != null ? targetFolderIdOverride
                 : (template.getTargetFolderId() != null ? template.getTargetFolderId()
                 : documentPort.ensureImsSubfolder("Forms", principalId).orElse(null));
@@ -718,5 +727,10 @@ public class ImsFormTemplateService {
             throw new InvalidDataException(field + " is required", "ims.error.requiredField");
         }
         return v.trim();
+    }
+
+    private int templateFolder(int principalId) {
+        documentPort.requireImsRootFolderId();
+        return documentPort.ensureImsSubfolder("Word Templates", principalId).orElseThrow();
     }
 }

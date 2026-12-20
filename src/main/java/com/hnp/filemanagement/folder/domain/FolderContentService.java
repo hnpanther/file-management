@@ -132,7 +132,13 @@ public class FolderContentService {
      */
     public FolderContentDTO contentOf(Integer folderId, int page, int size, LevelRequest level, int principalId) {
         FolderAccess access = folderAccessService.accessFor(principalId);
-        return contentOf(resolve(folderId, access), access, page, size, level);
+        if (folderId == null) {
+            return contentOf(rootFolder(), access, page, size, level, false);
+        }
+        var entry = folderRepository.findExplorerFolder(folderId)
+                .orElseThrow(() -> new InvalidDataException("folder not found, id=" + folderId));
+        Folder folder = requireVisible(entry.getFolder(), access);
+        return contentOf(folder, access, page, size, level, FolderAccessService.insideIms(folder, entry.getImsRootId()));
     }
 
     /**
@@ -163,10 +169,12 @@ public class FolderContentService {
 
         int pageSize = pageRequest(0, size).getPageSize();
         long before = fileInfoRepository.countInFolderSortedBefore(folder.getId(), file.getFileName());
-        return contentOf(folder, access, (int) (before / pageSize), size, LevelRequest.FIRST);
+        return contentOf(folder, access, (int) (before / pageSize), size, LevelRequest.FIRST,
+                folderAccessService.isImsManaged(folder));
     }
 
-    private FolderContentDTO contentOf(Folder folder, FolderAccess access, int page, int size, LevelRequest level) {
+    private FolderContentDTO contentOf(Folder folder, FolderAccess access, int page, int size,
+                                       LevelRequest level, boolean imsManaged) {
         boolean readable = access.canRead(folder.getPath());
         PageRequest pageRequest = pageRequest(page, size);
         String filter = level.filter() == null ? "" : level.filter().trim();
@@ -185,11 +193,12 @@ public class FolderContentService {
         }
         Page<Folder> folderPage = folderLevelService.childrenOf(folder, access, filter, folderPageNumber, level.size());
 
+        boolean writable = access.canWrite(folder.getPath()) && !imsManaged;
         return new FolderContentDTO(
                 refOf(folder),
                 readable,
-                FolderService.acceptsFiles(folder) && access.canWrite(folder.getPath()),
-                access.canWrite(folder.getPath()),
+                FolderService.acceptsFiles(folder) && writable,
+                writable,
                 folderService.canHoldFolders(folder),
                 breadcrumbOf(folder),
                 entriesOf(folderPage),
@@ -403,10 +412,13 @@ public class FolderContentService {
         if (folderId == null) {
             return rootFolder();
         }
-        Folder folder = folderAccessService.requireFolder(folderId);
+        return requireVisible(folderAccessService.requireFolder(folderId), access);
+    }
+
+    private Folder requireVisible(Folder folder, FolderAccess access) {
         FolderAccessService.requireOutsideBin(folder);
         if (folder.getKind() != FolderKind.ROOT && !access.visible(folder.getPath())) {
-            throw new AccessDeniedException("no folder access to folder id=" + folderId);
+            throw new AccessDeniedException("no folder access to folder id=" + folder.getId());
         }
         return folder;
     }

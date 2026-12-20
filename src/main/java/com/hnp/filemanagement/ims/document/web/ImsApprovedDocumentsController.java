@@ -3,7 +3,6 @@ package com.hnp.filemanagement.ims.document.web;
 import com.hnp.filemanagement.identity.security.UserDetailsImpl;
 import com.hnp.filemanagement.ims.ImsFeatureGuard;
 import com.hnp.filemanagement.ims.core.domain.ImsExcelExportService;
-import com.hnp.filemanagement.ims.core.domain.OrgUnitService;
 import com.hnp.filemanagement.ims.core.web.ImsPagination;
 import com.hnp.filemanagement.ims.document.domain.ImsControlledDocumentService;
 import com.hnp.filemanagement.ims.port.ImsIdentityPort;
@@ -30,18 +29,15 @@ public class ImsApprovedDocumentsController {
 
     private final ImsFeatureGuard featureGuard;
     private final ImsControlledDocumentService documentService;
-    private final OrgUnitService orgUnitService;
     private final ImsIdentityPort identityPort;
     private final ImsExcelExportService excelExportService;
 
     public ImsApprovedDocumentsController(ImsFeatureGuard featureGuard,
                                           ImsControlledDocumentService documentService,
-                                          OrgUnitService orgUnitService,
                                           ImsIdentityPort identityPort,
                                           ImsExcelExportService excelExportService) {
         this.featureGuard = featureGuard;
         this.documentService = documentService;
-        this.orgUnitService = orgUnitService;
         this.identityPort = identityPort;
         this.excelExportService = excelExportService;
     }
@@ -89,7 +85,7 @@ public class ImsApprovedDocumentsController {
 
         model.addAttribute("documents", slice.items());
         model.addAttribute("pageSlice", slice);
-        model.addAttribute("units", orgUnitService.listActive());
+        model.addAttribute("units", documentService.selectableUnits(uid, false));
         model.addAttribute("selectedUnitId", effectiveUnitFilter);
         model.addAttribute("userUnitId", userUnitId);
         model.addAttribute("selectedType", documentType == null ? "" : documentType);

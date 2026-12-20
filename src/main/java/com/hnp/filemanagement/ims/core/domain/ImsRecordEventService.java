@@ -24,7 +24,21 @@ public class ImsRecordEventService {
 
     public record EventDTO(int id, String command, String fromState, String toState,
                            int actorUserId, String actorName, String reason,
-                           String changesJson, Instant createdAt) {}
+                           String changesJson, Instant createdAt) {
+        public String persianStatus() {
+            if ("APPROVER_RETURNED".equals(command)) return "برگشت برای بررسی مسئول IMS";
+            if ("APPROVER_APPROVED".equals(command)) return "تأیید توسط بررسی‌کننده";
+            return switch (toState) {
+                case "DRAFT" -> "پیش‌نویس";
+                case "PENDING_IMS_CHECK" -> "در انتظار بررسی مسئول IMS";
+                case "IN_REVIEW" -> "در گردش تأیید";
+                case "APPROVED" -> "تأیید نهایی";
+                case "EFFECTIVE", "ACTIVE" -> "منتشر شده";
+                case "OBSOLETE" -> "منسوخ";
+                case null, default -> "ثبت تغییرات";
+            };
+        }
+    }
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -55,6 +69,18 @@ public class ImsRecordEventService {
         e.setChangesJson(changes == null || changes.isEmpty() ? null : serialize(changes));
         e.setCreatedAt(Instant.now(clock));
         repository.save(e);
+    }
+
+    public record ReviewDecision(int subjectId, String revision, String status, String comment, Instant decidedAt) {}
+
+    public List<ReviewDecision> recentDecisions(String subjectType, int userId) {
+        return repository.findTop100BySubjectTypeAndActorUserIdAndCommandInOrderByCreatedAtDescIdDesc(
+                        subjectType, userId, List.of("APPROVER_APPROVED", "APPROVER_RETURNED")).stream()
+                .map(event -> new ReviewDecision(event.getSubjectId(),
+                        event.getChangesJson() == null ? "" : JSON.readTree(event.getChangesJson()).path("revision").asString(""),
+                        "APPROVER_APPROVED".equals(event.getCommand()) ? "APPROVED" : "RETURNED",
+                        event.getReason(), event.getCreatedAt()))
+                .toList();
     }
 
     public List<EventDTO> historyOf(String subjectType, int subjectId) {

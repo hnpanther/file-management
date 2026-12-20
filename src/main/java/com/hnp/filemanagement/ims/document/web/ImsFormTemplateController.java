@@ -125,7 +125,7 @@ public class ImsFormTemplateController {
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.template.created", created.title()));
             return "redirect:/ims/templates/" + created.externalId();
         } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", e.getMessage());
+            flash.addFlashAttribute("imsError", messages.error(e));
             return "redirect:/ims/templates";
         }
     }
@@ -159,7 +159,7 @@ public class ImsFormTemplateController {
             ImsFormTemplateService.TemplateVersionDTO v = templateService.saveVersionSchema(externalId, schemaJson, principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.template.schemaSaved", v.versionNumber()));
         } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", e.getMessage());
+            flash.addFlashAttribute("imsError", messages.error(e));
         }
         return "redirect:/ims/templates/" + externalId;
     }
@@ -180,7 +180,7 @@ public class ImsFormTemplateController {
                     targetFolderId, principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.template.docxUploaded", v.detectedPlaceholders().size()));
         } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", e.getMessage());
+            flash.addFlashAttribute("imsError", messages.error(e));
         }
         return "redirect:/ims/templates/" + externalId;
     }
@@ -197,7 +197,7 @@ public class ImsFormTemplateController {
             ImsFormTemplateService.TemplateVersionDTO v = templateService.publishVersion(versionExternalId, principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.template.published", v.versionNumber()));
         } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", e.getMessage());
+            flash.addFlashAttribute("imsError", messages.error(e));
         }
         return "redirect:/ims/templates/" + externalId;
     }
@@ -245,7 +245,7 @@ public class ImsFormTemplateController {
                     externalId, title, scalars, groups, targetFolderId, controlledDocumentId, principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.template.submitted", sub.submissionCode()));
         } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", e.getMessage());
+            flash.addFlashAttribute("imsError", messages.error(e));
         }
         return "redirect:/ims/templates/" + externalId;
     }

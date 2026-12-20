@@ -107,7 +107,7 @@ Before creating controlled documents or uploading audit evidence, an administrat
 * When a new controlled document or revision file is uploaded in `DRAFT` status, `DmsDocumentAdapter` sets `file_info.search_hidden = true`.
 * Both DMS file search (`FileInfoRepository.search*`) and PostgreSQL full-text content search (`PostgresContentSearch`) filter `search_hidden = FALSE`, so draft / unapproved IMS documents never leak into general DMS search results.
 * When a revision is published to `EFFECTIVE`, `ImsControlledDocumentService.publishRevision` flips `search_hidden = false` on both the published file and its signed Word copy, making them immediately discoverable in DMS search and `/ims/approved-documents`.
-* **Draft File Replacement:** While a revision is in `DRAFT`, an author or IMS Manager (`IMS_DOCUMENT_MANAGE` / `ADMIN`) can update the title, change summary, and/or upload a replacement file. The old draft-only file is moved cleanly to the Recycle Bin (`deleteDraftFile`) and replaced with the new file, with both filenames recorded in `ims_record_event` and `action_history`.
+* **Draft File Replacement:** While a revision is in `DRAFT`, only the revision author can update the title, change summary, and/or upload a replacement file. The old draft-only file is moved cleanly to the Recycle Bin (`deleteDraftFile`) and replaced with the new file, with both filenames recorded in `ims_record_event` and `action_history`.
 
 ---
 
@@ -130,7 +130,7 @@ DRAFT ──▶ PENDING_IMS_CHECK ──▶ IN_REVIEW (Stage 1 ──▶ Stage 2
    (`POST /ims/documents/{ext}/revisions/{rev}/send-to-ims`), transitioning the revision from `DRAFT` to
    `PENDING_IMS_CHECK`. **Every active IMS Manager** (`IMS_DOCUMENT_MANAGE` / `IMS_DOCUMENT_PUBLISH` / `ADMIN`)
    receives both a notification and a pooled `DOCUMENT_IMS_CHECK` item in their Task Inbox (`/ims/inbox`).
-3. While `PENDING_IMS_CHECK`, the regular author cannot modify the draft. The first IMS Manager to handle it either:
+3. While `PENDING_IMS_CHECK`, the draft file is read-only for everyone. The first IMS Manager to handle it either:
    * **Returns to `DRAFT`** (`POST .../return-draft`) with mandatory feedback — closing the pooled `DOCUMENT_IMS_CHECK`
      tasks for all IMS Managers and placing a `DOCUMENT_DRAFT_REVISION` task + notification in the author's inbox, OR
    * **Configures Multi-Stage Approvals and Launches `IN_REVIEW`** using the stage-grouped builder (Stage 1..N, each
@@ -140,6 +140,16 @@ DRAFT ──▶ PENDING_IMS_CHECK ──▶ IN_REVIEW (Stage 1 ──▶ Stage 2
    Publisher/Manager** (`IMS_DOCUMENT_PUBLISH` / `ADMIN`) receives a `DOCUMENT_FINALIZE` task in their Task Inbox plus
    a notification. When any IMS Manager finalizes (`publishRevision` → `EFFECTIVE`), all pooled `DOCUMENT_FINALIZE`
    tasks close automatically and the document becomes searchable and active.
+
+### Access, inbox and recovery
+
+* The configured IMS root and all descendants are read-only through the ordinary DMS, including for administrators. Use the IMS upload and revision workflows. Moving or deleting an ancestor of the protected tree is also blocked.
+* Approved document filters list the member’s unit and units covered by role grants. Registration and audit programme pickers use membership and write grants. The confidentiality check still applies. The document manager’s register is separate from the approved library.
+* An assigned approver can open the assigned revision from the inbox without a unit grant. Reassignment, skipping or returning to draft ends this exception. The inbox shows the last 100 personal approval and return events, including decisions on subsequently replaced steps.
+* Opening a record marks its linked notifications read for the viewer. The document shows the current task holders. Only the author with an open correction task sees the return banner. The event history retains the reason.
+* A successor can be drafted after final approval (`APPROVED`) or publication (`EFFECTIVE`). Publish the approved version before starting the next review because the finalization queue belongs to the document. A new register entry without a revision may receive its first file.
+* Word templates default to `Word Templates` under the configured IMS root. Configure the root in General Settings before creating or uploading templates.
+* For older cycles containing both a return and a later approval in an `ANY` stage, review the timestamps in history. If the first decision was a return, use **Return to draft** with a reason, then let the author resubmit. This closes the pooled tasks and preserves both events. A legacy `PENDING_IMS_CHECK` record without a task can also be opened from the register by an IMS manager. No automatic replay changes past decisions.
 
 ### Excel (`.xlsx`) Export Across All Lists & Bulk User Excel Import
 
@@ -154,7 +164,7 @@ When the IMS Manager submits a `DRAFT` revision to `IN_REVIEW`, they choose:
    * `PARALLEL` — Every stage starts as `PENDING` immediately.
 2. **Per-Stage Completion Rule (`stageRule`):**
    * `ALL` *(default)* — Every active approver in that stage must approve before the stage completes.
-   * `ANY` — As soon as **any single approver** in that stage approves, all remaining `PENDING` peers in the same stage are automatically transitioned to `SKIPPED` (with their work tasks cancelled) and the workflow immediately advances to Stage `N+1`!
+   * `ANY` — The first approval or return closes the other tasks in that stage as `SKIPPED`. Approval advances the sequential workflow. A return pauses advancement and opens a pooled IMS review. A database write lock on the document serializes competing decisions.
 3. **Mid-Cycle Governance (Employee Departure / Return / Re-work):**
    * **Searchable Approver Picker (`GET /ims/users/search?q=...`):** Approvers can be searched live by **personnel code** (`personelCode`), **full name**, or **username**.
    * **Replace Approver:** Any `PENDING`, `WAITING`, or `RETURNED` step can be replaced mid-cycle with a mandatory reason; the original row stays in history as `REPLACED`, its task is cancelled, and a replacement step is created in the same stage with the same `stageRule` and active/waiting state.

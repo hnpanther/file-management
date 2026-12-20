@@ -30,6 +30,16 @@ public interface NotificationRepository extends JpaRepository<Notification, Inte
     int markAllRead(@Param("userId") int userId, @Param("now") Instant now);
 
     @Modifying
+    @Query("UPDATE Notification n SET n.read = true, n.readAt = :now WHERE n.recipientUserId = :userId "
+            + "AND n.read = false AND n.linkUrl = :link")
+    int markLinkRead(@Param("userId") int userId, @Param("link") String link, @Param("now") Instant now);
+
+    @Modifying
+    @Query("UPDATE Notification n SET n.read = true, n.readAt = :now WHERE n.recipientUserId = :userId "
+            + "AND n.read = false AND n.dedupeKey = :key")
+    int markTaskRead(@Param("userId") int userId, @Param("key") String key, @Param("now") Instant now);
+
+    @Modifying
     @Query("DELETE FROM Notification n WHERE n.read = true AND n.createdAt < :before")
     int deleteReadOlderThan(@Param("before") Instant before);
 }
