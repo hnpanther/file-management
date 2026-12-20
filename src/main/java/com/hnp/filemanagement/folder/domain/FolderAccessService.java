@@ -40,6 +40,8 @@ import java.util.List;
 @Transactional(readOnly = true)
 public class FolderAccessService {
 
+    public static final String BROWSE = "hasAuthority('REST_GET_FOLDER_CONTENT') || hasAuthority('FILE_EXPLORER_PAGE') || hasAuthority('ADMIN')";
+
     private static final String ADMIN_ROLE = com.hnp.filemanagement.identity.domain.FixedRole.ADMIN.roleName();
 
     private final AppSettingRepository settings;
@@ -192,7 +194,11 @@ public class FolderAccessService {
         }
     }
 
-    /** Whether this file's folder is readable - for filtering a list, where refusing one item is wrong. */
+    /** Includes transit ancestors needed to reach a grant, without granting their files. */
+    public boolean visibleInExplorer(FolderAccess access, Folder folder) {
+        return !Bin.holds(folder) && (folder.getKind() == FolderKind.ROOT || access.visible(folder.getPath()));
+    }
+
     public boolean allowsRead(FolderAccess access, FileInfo file) {
         return holdsOn(access, file, FolderPermission.READ);
     }
@@ -204,6 +210,10 @@ public class FolderAccessService {
         if (!access.canWrite(folder.getPath())) {
             throw new AccessDeniedException("no write access to folder id=" + folder.getId());
         }
+    }
+
+    public boolean allowsWrite(FolderAccess access, Folder folder) {
+        return !Bin.holds(folder) && access.canWrite(folder.getPath()) && !isImsManaged(folder);
     }
 
     boolean isImsManaged(Folder folder) {

@@ -107,7 +107,7 @@ Before creating controlled documents or uploading audit evidence, an administrat
 * When a new controlled document or revision file is uploaded in `DRAFT` status, `DmsDocumentAdapter` sets `file_info.search_hidden = true`.
 * Both DMS file search (`FileInfoRepository.search*`) and PostgreSQL full-text content search (`PostgresContentSearch`) filter `search_hidden = FALSE`, so draft / unapproved IMS documents never leak into general DMS search results.
 * When a revision is published to `EFFECTIVE`, `ImsControlledDocumentService.publishRevision` flips `search_hidden = false` on both the published file and its signed Word copy, making them immediately discoverable in DMS search and `/ims/approved-documents`.
-* **Draft File Replacement:** While a revision is in `DRAFT`, only the revision author can update the title, change summary, and/or upload a replacement file. The old draft-only file is moved cleanly to the Recycle Bin (`deleteDraftFile`) and replaced with the new file, with both filenames recorded in `ims_record_event` and `action_history`.
+* **Draft File Replacement:** While a revision is in `DRAFT`, only the revision author can update the title, change summary, and/or upload a replacement file. A replacement creates a new file. Only a hidden single-revision file matching the author, managed folder and generated draft name can move to the Recycle Bin. The adapter checks remaining IMS links, including audit evidence and forms. A linked file keeps its own search visibility. An initial revision link requires its parent file ID and read access.
 
 ---
 

@@ -161,8 +161,8 @@ public class WebDavScratchStore {
         return scratchLocks.computeIfAbsent(lockKey(userId, folderId, fileName), k -> UUID.randomUUID().toString());
     }
 
-    public void unlock(int userId, int folderId, String fileName) {
-        scratchLocks.remove(lockKey(userId, folderId, fileName));
+    public boolean unlock(int userId, int folderId, String fileName, String token) {
+        return token != null && scratchLocks.remove(lockKey(userId, folderId, fileName), token);
     }
 
     @Scheduled(fixedDelayString = "PT1H")

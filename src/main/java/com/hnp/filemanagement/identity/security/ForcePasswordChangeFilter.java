@@ -42,7 +42,7 @@ public class ForcePasswordChangeFilter extends OncePerRequestFilter {
                     ? path.substring(contextPath.length()) : path;
 
             if (!isAllowedPath(relative)) {
-                if (isScriptCall(request)) {
+                if (relative.equals("/dav") || relative.startsWith("/dav/") || isScriptCall(request)) {
                     response.setStatus(HttpStatus.FORBIDDEN.value());
                     response.setContentType("application/json;charset=UTF-8");
                     response.getWriter().write("{\"title\":\"Password Change Required\",\"status\":403,"

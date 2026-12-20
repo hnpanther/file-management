@@ -303,7 +303,7 @@ public class FolderContentService {
         Folder folder = folderRepository.findByIdWithDetails(folderId)
                 .orElseThrow(() -> new InvalidDataException("folder not found, id=" + folderId));
         FolderAccessService.requireOutsideBin(folder);
-        if (folder.getKind() != FolderKind.ROOT && !access.visible(folder.getPath())) {
+        if (!folderAccessService.visibleInExplorer(access, folder)) {
             throw new AccessDeniedException("no folder access to folder id=" + folderId);
         }
 
@@ -417,7 +417,7 @@ public class FolderContentService {
 
     private Folder requireVisible(Folder folder, FolderAccess access) {
         FolderAccessService.requireOutsideBin(folder);
-        if (folder.getKind() != FolderKind.ROOT && !access.visible(folder.getPath())) {
+        if (!folderAccessService.visibleInExplorer(access, folder)) {
             throw new AccessDeniedException("no folder access to folder id=" + folder.getId());
         }
         return folder;

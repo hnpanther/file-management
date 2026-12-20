@@ -34,11 +34,10 @@ ready-to-copy drive URL (for example `https://files.example.org/dav/`) along wit
 
 ### Local Windows HTTP test
 
-The registry setting only controls the Windows client. The server independently requires HTTPS by default.
-For development on the same machine, build the JAR, stop any instance using the same database, and run
-`.\deploy\run-local-webdav.ps1 -Port 18122` in PowerShell. The script binds to IPv4 loopback and
-disables the DAV HTTPS requirement for that process only. It leaves WebClient, the registry and saved
-credentials unchanged. Use the Windows path `\\127.0.0.1@18122\DavWWWRoot\dav` or run
+The registry controls the Windows client. The server independently checks
+`filemanagement.webdav.require-https`. For an isolated test with the packaged JAR, run
+`java -jar target/file-management.jar --server.address=127.0.0.1 --server.port=18122 --filemanagement.webdav.require-https=false`.
+Avoid starting another instance against the same database. In a separate PowerShell window use
 
 ```powershell
 net.exe use '\\127.0.0.1@18122\DavWWWRoot\dav' * /user:YOUR_USERNAME /persistent:no
@@ -46,7 +45,7 @@ Get-ChildItem -LiteralPath '\\127.0.0.1@18122\DavWWWRoot\dav'
 net.exe use '\\127.0.0.1@18122\DavWWWRoot\dav' /delete
 ```
 
-Stop the application with Ctrl+C. The default script port is 8122. Use HTTPS for network access.
+Stop the application with Ctrl+C. The normal application port is 8122. Use HTTPS for network access.
 
 ### Windows 10 / 11 (File Explorer)
 
@@ -104,13 +103,23 @@ net use Z: https://files.example.org/dav/ /persistent:yes
 
 ### Granting WebDAV access
 
+The drive uses the web explorer's folder visibility and operation permissions. An ancestor
+needed to reach a personal folder can be opened without disclosing its files or sibling homes.
+A user's direct grant on `Profiles/<username>` is sufficient for that subtree. Never grant
+the entire Profiles folder to fix one account. Accounts requiring a password change must
+first complete it on the website. IMS-managed folders reject direct writes, including temporary
+Office files. Explorer displays each format of a document separately. Moving or deleting
+one of several formats would affect all of them, so these requests return `409`. Use the
+web explorer to move or delete the entire document. A temporary file remains private and the final upload passes through FileService,
+including byte validation, quota, versioning and lock checks.
+
 WebDAV access is **opt-in**: the built-in `USER` role does **not** include `WEBDAV_ACCESS` by default
 (guarded by `PermissionGroupTest`), while `ADMIN` receives it automatically on startup.
 
 1. Open **Roles** (`/roles`), select or create a role, and enable the **«وب‌داو (درایو شبکه)»**
    permission group (`WEBDAV_ACCESS`).
 2. Ensure the role also has the standard file/folder permissions appropriate for its users:
-   * **Read-only drive users:** `WEBDAV_ACCESS`, `DOWNLOAD_FILE` + `READ` folder/class grants.
+   * **Read-only drive users** need `WEBDAV_ACCESS`, the web explorer permission (`REST_GET_FOLDER_CONTENT` or `FILE_EXPLORER_PAGE`), `DOWNLOAD_FILE` and `READ` folder/class grants.
    * **Editors (upload, new versions, Office locking, folder creation, delete to bin):**
      add `SAVE_NEW_FILE`, `SAVE_NEW_FILE_DETAILS`, `REST_CREATE_FOLDER`, `REST_RENAME_FOLDER`,
      `REST_MOVE_FOLDER`, `REST_MOVE_FILE_INFO`, `REST_DELETE_FILE_INFO`, `REST_DELETE_FOLDER`,
@@ -126,7 +135,7 @@ All properties live in `application.properties` and can be overridden with envir
 | Property | Env Variable | Default | Meaning |
 |---|---|---|---|
 | `filemanagement.webdav.enabled` | `FILEMANAGEMENT_WEBDAV_ENABLED` | `true` | Enables `/dav/**` (`false` returns `404` and hides the profile drive card) |
-| `filemanagement.webdav.require-https` | `FILEMANAGEMENT_WEBDAV_REQUIRE_HTTPS` | **`true`** | Refuses plain HTTP with `403`. Accepts direct TLS (`request.isSecure()`) or TLS terminated at a trusted proxy (`X-Forwarded-Proto: https`). Set `false` **only** for isolated local development. |
+| `filemanagement.webdav.require-https` | `FILEMANAGEMENT_WEBDAV_REQUIRE_HTTPS` | **`false`** | Set `true` in production to refuse plain HTTP with `403`. The servlet container must establish `request.isSecure()` through TLS or a trusted reverse proxy. Restrict access to the backend and overwrite forwarded headers at the proxy. Use HTTP only for isolated development. |
 | `filemanagement.webdav.max-listing` | `FILEMANAGEMENT_WEBDAV_MAX_LISTING` | `5000` | Maximum entries returned by one `PROPFIND Depth: 1`; appends `_MORE_ITEMS_TRUNCATED.txt` if capped so Explorer never freezes on huge folders. |
 | `filemanagement.webdav.scratch-retention-hours` | `FILEMANAGEMENT_WEBDAV_SCRATCH_RETENTION_HOURS` | `24` | Hours before abandoned Office/OS scratch files are deleted by the hourly sweeper. |
 | `filemanagement.webdav.default-lock-seconds` | `FILEMANAGEMENT_WEBDAV_DEFAULT_LOCK_SECONDS` | `3600` | Default RFC 4918 `LOCK` timeout in seconds when the client omits `Timeout`. |
@@ -226,7 +235,7 @@ All WebDAV code lives in `com.hnp.filemanagement.webdav`:
 | `PUT` | New file → `201 Created`; existing file → new DMS version (`204 No Content`); 0-byte new file or Office temp name → private scratch (`201`/`204`); locked by another user → `423 Locked` |
 | `MKCOL` | `FolderService.create` → `201 Created` |
 | `COPY` | Copies latest revision to destination (`201`/`204`); respects `Overwrite: F` (`412 Precondition Failed`) |
-| `MOVE` | Handles Office safe-save (`DMS → scratch` backup + `scratch → DMS` atomic new version), folder rename/move, and file move/rename |
+| `MOVE` | Handles Office safe-save (`DMS → scratch` backup + `scratch → DMS` atomic new version), folder rename/move, and file moves retaining the name and history. Renaming a stored file returns `409` because the web service has no file rename operation |
 | `DELETE` | Deletes scratch files directly; moves DMS files and folders to the Recycle Bin (`204 No Content`) |
 | `LOCK` | Acquires or refreshes check-out lock via `FileLockService.checkOut` (`200 OK` + `Lock-Token`); conflict → `423 Locked` |
 | `UNLOCK` | Verifies lock holder & token and calls `FileLockService.checkIn` (`204 No Content`) |
@@ -237,7 +246,7 @@ All WebDAV code lives in `com.hnp.filemanagement.webdav`:
 
 | Symptom | Cause & Fix |
 |---|---|
-| Windows Explorer *"The folder you entered does not appear to be valid. Please choose another."* on `http://localhost:8122/dav` | **Two simultaneous guards block plain HTTP on Windows:** (1) On the server, `filemanagement.webdav.require-https=true` by default rejects plain `http://` with `403 WebDAV requires HTTPS` (logged as a `WARN`). (2) On Windows, the built-in `WebClient` service refuses HTTP Basic authentication over plain `http://` by default (`BasicAuthLevel = 1`). **Production fix:** terminate TLS at Nginx/Caddy/IIS and connect to `https://files.example.org/dav`. **Local development fix only:** start the app with `FILEMANAGEMENT_WEBDAV_REQUIRE_HTTPS=false`, set `HKLM\SYSTEM\CurrentControlSet\Services\WebClient\Parameters\BasicAuthLevel` (`REG_DWORD`) to `2`, and run `Restart-Service WebClient` (as Administrator), then map `http://localhost:8122/dav/`. |
+| Windows Explorer *"The folder you entered does not appear to be valid. Please choose another."* on `http://localhost:8122/dav` | Two settings affect HTTP. (1) When enabled, `filemanagement.webdav.require-https=true` rejects plain `http://` with `403 WebDAV requires HTTPS` (logged as a `WARN`). (2) On Windows, the built-in `WebClient` service refuses HTTP Basic authentication over plain `http://` by default (`BasicAuthLevel = 1`). **Production fix:** terminate TLS at Nginx/Caddy/IIS and connect to `https://files.example.org/dav`. **Local development fix only:** start the app with `FILEMANAGEMENT_WEBDAV_REQUIRE_HTTPS=false`, set `HKLM\SYSTEM\CurrentControlSet\Services\WebClient\Parameters\BasicAuthLevel` (`REG_DWORD`) to `2`, and run `Restart-Service WebClient` (as Administrator), then map `http://localhost:8122/dav/`. |
 | `403 Forbidden` with body `WebDAV requires HTTPS` | Client connected over plain HTTP while `filemanagement.webdav.require-https=true`, or reverse proxy did not send `X-Forwarded-Proto: https`. Check proxy headers and `server.forward-headers-strategy=native`. |
 | `403 Forbidden` with empty body | Authenticated user lacks `WEBDAV_ACCESS` (or `ADMIN`), lacks a required operation permission (e.g., `REST_DELETE_FOLDER_TREE` when deleting a non-empty folder), or only has `READ` folder grant on a write operation. |
 | `401 Unauthorized` loop in Windows Explorer | Wrong password (check `/settings/sign-ins` for `DAV` lockout), or Windows `WebClient` is refusing Basic auth over an untrusted/plain-HTTP URL. |
@@ -250,5 +259,6 @@ All WebDAV code lives in `com.hnp.filemanagement.webdav`:
 
 ## 7. Automated Test Coverage
 
+* [WebDavWindowsTest.java](../src/test/java/com/hnp/filemanagement/webdav/WebDavWindowsTest.java) uses Windows WebClient, a loopback server on a random port and disposable accounts. Run `.\mvnw.cmd test "-Dtest=WebDavWindowsTest" "-Ddav.windows=true"` on a Windows machine already configured for local HTTP Basic with Docker running. The test removes its own mapping afterwards.
 * [WebDavEndToEndTest.java](../src/test/java/com/hnp/filemanagement/webdav/WebDavEndToEndTest.java) — `OPTIONS`, HTTP Basic auth & `SignInAudit` (`DAV`), folder grants (`READ` vs `WRITE` vs hidden), `Depth: infinity` rejection, `PROPPATCH`, Windows Explorer 0-byte staging, non-overwriting versioning, `DownloadChannel.DAV`, `MKCOL`/`COPY`/`Overwrite: F` (`412`)/`MOVE`/`DELETE` to Recycle Bin, `REST_DELETE_FOLDER_TREE` gate, full Microsoft Office safe-save & `LOCK`/`UNLOCK`/`423 Locked` replay, scratch isolation, and profile drive card visibility.
-* [WebDavHttpsAndScratchTest.java](../src/test/java/com/hnp/filemanagement/webdav/WebDavHttpsAndScratchTest.java) — `require-https=true` enforcement (`403` plain HTTP, `200`/`207` on `X-Forwarded-Proto: https` and `isSecure()`), Office/OS temp-name classification, per-user isolation, and expired-file sweeping.
+* [WebDavHttpsAndScratchTest.java](../src/test/java/com/hnp/filemanagement/webdav/WebDavHttpsAndScratchTest.java) — `require-https=true` enforcement (`403` plain HTTP, a raw forwarded header alone is insufficient, `200`/`207` on secure requests), Office/OS temp-name classification, per-user isolation, and expired-file sweeping.

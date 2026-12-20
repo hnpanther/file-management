@@ -483,14 +483,15 @@ public class ImsControlledDocumentService {
         Integer effectiveDetailsId = initialFileDetailsId;
         if (uploadBytes != null && uploadBytes.length > 0) {
             String safeName = buildUploadFileName(code, "Rev-01", uploadFileName);
-            ImsDocumentPort.StoredDocument stored = documentPort.storeGeneratedFile(
+            ImsDocumentPort.StoredDocument stored = documentPort.storeNewDraft(
                     effectiveFolderId, safeName, safeContentType(uploadContentType), uploadBytes,
-                    "پیش‌نویس اولیه سند کنترل‌شده " + code, true, principalId);
+                    "پیش‌نویس اولیه سند کنترل‌شده " + code, principalId);
             effectiveFileInfoId = stored.fileInfoId();
             effectiveDetailsId = stored.fileDetailsId();
         } else if (fileInfoId != null) {
             documentPort.requireReadable(fileInfoId, initialFileDetailsId, principalId);
-            documentPort.setFileSearchHidden(fileInfoId, true);
+        } else if (initialFileDetailsId != null) {
+            throw new InvalidDataException("a revision must be linked with its parent file");
         }
 
         Instant now = Instant.now(clock);
@@ -646,9 +647,9 @@ public class ImsControlledDocumentService {
                 doc.setFolderId(folderId);
             }
             String safeName = buildUploadFileName(doc.getCode(), nextLabel, uploadFileName);
-            ImsDocumentPort.StoredDocument stored = documentPort.storeGeneratedFile(
+            ImsDocumentPort.StoredDocument stored = documentPort.storeNewDraft(
                     folderId, safeName, safeContentType(uploadContentType), uploadBytes,
-                    "پیش‌نویس بازنگری " + nextLabel + " سند " + doc.getCode(), true, principalId);
+                    "پیش‌نویس بازنگری " + nextLabel + " سند " + doc.getCode(), principalId);
             effectiveDetailsId = stored.fileDetailsId();
             if (doc.getFileInfoId() == null) {
                 doc.setFileInfoId(stored.fileInfoId());
@@ -672,7 +673,7 @@ public class ImsControlledDocumentService {
                 rev.getChangeSummary(), rev.getStatus(), rev.getReviewCycle(), rev.getApprovalMode(), rev.getReturnedReason(),
                 rev.getEffectiveFrom(), rev.getSupersededAt(),
                 null, null, null, null,
-                documentPort.resolveControlledForViewer(doc.getFileInfoId(), rev.getFileDetailsId(), principalId),
+                documentPort.resolveControlledForViewer(null, rev.getFileDetailsId(), principalId),
                 null, List.of(), false, false, true, rev.getCreatedAt());
     }
 
@@ -728,11 +729,16 @@ public class ImsControlledDocumentService {
                 }
             }
 
-            // Delete the previous draft-only DMS file before storing the replacement so names stay clean.
-            if (oldFileInfoId != null && isDraftOnlyFile(doc.getId(), rev.getId(), oldFileInfoId)) {
-                documentPort.deleteDraftFile(oldFileInfoId, principalId);
+            // Release only this draft's references in the current transaction. The adapter checks
+            // all remaining IMS links before retiring the old file. A failed upload rolls this back.
+            if (oldFileInfoId != null) {
+                rev.setFileDetailsId(null);
                 if (Objects.equals(doc.getFileInfoId(), oldFileInfoId)) {
                     doc.setFileInfoId(null);
+                }
+                if (doc.getFolderId() != null) {
+                    documentPort.retireDraft(doc.getFolderId(), doc.getCode() + "-" + rev.getRevisionLabel(),
+                            oldDetailsId, principalId);
                 }
             }
 
@@ -743,9 +749,9 @@ public class ImsControlledDocumentService {
                 doc.setFolderId(folderId);
             }
             String safeName = buildUploadFileName(doc.getCode(), rev.getRevisionLabel(), uploadFileName);
-            ImsDocumentPort.StoredDocument stored = documentPort.storeGeneratedFile(
+            ImsDocumentPort.StoredDocument stored = documentPort.storeNewDraft(
                     folderId, safeName, safeContentType(uploadContentType), uploadBytes,
-                    "جایگزینی فایل پیش‌نویس " + doc.getCode() + " (" + rev.getRevisionLabel() + ")", true, principalId);
+                    "جایگزینی فایل پیش‌نویس " + doc.getCode() + " (" + rev.getRevisionLabel() + ")", principalId);
             rev.setFileDetailsId(stored.fileDetailsId());
             if (doc.getFileInfoId() == null) {
                 doc.setFileInfoId(stored.fileInfoId());
@@ -1409,13 +1415,12 @@ public class ImsControlledDocumentService {
             }
         }
 
-        // Reveal the published controlled document (and signed copy, if any) in DMS search.
-        if (doc.getFileInfoId() != null) {
-            documentPort.setFileSearchHidden(doc.getFileInfoId(), false);
-        }
+        // Publication must not change search visibility of another document linked by reference.
         if (rev.getFileDetailsId() != null) {
             ImsDocumentPort.DocumentRef revRef = documentPort.resolveControlledForViewer(null, rev.getFileDetailsId(), principalId);
-            if (revRef.fileInfoId() != null) {
+            if (revRef.fileInfoId() != null && revRef.fileName() != null
+                    && revRef.fileName().equalsIgnoreCase(buildUploadFileName(doc.getCode(),
+                            rev.getRevisionLabel(), revRef.fileName()))) {
                 documentPort.setFileSearchHidden(revRef.fileInfoId(), false);
             }
         }
@@ -1503,24 +1508,6 @@ public class ImsControlledDocumentService {
         return identityPort.findUser(principalId)
                 .map(u -> Objects.equals(u.orgUnitId(), ownerUnitId))
                 .orElse(false);
-    }
-
-    private boolean isDraftOnlyFile(int docId, int currentRevId, int candidateFileInfoId) {
-        List<ImsDocumentRevision> otherRevs = revisionRepository.findByDocumentIdOrderByRevisionNumberDesc(docId);
-        for (ImsDocumentRevision other : otherRevs) {
-            if (other.getId().equals(currentRevId)) {
-                continue;
-            }
-            if (!"DRAFT".equals(other.getStatus())) {
-                if (other.getFileDetailsId() != null) {
-                    ImsDocumentPort.DocumentRef ref = documentPort.resolveControlledForViewer(null, other.getFileDetailsId(), other.getCreatedByUserId());
-                    if (Objects.equals(ref.fileInfoId(), candidateFileInfoId)) {
-                        return false;
-                    }
-                }
-            }
-        }
-        return true;
     }
 
     private static String buildUploadFileName(String code, String revLabel, String originalName) {

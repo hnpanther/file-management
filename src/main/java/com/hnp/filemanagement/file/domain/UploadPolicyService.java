@@ -201,7 +201,11 @@ public class UploadPolicyService {
      * what it says is {@link ContentTypes#detect}'s job, asked right after this.
      */
     public void requireAllowed(int principalId, MultipartFile file) {
-        String name = file.getOriginalFilename();
+        requireAllowed(principalId, file.getOriginalFilename(), file.getSize());
+    }
+
+    /** Early admission for a streaming transport. FileService checks the actual bytes again. */
+    public void requireAllowed(int principalId, String name, long size) {
         int dot = name == null ? -1 : name.lastIndexOf('.');
         String extension = dot < 0 || dot == name.length() - 1 ? "" : name.substring(dot + 1).toLowerCase(Locale.ROOT);
 
@@ -212,9 +216,9 @@ public class UploadPolicyService {
             logger.info("upload refused: principal={} extension={} allowed={}", principalId, extension, allowed);
             throw UploadRefusedException.typeNotAllowed(extension, allowed);
         }
-        if (file.getSize() > limit) {
-            logger.info("upload refused: principal={} extension={} size={} limit={}", principalId, extension, file.getSize(), limit);
-            throw UploadRefusedException.tooLarge(extension, file.getSize(), limit, allowed);
+        if (size > limit) {
+            logger.info("upload refused: principal={} extension={} size={} limit={}", principalId, extension, size, limit);
+            throw UploadRefusedException.tooLarge(extension, size, limit, allowed);
         }
     }
 

@@ -57,7 +57,7 @@ class WebDavHttpsAndScratchTest extends DatabaseSupport {
     @Autowired private PasswordEncoder passwordEncoder;
 
     @Test
-    @DisplayName("require-https=true rejects plain HTTP with 403 and accepts HTTPS or X-Forwarded-Proto: https")
+    @DisplayName("HTTPS enforcement trusts the servlet transport and rejects unverified forwarded headers")
     void requireHttpsEnforced() throws Exception {
         String suffix = String.valueOf(TestData.nextSequence());
         Role role = TestData.role("DAV_HTTPS_" + suffix);
@@ -68,6 +68,13 @@ class WebDavHttpsAndScratchTest extends DatabaseSupport {
             return permissionRepository.save(created);
         });
         role.getPermissions().add(p);
+        role.getPermissions().add(permissionRepository.findByPermissionName(PermissionEnum.FILE_EXPLORER_PAGE)
+                .orElseGet(() -> {
+                    Permission browse = new Permission();
+                    browse.setPermissionName(PermissionEnum.FILE_EXPLORER_PAGE);
+                    browse.setDescription("FILE_EXPLORER_PAGE");
+                    return permissionRepository.save(browse);
+                }));
         role = roleRepository.saveAndFlush(role);
         User user = TestData.user();
         user.setUsername("davhttps_" + suffix);
@@ -82,11 +89,11 @@ class WebDavHttpsAndScratchTest extends DatabaseSupport {
                         .with(httpBasic(user.getUsername(), RAW_PASS)))
                 .andExpect(status().isForbidden());
 
-        // TLS terminated at reverse proxy (X-Forwarded-Proto: https) -> 200
+        // An untrusted raw header alone must not grant access. Tomcat sets isSecure for trusted proxies.
         mockMvc.perform(options("/dav/")
                         .header("X-Forwarded-Proto", "https")
                         .with(httpBasic(user.getUsername(), RAW_PASS)))
-                .andExpect(status().isOk());
+                .andExpect(status().isForbidden());
 
         // Direct HTTPS (request.isSecure() == true) -> 207
         mockMvc.perform(request(HttpMethod.valueOf("PROPFIND"), "/dav/")

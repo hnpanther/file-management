@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.folder.web;
 
+import com.hnp.filemanagement.folder.domain.FolderAccessService;
 import com.hnp.filemanagement.identity.security.UserDetailsImpl;
 import com.hnp.filemanagement.folder.domain.FolderContentDTO;
 import java.util.List;
@@ -89,7 +90,7 @@ public class FolderResource {
      *                     of {@code folderPage} - how the tree reaches a folder deep in a wide level
      */
     //REST_GET_FOLDER_CONTENT
-    @PreAuthorize("hasAuthority('REST_GET_FOLDER_CONTENT') || hasAuthority('FILE_EXPLORER_PAGE') || hasAuthority('ADMIN')")
+    @PreAuthorize(FolderAccessService.BROWSE)
     @GetMapping("children")
     public FolderContentDTO getFolderContent(@AuthenticationPrincipal UserDetailsImpl userDetails,
                                              @RequestParam(value = "folderId", required = false) Integer folderId,
@@ -139,7 +140,7 @@ public class FolderResource {
 
     /** One folder's details, for the pane a selected folder opens - the same permission as a listing. */
     //REST_GET_FOLDER_CONTENT
-    @PreAuthorize("hasAuthority('REST_GET_FOLDER_CONTENT') || hasAuthority('FILE_EXPLORER_PAGE') || hasAuthority('ADMIN')")
+    @PreAuthorize(FolderAccessService.BROWSE)
     @GetMapping("{folderId}")
     public FolderDetailsDTO getFolderDetails(@AuthenticationPrincipal UserDetailsImpl userDetails,
                                              @PathVariable("folderId") int folderId) {

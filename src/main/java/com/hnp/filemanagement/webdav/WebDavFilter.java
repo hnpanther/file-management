@@ -7,6 +7,7 @@ import com.hnp.filemanagement.shared.exception.DependencyResourceException;
 import com.hnp.filemanagement.shared.exception.DuplicateResourceException;
 import com.hnp.filemanagement.shared.exception.InvalidDataException;
 import com.hnp.filemanagement.shared.exception.ResourceNotFoundException;
+import com.hnp.filemanagement.file.web.ContentDispositions;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -22,7 +23,9 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
-import java.net.URLDecoder;
+import org.springframework.web.util.UriUtils;
+import com.hnp.filemanagement.shared.validation.ValidationUtil;
+import com.hnp.filemanagement.folder.domain.QuotaExceededException;
 import java.nio.charset.StandardCharsets;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
@@ -82,14 +85,12 @@ public class WebDavFilter extends OncePerRequestFilter {
         }
 
         String method = request.getMethod().toUpperCase(Locale.ROOT);
-        List<String> segments = parseMountSegments(request.getRequestURI(), request.getContextPath());
-        logger.debug("DAV {} /{} by {}", method, String.join("/", segments), user.getUsername());
-
         try {
+            List<String> segments = parseMountSegments(request.getRequestURI(), request.getContextPath());
             switch (method) {
                 case "OPTIONS" -> handleOptions(response);
                 case "PROPFIND" -> handlePropfind(request, response, segments, user);
-                case "PROPPATCH" -> handleProppatch(response, segments);
+                case "PROPPATCH" -> handleProppatch(response, segments, user);
                 case "GET" -> handleGetOrHead(response, segments, true, user);
                 case "HEAD" -> handleGetOrHead(response, segments, false, user);
                 case "PUT" -> handlePut(request, response, segments, user);
@@ -113,10 +114,16 @@ public class WebDavFilter extends OncePerRequestFilter {
             writeXml(response, 423, WebDavXml.errorXml("lock-token-submitted"));
         } catch (WebDavService.PreconditionFailedException e) {
             response.setStatus(HttpServletResponse.SC_PRECONDITION_FAILED);
+        } catch (QuotaExceededException e) {
+            response.setStatus(507);
+        } catch (WebDavService.UploadTooLarge e) {
+            response.setStatus(413);
         } catch (DuplicateResourceException | DependencyResourceException | BusinessException e) {
             response.setStatus(HttpServletResponse.SC_CONFLICT);
         } catch (InvalidDataException e) {
             response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
+        } finally {
+            logger.debug("DAV {} {} by {} -> {}", method, request.getRequestURI(), user.getUsername(), response.getStatus());
         }
     }
 
@@ -148,7 +155,8 @@ public class WebDavFilter extends OncePerRequestFilter {
         writeXml(response, 207, WebDavXml.multiStatus(props));
     }
 
-    private void handleProppatch(HttpServletResponse response, List<String> segments) throws IOException {
+    private void handleProppatch(HttpServletResponse response, List<String> segments, UserDetailsImpl user) throws IOException {
+        webDavService.checkPropertyTarget(segments, user);
         String href = WebDavXml.encodeHref(WebDavService.MOUNT, segments, false);
         writeXml(response, 207, WebDavXml.proppatchOk(href));
     }
@@ -158,6 +166,9 @@ public class WebDavFilter extends OncePerRequestFilter {
         WebDavService.DownloadResult res = webDavService.getOrHead(segments, sendBody, user);
         response.setStatus(HttpServletResponse.SC_OK);
         response.setContentType(res.contentType() != null ? res.contentType() : "application/octet-stream");
+        response.setHeader(HttpHeaders.CONTENT_DISPOSITION, ContentDispositions.of(false, res.fileName()));
+        response.setHeader("X-Content-Type-Options", "nosniff");
+        response.setHeader("Content-Security-Policy", "default-src 'none'");
         response.setContentLengthLong(res.contentLength());
         if (res.etag() != null) {
             response.setHeader(HttpHeaders.ETAG, "\"" + res.etag() + "\"");
@@ -205,7 +216,7 @@ public class WebDavFilter extends OncePerRequestFilter {
             response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
             return;
         }
-        String destPath = extractDestinationPath(destHeader);
+        String destPath = extractDestinationPath(destHeader, request);
         if (destPath == null) {
             response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
             return;
@@ -237,11 +248,8 @@ public class WebDavFilter extends OncePerRequestFilter {
     // ------------------------------------------------------------------ path & header helpers
 
     private static boolean isSecureRequest(HttpServletRequest request) {
-        if (request.isSecure()) {
-            return true;
-        }
-        String forwardedProto = request.getHeader("X-Forwarded-Proto");
-        return forwardedProto != null && "https".equalsIgnoreCase(forwardedProto.trim());
+        // Tomcat processes forwarded headers only from configured proxies.
+        return request.isSecure();
     }
 
     static List<String> parseMountSegments(String rawUri, String contextPath) {
@@ -249,29 +257,46 @@ public class WebDavFilter extends OncePerRequestFilter {
         if (contextPath != null && !contextPath.isEmpty() && path.startsWith(contextPath)) {
             path = path.substring(contextPath.length());
         }
-        if (path.startsWith(WebDavService.MOUNT)) {
-            path = path.substring(WebDavService.MOUNT.length());
+        if (!path.equals(WebDavService.MOUNT) && !path.startsWith(WebDavService.MOUNT + "/")) {
+            throw new InvalidDataException("outside DAV mount");
         }
+        path = path.substring(WebDavService.MOUNT.length());
         List<String> segments = new ArrayList<>();
         for (String part : path.split("/")) {
             if (part.isEmpty()) {
                 continue;
             }
-            String decoded = URLDecoder.decode(part, StandardCharsets.UTF_8);
+            String decoded;
+            try {
+                decoded = UriUtils.decode(part, StandardCharsets.UTF_8);
+            } catch (IllegalArgumentException e) {
+                throw new InvalidDataException("invalid DAV path encoding");
+            }
             if (".".equals(decoded) || "..".equals(decoded) || decoded.contains("/") || decoded.contains("\\")) {
                 throw new InvalidDataException("unsafe WebDAV path segment");
+            }
+            if (!ValidationUtil.checkCorrectDirectoryName(decoded)) {
+                throw new InvalidDataException("invalid DAV resource name");
             }
             segments.add(decoded);
         }
         return segments;
     }
 
-    private static String extractDestinationPath(String header) {
+    private static String extractDestinationPath(String header, HttpServletRequest request) {
         try {
-            if (header.startsWith("/")) {
-                return header;
+            URI uri = URI.create(header.trim());
+            if (uri.getRawQuery() != null || uri.getRawFragment() != null || uri.getUserInfo() != null) return null;
+            if (uri.isAbsolute()) {
+                int port = uri.getPort() >= 0 ? uri.getPort() : ("https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80);
+                if (!request.getScheme().equalsIgnoreCase(uri.getScheme())
+                        || !request.getServerName().equalsIgnoreCase(uri.getHost()) || port != request.getServerPort()) {
+                    return null;
+                }
+            } else if (uri.getRawAuthority() != null) {
+                return null;
             }
-            return URI.create(header.trim()).getRawPath();
+            return uri.getRawPath();
         } catch (IllegalArgumentException e) {
             return null;
         }

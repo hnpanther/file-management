@@ -378,6 +378,7 @@ public class SecurityConfig {
                         .accessDeniedHandler((request, response, accessDeniedException) ->
                                 response.setStatus(HttpStatus.FORBIDDEN.value())))
                 .authenticationManager(authenticationManager)
+                .addFilterAfter(new ForcePasswordChangeFilter(), AnonymousAuthenticationFilter.class)
                 .addFilterAfter(new com.hnp.filemanagement.webdav.WebDavFilter(webDavService, webDavProperties),
                         AuthorizationFilter.class)
                 .build();

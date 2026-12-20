@@ -84,8 +84,12 @@ public interface ImsDocumentPort {
     /** Sets or clears {@code file_info.search_hidden} (e.g. reveals a controlled document once published EFFECTIVE). */
     void setFileSearchHidden(int fileInfoId, boolean hidden);
 
-    /** Moves a replaced draft file to the Recycle Bin when an author replaces the file in DRAFT state. */
-    void deleteDraftFile(int fileInfoId, int principalId);
+    /** A draft upload creates a file, never a new version of an unrelated file with the same name. */
+    StoredDocument storeNewDraft(int folderId, String name, String contentType, byte[] bytes,
+                                 String description, int principalId);
+
+    /** Only a private, single-revision draft created by this author may be retired. */
+    void retireDraft(int folderId, String baseName, int fileDetailsId, int principalId);
 
     /** Lists non-system folders the caller may write into, for document/template target pickers. */
     List<FolderOption> listWritableFolders(int principalId);

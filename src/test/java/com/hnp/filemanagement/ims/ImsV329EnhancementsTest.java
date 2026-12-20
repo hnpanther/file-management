@@ -20,6 +20,7 @@ import com.hnp.filemanagement.ims.port.ImsDocumentPort;
 import com.hnp.filemanagement.notification.domain.NotificationKind;
 import com.hnp.filemanagement.notification.domain.NotificationService;
 import com.hnp.filemanagement.settings.domain.AppSettingService;
+import com.hnp.filemanagement.shared.exception.DuplicateResourceException;
 import com.hnp.filemanagement.shared.exception.InvalidDataException;
 import com.hnp.filemanagement.shared.util.SearchKey;
 import com.hnp.filemanagement.support.DatabaseSupport;
@@ -155,6 +156,58 @@ class ImsV329EnhancementsTest extends DatabaseSupport {
                 .andExpect(jsonPath("$.nextCode").value(expectedPreview));
         // Second peek returns the exact same code (did not increment)
         assertThat(documentService.peekNextCode("WI", mnt.id())).isEqualTo(expectedPreview);
+    }
+
+    @Test
+    @DisplayName("Replacing a linked draft preserves the original document and its revision")
+    void replacingLinkedDraftPreservesItsSource() {
+        int actor = admin.getId();
+        appSettingService.createAndSelectImsRootFolder("IMS_LINK_" + suffix, actor);
+        var unit = orgUnitService.create("LINK" + suffix, "Unit " + suffix, null, actor);
+        var source = documentService.createWithUpload("PR", null, "Source", unit.id(), "original.docx",
+                DocxTemplateEngine.DOCX_CONTENT_TYPE, sampleDocx("original"), 12, ImsConfidentiality.ORDINARY, actor);
+        var original = documentService.listRevisions(source.externalId(), actor).getFirst().fileRef();
+        var linked = documentService.create("WI", null, "Linked", unit.id(), null, original.fileInfoId(),
+                original.fileDetailsId(), 12, ImsConfidentiality.ORDINARY, actor);
+        var revision = documentService.listRevisions(linked.externalId(), actor).getFirst();
+        documentService.updateDraftRevisionWithUpload(linked.externalId(), revision.externalId(), null,
+                "replacement.docx", DocxTemplateEngine.DOCX_CONTENT_TYPE, sampleDocx("new"), "Update", actor);
+        var after = documentService.listRevisions(source.externalId(), actor).getFirst().fileRef();
+        assertThat(after.accessible()).isTrue();
+        assertThat(after.fileDetailsId()).isEqualTo(original.fileDetailsId());
+        assertThat(documentService.listRevisions(linked.externalId(), actor).getFirst().fileRef().fileInfoId())
+                .isNotEqualTo(original.fileInfoId());
+    }
+
+    @Test
+    @DisplayName("A shared source cannot be trashed or silently versioned when a draft name is reused")
+    void sharedSourcePreventsDestructiveReplacement() {
+        int actor = admin.getId();
+        appSettingService.createAndSelectImsRootFolder("IMS_SHARED_" + suffix, actor);
+        var unit = orgUnitService.create("SRC" + suffix, "Unit " + suffix, null, actor);
+        var source = documentService.createWithUpload("PR", null, "Source", unit.id(), "original.docx",
+                DocxTemplateEngine.DOCX_CONTENT_TYPE, sampleDocx("original"), 12, ImsConfidentiality.ORDINARY, actor);
+        var rev = documentService.listRevisions(source.externalId(), actor).getFirst();
+        var original = rev.fileRef();
+        documentService.create("WI", null, "Linked", unit.id(), null, original.fileInfoId(),
+                original.fileDetailsId(), 12, ImsConfidentiality.ORDINARY, actor);
+        assertThatThrownBy(() -> documentService.updateDraftRevisionWithUpload(source.externalId(),
+                rev.externalId(), null, "changed.docx", DocxTemplateEngine.DOCX_CONTENT_TYPE,
+                sampleDocx("changed"), "Change", actor)).isInstanceOf(DuplicateResourceException.class);
+        var file = fileInfoRepository.findByIdWithFolderAndCreator(original.fileInfoId()).orElseThrow();
+        assertThat(file.getFolder().getPath()).doesNotStartWith("/0/");
+        assertThat(file.getLastVersion()).isEqualTo(original.version());
+    }
+
+    @Test
+    @DisplayName("An initial revision without a parent cannot skip the DMS read check")
+    void rejectsUnverifiedInitialRevision() {
+        int actor = admin.getId();
+        appSettingService.createAndSelectImsRootFolder("IMS_REF_" + suffix, actor);
+        var unit = orgUnitService.create("REF" + suffix, "Unit " + suffix, null, actor);
+        assertThatThrownBy(() -> documentService.create("WI", null, "Incomplete link", unit.id(), null,
+                null, 123, 12, ImsConfidentiality.ORDINARY, actor))
+                .isInstanceOf(InvalidDataException.class).hasMessageContaining("parent file");
     }
 
     @Test

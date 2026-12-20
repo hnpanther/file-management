@@ -63,6 +63,12 @@ public final class WebDavXml {
                 if (r.displayName() != null) {
                     writeTextElement(w, "displayname", r.displayName());
                 }
+                // Windows WebClient must recognize dotted usernames as directories, even when empty.
+                writeTextElement(w, "iscollection", r.collection() ? "1" : "0");
+                w.writeStartElement("Z", "Win32FileAttributes", "urn:schemas-microsoft-com:");
+                w.writeNamespace("Z", "urn:schemas-microsoft-com:");
+                w.writeCharacters(r.collection() ? "00000010" : "00000020");
+                w.writeEndElement();
                 if (r.collection()) {
                     w.writeStartElement(DAV_PREFIX, "resourcetype", DAV_NS);
                     w.writeEmptyElement(DAV_PREFIX, "collection", DAV_NS);

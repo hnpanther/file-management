@@ -56,6 +56,7 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
 
     private static final String BIN_PREFIX = "/0/";
 
+    private final ImsTrashPurgeGuard references;
     private final FileService fileService;
     private final FileInfoRepository fileInfoRepository;
     private final FileDetailsRepository fileDetailsRepository;
@@ -67,7 +68,8 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
     private final UserRepository userRepository;
     private final Clock clock;
 
-    public DmsDocumentAdapter(FileService fileService,
+    public DmsDocumentAdapter(ImsTrashPurgeGuard references,
+                              FileService fileService,
                               FileInfoRepository fileInfoRepository,
                               FileDetailsRepository fileDetailsRepository,
                               FolderService folderService,
@@ -77,6 +79,7 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
                               DownloadRecorder downloadRecorder,
                               UserRepository userRepository,
                               Clock clock) {
+        this.references = references;
         this.fileService = fileService;
         this.fileInfoRepository = fileInfoRepository;
         this.fileDetailsRepository = fileDetailsRepository;
@@ -259,6 +262,20 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
             return new StoredDocument(fileInfo.getId(), newest.getId(), newest.getFileName(), newest.getVersion());
         }
 
+        return createFile(folderId, multipart, description, hiddenFromSearch, insideIms, principalId);
+    }
+
+    @Override
+    @Transactional
+    public StoredDocument storeNewDraft(int folderId, String name, String contentType, byte[] bytes,
+                                        String description, int principalId) {
+        MultipartFile multipart = new InMemoryMultipartFile("multipartFile", name, contentType, bytes);
+        boolean managed = isInsideImsRoot(folderRepository.findById(folderId).orElse(null));
+        return createFile(folderId, multipart, description, true, managed, principalId);
+    }
+
+    private StoredDocument createFile(int folderId, MultipartFile multipart, String description,
+                                      boolean hiddenFromSearch, boolean insideIms, int principalId) {
         FileInfoDTO create = new FileInfoDTO();
         create.setFolderId(folderId);
         create.setDescription(description != null ? description : "");
@@ -280,13 +297,15 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
 
     @Override
     @Transactional
-    public void deleteDraftFile(int fileInfoId, int principalId) {
-        FileInfo fileInfo = fileInfoRepository.findByIdWithFolderAndCreator(fileInfoId).orElse(null);
-        if (fileInfo != null && isInsideImsRoot(fileInfo.getFolder())) {
-            fileService.deleteCompleteFileByIdManaged(fileInfoId, principalId);
-        } else {
-            fileService.deleteCompleteFileById(fileInfoId, principalId);
-        }
+    public void retireDraft(int folderId, String baseName, int fileDetailsId, int principalId) {
+        fileInfoRepository.findByFolderIdAndFileNameWithDetails(folderId, baseName)
+                .filter(file -> file.isSearchHidden() && file.getCreatedBy().getId().equals(principalId))
+                .filter(file -> file.getFileDetailsList().size() == 1
+                        && file.getFileDetailsList().getFirst().getId().equals(fileDetailsId))
+                .filter(file -> isInsideImsRoot(file.getFolder()))
+                .filter(file -> references.reasonFileCannotBePurged(file.getId()).isEmpty()
+                        && references.reasonRevisionCannotBePurged(fileDetailsId).isEmpty())
+                .ifPresent(file -> fileService.deleteCompleteFileByIdManaged(file.getId(), principalId));
     }
 
     @Override

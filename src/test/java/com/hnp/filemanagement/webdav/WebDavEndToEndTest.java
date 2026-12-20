@@ -9,6 +9,8 @@ import com.hnp.filemanagement.file.domain.FileLockService;
 import com.hnp.filemanagement.file.persistence.FileDetailsRepository;
 import com.hnp.filemanagement.file.persistence.FileInfoRepository;
 import com.hnp.filemanagement.folder.domain.Folder;
+import com.hnp.filemanagement.folder.domain.UserHomeService;
+import com.hnp.filemanagement.folder.domain.FolderContentService;
 import com.hnp.filemanagement.folder.domain.FolderPermission;
 import com.hnp.filemanagement.folder.domain.FolderService;
 import com.hnp.filemanagement.folder.persistence.FolderRepository;
@@ -25,6 +27,7 @@ import com.hnp.filemanagement.support.DatabaseSupport;
 import com.hnp.filemanagement.support.TestData;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.junit.jupiter.api.BeforeEach;
+import com.hnp.filemanagement.settings.domain.AppSettingService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -77,12 +80,15 @@ class WebDavEndToEndTest extends DatabaseSupport {
 
     private static final String RAW_PASS = "StrongPass#2026!";
 
+    @Autowired private AppSettingService settings;
     @Autowired private MockMvc mockMvc;
     @Autowired private UserRepository userRepository;
     @Autowired private RoleRepository roleRepository;
     @Autowired private PermissionRepository permissionRepository;
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private FolderService folderService;
+    @Autowired private UserHomeService homes;
+    @Autowired private FolderContentService explorer;
     @Autowired private FolderRepository folderRepository;
     @Autowired private FileInfoRepository fileInfoRepository;
     @Autowired private FileDetailsRepository fileDetailsRepository;
@@ -107,6 +113,7 @@ class WebDavEndToEndTest extends DatabaseSupport {
         Role adminRole = ensureRole("DAV_SUPER_" + suffix, PermissionEnum.ADMIN);
         Role davUserRole = ensureRole("DAV_EDITOR_" + suffix,
                 PermissionEnum.WEBDAV_ACCESS,
+                PermissionEnum.REST_GET_FOLDER_CONTENT,
                 PermissionEnum.DOWNLOAD_FILE,
                 PermissionEnum.SAVE_NEW_FILE,
                 PermissionEnum.SAVE_NEW_FILE_DETAILS,
@@ -143,6 +150,147 @@ class WebDavEndToEndTest extends DatabaseSupport {
         grant(alice, writableFolder, FolderPermission.WRITE);
         grant(alice, readOnlyFolder, FolderPermission.READ);
         grant(bob, writableFolder, FolderPermission.WRITE);
+    }
+
+    @Test
+    @DisplayName("A dotted username opens its empty home and writes there, without listing or changing other homes")
+    void personalHomeMatchesExplorer() throws Exception {
+        Role role = ensureRole("DAV_HOME_" + suffix, PermissionEnum.WEBDAV_ACCESS, PermissionEnum.FILE_EXPLORER_PAGE,
+                PermissionEnum.SAVE_NEW_FILE, PermissionEnum.DOWNLOAD_FILE, PermissionEnum.REST_DELETE_FOLDER,
+                PermissionEnum.REST_CREATE_FOLDER, PermissionEnum.REST_RENAME_FOLDER);
+        User member = createUser("m.khabazadeh" + suffix, role);
+        Folder home = homes.ensureHome(member.getId(), admin.getId());
+        homes.ensureHome(bob.getId(), admin.getId());
+        var auth = httpBasic(member.getUsername(), RAW_PASS);
+        String parent = "/dav/" + homes.profiles().getName();
+        String path = parent + "/" + member.getUsername();
+        assertThat(explorer.contentOf(home.getId(), 0, 20, member.getId()).writable()).isTrue();
+        String listing = mockMvc.perform(dav("PROPFIND", parent).with(auth))
+                .andExpect(status().is(207)).andReturn().getResponse().getContentAsString();
+        assertThat(listing).contains(path + "/", "Win32FileAttributes").doesNotContain(bob.getUsername());
+        for (String url : List.of(path, path + "/")) {
+            mockMvc.perform(dav("PROPFIND", url).with(auth)).andExpect(status().is(207))
+                    .andExpect(content().string(containsString("collection")));
+        }
+        mockMvc.perform(dav("PROPFIND", parent + "/" + bob.getUsername()).with(auth)).andExpect(status().isNotFound());
+        mockMvc.perform(dav("MKCOL", parent + "/Other").with(auth)).andExpect(status().isForbidden());
+        mockMvc.perform(delete(path).with(auth)).andExpect(status().isForbidden());
+        mockMvc.perform(put(path + "/a+b.txt").content("personal text").with(auth)).andExpect(status().isCreated());
+        mockMvc.perform(get(path + "/a+b.txt").with(auth)).andExpect(status().isOk())
+                .andExpect(content().string("personal text"));
+        mockMvc.perform(get(path + "/a+b.txt").with(httpBasic(bob.getUsername(), RAW_PASS)))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    @DisplayName("Drive admission alone grants neither browsing nor upload, scratch or metadata rights")
+    void drivePermissionDoesNotReplaceWebPermissions() throws Exception {
+        User guest = createUser("davguest_" + suffix, ensureRole("DAV_GUEST_" + suffix, PermissionEnum.WEBDAV_ACCESS));
+        grant(guest, writableFolder, FolderPermission.WRITE);
+        var auth = httpBasic(guest.getUsername(), RAW_PASS);
+        String base = "/dav/" + sharedRoot.getName() + "/Projects";
+        mockMvc.perform(dav("PROPFIND", base).with(auth)).andExpect(status().isForbidden());
+        mockMvc.perform(dav("PROPPATCH", base).with(auth)).andExpect(status().isForbidden());
+        mockMvc.perform(put(base + "/a.txt").content("sample").with(auth)).andExpect(status().isForbidden());
+        mockMvc.perform(put(base + "/~WRL001.tmp").content("private").with(auth)).andExpect(status().isForbidden());
+        mockMvc.perform(dav("LOCK", base + "/a.txt").with(auth)).andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("MOVE cannot turn rename into deletion, cross mounts, or move a read-only source")
+    void unsafeMovesPreserveOriginal() throws Exception {
+        var auth = httpBasic(alice.getUsername(), RAW_PASS);
+        String base = "/dav/" + sharedRoot.getName();
+        String src = base + "/Projects/file.txt";
+        mockMvc.perform(put(src).content("version one").with(auth)).andExpect(status().isCreated());
+        mockMvc.perform(dav("MOVE", src).header("Destination", base + "/Projects/renamed.txt").with(auth))
+                .andExpect(status().isConflict());
+        for (String destination : List.of("/dav-other/example.txt", "https://other.invalid" + src)) {
+            mockMvc.perform(dav("COPY", src).header("Destination", destination).with(auth))
+                    .andExpect(status().isBadRequest());
+        }
+        String policy = base + "/Policies/policy.txt";
+        mockMvc.perform(put(policy).content("policy").with(httpBasic(admin.getUsername(), RAW_PASS)))
+                .andExpect(status().isCreated());
+        mockMvc.perform(dav("MOVE", policy).header("Destination", base + "/Projects/~WRL01.tmp").with(auth))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(dav("PROPPATCH", policy).with(auth)).andExpect(status().isForbidden());
+        mockMvc.perform(delete(policy).with(auth)).andExpect(status().isForbidden());
+        mockMvc.perform(get(src).with(auth)).andExpect(content().string("version one"));
+        mockMvc.perform(get(policy).with(auth)).andExpect(content().string("policy"));
+    }
+
+    @Test
+    @DisplayName("Forced password change also blocks authenticated drive browsing")
+    void passwordChangeRequired() throws Exception {
+        alice.setMustChangePassword(true);
+        userRepository.saveAndFlush(alice);
+        mockMvc.perform(dav("PROPFIND", "/dav/").with(httpBasic(alice.getUsername(), RAW_PASS)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("IMS protection covers direct writes, Office staging and deletes even for administrators")
+    void managedTreeIsProtected() throws Exception {
+        var auth = httpBasic(admin.getUsername(), RAW_PASS);
+        String base = "/dav/" + sharedRoot.getName() + "/Projects/";
+        mockMvc.perform(put(base + "before.txt").content("original").with(auth)).andExpect(status().isCreated());
+        Integer previous = settings.getImsRootFolderId().orElse(null);
+        try {
+            settings.setImsRootFolderId(sharedRoot.getId(), admin.getId());
+            for (String name : List.of("new.txt", "before.txt", "~WRL22.tmp")) {
+                mockMvc.perform(put(base + name).content("changed").with(auth)).andExpect(status().isForbidden());
+            }
+            mockMvc.perform(delete(base + "before.txt").with(auth)).andExpect(status().isForbidden());
+            mockMvc.perform(get(base + "before.txt").with(auth)).andExpect(content().string("original"));
+        } finally {
+            settings.setImsRootFolderId(previous, admin.getId());
+        }
+    }
+
+    @Test
+    @DisplayName("Office staging enforces lock tokens and refuses to overwrite a protected destination")
+    void temporaryFilePreconditions() throws Exception {
+        var auth = httpBasic(alice.getUsername(), RAW_PASS);
+        String path = "/dav/" + sharedRoot.getName() + "/Projects/~WRL" + java.util.UUID.randomUUID() + ".tmp";
+        mockMvc.perform(put(path).content("one").with(auth)).andExpect(status().isCreated());
+        String token = mockMvc.perform(dav("LOCK", path).with(auth)).andReturn().getResponse().getHeader("Lock-Token");
+        mockMvc.perform(dav("UNLOCK", path).with(auth).header("Lock-Token", "invalid"))
+                .andExpect(status().isPreconditionFailed());
+        mockMvc.perform(dav("UNLOCK", path).with(auth).header("Lock-Token", token)).andExpect(status().isNoContent());
+        mockMvc.perform(put(path + ".tmp").content("two").with(auth)).andExpect(status().isCreated());
+        mockMvc.perform(dav("MOVE", path).with(auth).header("Destination", path + ".tmp").header("Overwrite", "F"))
+                .andExpect(status().isPreconditionFailed());
+        mockMvc.perform(get(path).with(auth)).andExpect(content().string("one"));
+        mockMvc.perform(get(path + ".tmp").with(auth)).andExpect(content().string("two"));
+    }
+
+    @Test
+    @DisplayName("Selecting one format cannot remove or relocate the rest of a document")
+    void multiFormatOperationsPreserveSiblings() throws Exception {
+        var auth = httpBasic(alice.getUsername(), RAW_PASS);
+        String base = "/dav/" + sharedRoot.getName() + "/Projects/";
+        mockMvc.perform(put(base + "draft.txt").content("text").with(auth)).andExpect(status().isCreated());
+        byte[] word = createMinimalDocx("Word");
+        mockMvc.perform(put(base + "draft.docx").content(word).with(auth)).andExpect(status().isNoContent());
+        mockMvc.perform(dav("MKCOL", base + "Archive").with(auth)).andExpect(status().isCreated());
+        mockMvc.perform(delete(base + "draft.txt").with(auth)).andExpect(status().isConflict());
+        mockMvc.perform(dav("MOVE", base + "draft.docx").with(auth)
+                .header("Destination", base + "Archive/draft.docx")).andExpect(status().isConflict());
+        mockMvc.perform(get(base + "draft.txt").with(auth)).andExpect(content().string("text"));
+        mockMvc.perform(get(base + "draft.docx").with(auth)).andExpect(content().bytes(word));
+    }
+
+    @Test
+    @DisplayName("Invalid names, blocked extensions and mismatched bytes never create a DMS file")
+    void refusedUploadsLeaveNoFiles() throws Exception {
+        var auth = httpBasic(alice.getUsername(), RAW_PASS);
+        String base = "/dav/" + sharedRoot.getName() + "/Projects/";
+        for (String name : List.of("CON.txt", "bad.html", "bad.docx")) {
+            mockMvc.perform(put(base + name).content("not a document").with(auth)).andExpect(status().isBadRequest());
+        }
+        mockMvc.perform(put(base + "empty.html").content(new byte[0]).with(auth)).andExpect(status().isBadRequest());
+        assertThat(fileInfoRepository.findByFolderIdIn(List.of(writableFolder.getId()))).isEmpty();
     }
 
     @Test
@@ -285,7 +433,7 @@ class WebDavEndToEndTest extends DatabaseSupport {
                 .andExpect(status().isCreated());
 
         mockMvc.perform(dav("COPY", basePath + "/notes.txt")
-                        .header("Destination", "https://files.example.org" + basePath + "/Archive/notes.txt")
+                        .header("Destination", "http://localhost" + basePath + "/Archive/notes.txt")
                         .with(httpBasic(alice.getUsername(), RAW_PASS)))
                 .andExpect(status().isCreated());
 

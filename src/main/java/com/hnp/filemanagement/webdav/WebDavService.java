@@ -1,6 +1,11 @@
 package com.hnp.filemanagement.webdav;
 
 import com.hnp.filemanagement.file.domain.DownloadChannel;
+import com.hnp.filemanagement.file.domain.UploadPolicyService;
+import com.hnp.filemanagement.folder.domain.FolderLevelService;
+import com.hnp.filemanagement.shared.validation.ValidationUtil;
+import org.springframework.security.access.prepost.PreAuthorize;
+import java.io.ByteArrayOutputStream;
 import com.hnp.filemanagement.file.domain.FileDetails;
 import com.hnp.filemanagement.file.domain.FileDetailsDTO;
 import com.hnp.filemanagement.file.domain.FileDownloadDTO;
@@ -28,6 +33,7 @@ import com.hnp.filemanagement.shared.exception.BusinessException;
 import com.hnp.filemanagement.shared.exception.InvalidDataException;
 import com.hnp.filemanagement.shared.exception.ResourceNotFoundException;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -75,6 +81,8 @@ public class WebDavService {
 
     public record LockResult(WebDavXml.ActiveLock lock, boolean created) {}
 
+    private final FolderLevelService folderLevels;
+    private final UploadPolicyService uploadPolicy;
     private final FolderRepository folderRepository;
     private final FolderService folderService;
     private final FolderTreeDeleteService folderTreeDeleteService;
@@ -89,6 +97,8 @@ public class WebDavService {
     private final Clock clock;
 
     public WebDavService(FolderRepository folderRepository,
+                         FolderLevelService folderLevels,
+                         UploadPolicyService uploadPolicy,
                          FolderService folderService,
                          FolderTreeDeleteService folderTreeDeleteService,
                          FolderAccessService folderAccessService,
@@ -100,6 +110,8 @@ public class WebDavService {
                          WebDavScratchStore scratchStore,
                          WebDavProperties properties,
                          Clock clock) {
+        this.folderLevels = folderLevels;
+        this.uploadPolicy = uploadPolicy;
         this.folderRepository = folderRepository;
         this.folderService = folderService;
         this.folderTreeDeleteService = folderTreeDeleteService;
@@ -116,6 +128,7 @@ public class WebDavService {
 
     // ------------------------------------------------------------------ PROPFIND
 
+    @PreAuthorize(FolderAccessService.BROWSE)
     public List<WebDavXml.ResourceProp> propfind(List<String> segments, int depth, UserDetailsImpl user) {
         int principalId = user.getId();
         FolderAccess access = folderAccessService.accessFor(principalId);
@@ -130,7 +143,7 @@ public class WebDavService {
             return out;
         }
 
-        ResolvedTarget target = resolveTarget(segments, principalId, access);
+        ResolvedTarget target = resolveTarget(segments, user, access);
         if (target == null) {
             throw new ResourceNotFoundException("webdav resource not found: /" + String.join("/", segments));
         }
@@ -147,7 +160,7 @@ public class WebDavService {
                     remaining = addVisibleFolderFiles(out, folder, segments, principalId, remaining);
                 }
                 // Show caller's own active scratch/temp files in this folder (never visible to others).
-                for (WebDavScratchStore.ScratchEntry se : scratchStore.listForFolder(principalId, folder.getId())) {
+                for (WebDavScratchStore.ScratchEntry se : visibleScratch(user, access, folder)) {
                     if (remaining <= 0) {
                         break;
                     }
@@ -193,7 +206,7 @@ public class WebDavService {
         requireAuthority(user, PermissionEnum.DOWNLOAD_FILE);
         int principalId = user.getId();
         FolderAccess access = folderAccessService.accessFor(principalId);
-        ResolvedTarget target = resolveTarget(segments, principalId, access);
+        ResolvedTarget target = resolveTarget(segments, user, access);
         if (target == null || target.isFolder()) {
             throw new ResourceNotFoundException("webdav file not found");
         }
@@ -232,14 +245,15 @@ public class WebDavService {
         folderAccessService.requireWriteAccess(access, parent);
         String fileName = segments.get(segments.size() - 1);
 
+        requireUploadTarget(parent, fileName, contentLength, user);
         // Office temp/lock files live strictly in the user's private scratch area.
         if (WebDavScratchStore.isScratchName(fileName)) {
             boolean existed = scratchStore.find(principalId, parent.getId(), fileName).isPresent();
-            WebDavScratchStore.ScratchEntry saved = scratchStore.put(principalId, parent.getId(), fileName, body, 128L * 1024 * 1024);
+            WebDavScratchStore.ScratchEntry saved = scratchStore.putBytes(principalId, parent.getId(), fileName, readUpload(body));
             return new PutResult(existed ? 204 : 201, "scratch-" + saved.lastModified().toEpochMilli());
         }
 
-        byte[] bytes = body.readAllBytes();
+        byte[] bytes = readUpload(body);
 
         // Windows Explorer drag-and-drop sends an initial 0-byte PUT before streaming the real file.
         // Stage 0-byte placeholders in the user's scratch store so magic-byte detection never fails on 0 bytes.
@@ -250,10 +264,9 @@ public class WebDavService {
             return new PutResult(201, "scratch-" + staged.lastModified().toEpochMilli());
         }
 
-        // Remove any 0-byte placeholder now that real bytes have arrived.
+        PutResult result = storeIntoDms(parent, fileName, bytes, contentType, user);
         scratchStore.delete(principalId, parent.getId(), fileName);
-
-        return storeIntoDms(parent, fileName, bytes, contentType, user);
+        return result;
     }
 
     // ------------------------------------------------------------------ MKCOL
@@ -267,6 +280,10 @@ public class WebDavService {
         FolderAccess access = folderAccessService.accessFor(user.getId());
         Folder parent = resolveParentFolder(segments, access);
         String name = segments.get(segments.size() - 1);
+        folderAccessService.requireWriteAccess(access, parent);
+        if (findFileByExactFileName(parent.getId(), name).isPresent()) {
+            throw new BusinessException("a file already has this name");
+        }
         String newTagGroup = parent.getKind() == FolderKind.ROOT ? name : null;
         folderService.create(parent.getId(), name, name, null, newTagGroup, user.getId());
     }
@@ -280,18 +297,23 @@ public class WebDavService {
         }
         int principalId = user.getId();
         FolderAccess access = folderAccessService.accessFor(principalId);
-        ResolvedTarget target = resolveTarget(segments, principalId, access);
+        ResolvedTarget target = resolveTarget(segments, user, access);
         if (target == null) {
             throw new ResourceNotFoundException("resource not found");
         }
         if (target.isScratch()) {
+            folderAccessService.requireWriteAccess(access, target.parentFolder());
             scratchStore.delete(principalId, target.parentFolder().getId(), target.scratch().name());
             return;
         }
         if (target.isFolder()) {
             Folder folder = target.folder();
+            if (FolderService.isSystemFolder(folder)) {
+                throw new AccessDeniedException("system folders cannot be deleted");
+            }
+            folderAccessService.requireWriteAccess(access, target.parentFolder());
             boolean hasChildren = !folderRepository.findByParentIdOrderByNameAsc(folder.getId()).isEmpty()
-                    || !fileInfoRepository.findByFolderIdIn(List.of(folder.getId())).isEmpty();
+                    || fileInfoRepository.existsByFolderId(folder.getId());
             if (hasChildren) {
                 requireAuthority(user, PermissionEnum.REST_DELETE_FOLDER_TREE);
                 folderTreeDeleteService.deleteTree(folder.getId(), principalId);
@@ -302,6 +324,7 @@ public class WebDavService {
             return;
         }
         requireAuthority(user, PermissionEnum.REST_DELETE_FILE_INFO);
+        requireSingleFormat(target);
         fileService.deleteCompleteFileById(target.fileInfo().getId(), principalId);
     }
 
@@ -315,21 +338,44 @@ public class WebDavService {
         }
         int principalId = user.getId();
         FolderAccess access = folderAccessService.accessFor(principalId);
-        ResolvedTarget source = resolveTarget(sourceSegments, principalId, access);
+        ResolvedTarget source = resolveTarget(sourceSegments, user, access);
         if (source == null) {
             throw new ResourceNotFoundException("MOVE source not found");
         }
+        if (source.isFolder() && FolderService.isSystemFolder(source.folder())) {
+            throw new AccessDeniedException("system folders cannot be moved");
+        }
+        if (source.isScratch()) {
+            folderAccessService.requireWriteAccess(access, source.parentFolder());
+        } else if (!source.isFolder()) {
+            folderAccessService.requireWriteAccess(access, source.fileInfo());
+        }
         Folder destParent = resolveParentFolder(destSegments, access);
-        folderAccessService.requireWriteAccess(access, destParent);
         String destName = destSegments.get(destSegments.size() - 1);
+        if (!source.isFolder()) {
+            folderAccessService.requireWriteAccess(access, destParent);
+            if (WebDavScratchStore.isScratchName(destName)) {
+                if (source.parentFolder().getId().equals(destParent.getId())
+                        && sourceSegments.getLast().equalsIgnoreCase(destName)) {
+                    throw new BusinessException("source and destination are identical");
+                }
+                requireUploadTarget(destParent, destName,
+                        source.isScratch() ? source.scratch().size() : source.revision().getFileSize(), user);
+                if (!overwrite && scratchStore.find(principalId, destParent.getId(), destName).isPresent()) {
+                    throw new PreconditionFailedException("destination exists");
+                }
+            }
+        }
 
         // Case 1: Office backup step — DMS file moved to a scratch temp name (e.g., report.docx -> ~WRL0002.tmp).
         // Copy current revision bytes to user's private scratch instead of deleting/moving the real DMS file!
         if (!source.isFolder() && !source.isScratch() && WebDavScratchStore.isScratchName(destName)) {
+            requireAuthority(user, PermissionEnum.DOWNLOAD_FILE);
+            requireAuthority(user, PermissionEnum.SAVE_NEW_FILE_DETAILS);
             fileLockService.requireNotLockedByOther(source.fileInfo(), principalId);
             FileDownloadDTO dl = fileService.downloadFile(source.revision().getId(), principalId);
             try (InputStream in = dl.getResource().getInputStream()) {
-                scratchStore.putBytes(principalId, destParent.getId(), destName, in.readAllBytes());
+                scratchStore.putBytes(principalId, destParent.getId(), destName, readUpload(in));
             }
             return 201;
         }
@@ -337,6 +383,7 @@ public class WebDavService {
         // Case 2: Office commit step — Scratch temp file moved onto a real DMS file (e.g., ~WRL0001.tmp -> report.docx).
         // Commit bytes as ONE new DMS version (preserving file_info.id, external_id, history, and lock)!
         if (source.isScratch() && !WebDavScratchStore.isScratchName(destName)) {
+            requireUploadTarget(destParent, destName, source.scratch().size(), user);
             byte[] bytes = scratchStore.readBytes(principalId, source.parentFolder().getId(), source.scratch().name());
             Optional<FileInfo> existing = findFileByExactFileName(destParent.getId(), destName);
             if (existing.isPresent() && !overwrite) {
@@ -373,30 +420,19 @@ public class WebDavService {
             return 204;
         }
 
-        // Case 5: DMS File -> DMS File (move across folders; if renamed, create copy + move old to bin)
-        FileInfo srcFile = source.fileInfo();
-        String destBase = FileNames.withoutExtension(destName);
-        boolean sameParent = srcFile.getFolder().getId().equals(destParent.getId());
-        if (!sameParent && srcFile.getFileName().equals(destBase)) {
-            requireAuthority(user, PermissionEnum.REST_MOVE_FILE_INFO);
-            fileService.moveFile(srcFile.getId(), destParent.getId(), principalId);
-            return 204;
+        // A web move retains the file identity, all revisions, formats, locks and history.
+        // Never simulate a rename by copying one format and trashing the whole original.
+        requireAuthority(user, PermissionEnum.REST_MOVE_FILE_INFO);
+        requireSingleFormat(source);
+        if (!source.revision().getFileName().equalsIgnoreCase(destName)
+                || source.parentFolder().getId().equals(destParent.getId())) {
+            throw new BusinessException("file rename is not supported by the document store");
         }
-
-        // Rename of a DMS file: copy latest revision under new name and move original to bin.
-        Optional<FileInfo> existingDest = findFileByExactFileName(destParent.getId(), destName);
-        if (existingDest.isPresent() && !overwrite) {
-            throw new PreconditionFailedException("destination already exists and Overwrite: F");
+        if (findFileByExactFileName(destParent.getId(), destName).isPresent() && !overwrite) {
+            throw new PreconditionFailedException("destination exists");
         }
-        requireAuthority(user, PermissionEnum.REST_DELETE_FILE_INFO);
-        FileDownloadDTO dl = fileService.downloadFile(source.revision().getId(), principalId);
-        byte[] bytes;
-        try (InputStream in = dl.getResource().getInputStream()) {
-            bytes = in.readAllBytes();
-        }
-        PutResult stored = storeIntoDms(destParent, destName, bytes, dl.getContentType(), user);
-        fileService.deleteCompleteFileById(srcFile.getId(), principalId);
-        return stored.statusCode();
+        fileService.moveFile(source.fileInfo().getId(), destParent.getId(), principalId);
+        return 204;
     }
 
     // ------------------------------------------------------------------ COPY
@@ -410,7 +446,7 @@ public class WebDavService {
         requireAuthority(user, PermissionEnum.DOWNLOAD_FILE);
         int principalId = user.getId();
         FolderAccess access = folderAccessService.accessFor(principalId);
-        ResolvedTarget source = resolveTarget(sourceSegments, principalId, access);
+        ResolvedTarget source = resolveTarget(sourceSegments, user, access);
         if (source == null || source.isFolder()) {
             throw new ResourceNotFoundException("COPY source file not found");
         }
@@ -422,6 +458,8 @@ public class WebDavService {
             throw new PreconditionFailedException("destination already exists and Overwrite: F");
         }
 
+        requireUploadTarget(destParent, destName,
+                source.isScratch() ? source.scratch().size() : source.revision().getFileSize(), user);
         byte[] bytes;
         String contentType;
         if (source.isScratch()) {
@@ -430,7 +468,7 @@ public class WebDavService {
         } else {
             FileDownloadDTO dl = fileService.downloadFile(source.revision().getId(), principalId);
             try (InputStream in = dl.getResource().getInputStream()) {
-                bytes = in.readAllBytes();
+                bytes = readUpload(in);
             }
             contentType = dl.getContentType();
         }
@@ -452,12 +490,13 @@ public class WebDavService {
         int effectiveSeconds = timeoutSeconds != null && timeoutSeconds > 0
                 ? Math.min(timeoutSeconds, 86400) : properties.defaultLockSeconds();
 
-        ResolvedTarget target = resolveTarget(segments, principalId, access);
+        ResolvedTarget target = resolveTarget(segments, user, access);
         if (target == null) {
             // Office/Windows sometimes LOCKs a scratch or new file path before PUT.
             Folder parent = resolveParentFolder(segments, access);
             folderAccessService.requireWriteAccess(access, parent);
             String name = segments.get(segments.size() - 1);
+            requireUploadTarget(parent, name, 0, user);
             String token = scratchStore.lock(principalId, parent.getId(), name);
             return new LockResult(new WebDavXml.ActiveLock(token, user.getUsername(), effectiveSeconds, href), true);
         }
@@ -479,19 +518,19 @@ public class WebDavService {
     @Transactional
     public void unlock(List<String> segments, String lockTokenHeader, UserDetailsImpl user) {
         if (segments.isEmpty()) {
-            return;
+            throw new InvalidDataException("cannot unlock root collection");
         }
         requireAuthority(user, PermissionEnum.CHECK_OUT_FILE);
         int principalId = user.getId();
         FolderAccess access = folderAccessService.accessFor(principalId);
-        ResolvedTarget target = resolveTarget(segments, principalId, access);
-        if (target == null) {
-            Folder parent = resolveParentFolder(segments, access);
-            scratchStore.unlock(principalId, parent.getId(), segments.get(segments.size() - 1));
-            return;
-        }
-        if (target.isScratch()) {
-            scratchStore.unlock(principalId, target.parentFolder().getId(), target.scratch().name());
+        ResolvedTarget target = resolveTarget(segments, user, access);
+        if (target == null || target.isScratch()) {
+            Folder parent = target == null ? resolveParentFolder(segments, access) : target.parentFolder();
+            folderAccessService.requireWriteAccess(access, parent);
+            if (!scratchStore.unlock(principalId, parent.getId(), segments.getLast(),
+                    WebDavXml.extractLockToken(lockTokenHeader))) {
+                throw new PreconditionFailedException("lock token mismatch");
+            }
             return;
         }
         if (target.isFolder()) {
@@ -506,13 +545,83 @@ public class WebDavService {
                     "file is locked by another user", "file.lock.heldByOther", status.lockedByUsername());
         }
         String sentToken = WebDavXml.extractLockToken(lockTokenHeader);
-        if (sentToken != null && status.lockToken() != null && !sentToken.equals(status.lockToken())) {
+        if (sentToken == null || !sentToken.equals(status.lockToken())) {
             throw new PreconditionFailedException("lock token mismatch");
         }
         fileLockService.checkIn(target.fileInfo().getId(), principalId);
     }
 
     // ------------------------------------------------------------------ internals
+
+    // One DAV path selects a format. Whole-file operations would also affect its siblings.
+    private static void requireSingleFormat(ResolvedTarget target) {
+        String extension = target.revision().getFileExtension();
+        if (target.fileInfo().getFileDetailsList().stream()
+                .anyMatch(detail -> !extension.equalsIgnoreCase(detail.getFileExtension()))) {
+            throw new BusinessException("manage multi-format documents in the web explorer");
+        }
+    }
+
+    private boolean canUseScratch(UserDetailsImpl user, FolderAccess access, Folder folder) {
+        return hasAnyAuthority(user, PermissionEnum.SAVE_NEW_FILE, PermissionEnum.SAVE_NEW_FILE_DETAILS)
+                && folderAccessService.allowsWrite(access, folder);
+    }
+
+    private List<WebDavScratchStore.ScratchEntry> visibleScratch(UserDetailsImpl user, FolderAccess access, Folder folder) {
+        if (!canUseScratch(user, access, folder)) return List.of();
+        return scratchStore.listForFolder(user.getId(), folder.getId());
+    }
+
+    /** Validate Windows placeholders and temp files before creating anything on disk. */
+    private void requireUploadTarget(Folder folder, String name, long size, UserDetailsImpl user) {
+        if (!FolderService.acceptsFiles(folder)) {
+            throw new AccessDeniedException("folder does not accept files");
+        }
+        if (folderRepository.findByParentIdAndNameIgnoreCase(folder.getId(), name).isPresent()) {
+            throw new BusinessException("a folder already has this name");
+        }
+        if (WebDavScratchStore.isScratchName(name)) {
+            requireAnyAuthority(user, PermissionEnum.SAVE_NEW_FILE, PermissionEnum.SAVE_NEW_FILE_DETAILS);
+        } else {
+            if (!ValidationUtil.checkCorrectFileName(name)) {
+                throw new InvalidDataException("invalid file name");
+            }
+            var existing = fileInfoRepository.findByFolderIdAndFileNameWithDetails(folder.getId(), FileNames.withoutExtension(name));
+            requireAuthority(user, existing.isPresent() ? PermissionEnum.SAVE_NEW_FILE_DETAILS : PermissionEnum.SAVE_NEW_FILE);
+            uploadPolicy.requireAllowed(user.getId(), name, Math.max(0, size));
+        }
+        if (size > uploadPolicy.serverCapBytes()) throw new UploadTooLarge();
+    }
+
+    static final class UploadTooLarge extends RuntimeException {}
+
+    private byte[] readUpload(InputStream in) throws IOException {
+        long cap = uploadPolicy.serverCapBytes();
+        byte[] buffer = new byte[16384];
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        for (int n; (n = in.read(buffer)) != -1;) {
+            if ((long) out.size() + n > cap) throw new UploadTooLarge();
+            out.write(buffer, 0, n);
+        }
+        return out.toByteArray();
+    }
+
+    /** A property update is an Office compatibility acknowledgement, never a metadata write. */
+    public void checkPropertyTarget(List<String> segments, UserDetailsImpl user) {
+        FolderAccess access = folderAccessService.accessFor(user.getId());
+        ResolvedTarget target = resolveTarget(segments, user, access);
+        if (target == null) throw new ResourceNotFoundException("property target not found");
+        if (target.isFolder()) {
+            requireAuthority(user, PermissionEnum.REST_RENAME_FOLDER);
+            if (FolderService.isSystemFolder(target.folder())) throw new AccessDeniedException("system folder");
+            folderAccessService.requireWriteAccess(access, target.folder());
+        } else {
+            folderAccessService.requireWriteAccess(access, target.parentFolder());
+            if (!target.isScratch()) {
+                requireAnyAuthority(user, PermissionEnum.SAVE_NEW_FILE_DETAILS, PermissionEnum.REST_UPDATE_FILE_INFO_DESCRIPTION);
+            }
+        }
+    }
 
     private PutResult storeIntoDms(Folder parent, String fileName, byte[] bytes,
                                    String contentType, UserDetailsImpl user) {
@@ -525,7 +634,7 @@ public class WebDavService {
         if (existing.isPresent()) {
             requireAuthority(user, PermissionEnum.SAVE_NEW_FILE_DETAILS);
             FileInfo fileInfo = existing.get();
-            List<FileDetails> revs = fileDetailsRepository.findByFileInfoIdIn(List.of(fileInfo.getId()));
+            List<FileDetails> revs = fileInfo.getFileDetailsList();
             FileDetails latest = revs.stream()
                     .max(Comparator.comparingInt(FileDetails::getVersion).thenComparingInt(FileDetails::getId))
                     .orElseThrow(() -> new BusinessException("existing file has no revisions"));
@@ -566,27 +675,24 @@ public class WebDavService {
     private int addVisibleChildFolders(List<WebDavXml.ResourceProp> out, Folder parent,
                                        List<String> parentSegments, FolderAccess access, int limit) {
         int remaining = limit;
-        for (Folder child : folderRepository.findByParentIdOrderByNameAsc(parent.getId())) {
-            if (remaining <= 0) {
-                break;
+        for (int page = 0; remaining > 0; page++) {
+            var children = folderLevels.childrenOf(parent, access, "", page, limit);
+            for (Folder child : children) {
+                if (remaining == 0) break;
+                List<String> segs = appendSegment(parentSegments, child.getName());
+                out.add(collectionProp(WebDavXml.encodeHref(MOUNT, segs, true), child.getName(),
+                        child.getCreatedAt(), child.getUpdatedAt()));
+                remaining--;
             }
-            if (child.getPath() == null || child.getPath().startsWith("/0/")) {
-                continue;
-            }
-            if (!access.visible(child.getPath())) {
-                continue;
-            }
-            List<String> segs = appendSegment(parentSegments, child.getName());
-            out.add(collectionProp(WebDavXml.encodeHref(MOUNT, segs, true), child.getName(),
-                    child.getCreatedAt(), child.getUpdatedAt()));
-            remaining--;
+            if (!children.hasNext()) break;
         }
         return remaining;
     }
 
     private int addVisibleFolderFiles(List<WebDavXml.ResourceProp> out, Folder folder,
                                       List<String> folderSegments, int principalId, int limit) {
-        List<FileInfo> files = fileInfoRepository.findByFolderIdIn(List.of(folder.getId()));
+        List<FileInfo> files = fileInfoRepository.findByFolderId(folder.getId(),
+                PageRequest.of(0, limit, Sort.by("fileName", "id"))).getContent();
         if (files.isEmpty()) {
             return limit;
         }
@@ -625,9 +731,9 @@ public class WebDavService {
 
     private WebDavXml.ResourceProp fileProp(List<String> segments, FileInfo fi, FileDetails rev, int principalId) {
         String href = WebDavXml.encodeHref(MOUNT, segments, false);
-        FileLockDTO lockDto = fileLockService.statusOf(fi.getId(), principalId);
+        FileLockDTO lockDto = fileLockService.viewOf(fi, principalId);
         WebDavXml.ActiveLock activeLock = null;
-        if (lockDto.locked() && lockDto.lockToken() != null) {
+        if (lockDto.heldByCurrentUser() && lockDto.lockToken() != null) {
             long sec = lockDto.expiresAt() == null ? properties.defaultLockSeconds()
                     : Math.max(60L, Duration.between(Instant.now(clock), lockDto.expiresAt()).getSeconds());
             activeLock = new WebDavXml.ActiveLock(lockDto.lockToken(), lockDto.lockedByUsername(), sec, href);
@@ -649,7 +755,7 @@ public class WebDavService {
             String seg = segments.get(i);
             Folder next = folderRepository.findByParentIdAndNameIgnoreCase(current.getId(), seg)
                     .orElseThrow(() -> new ResourceNotFoundException("parent folder not found: " + seg));
-            if (!access.visible(next.getPath())) {
+            if (!folderAccessService.visibleInExplorer(access, next)) {
                 throw new AccessDeniedException("no access to folder: " + seg);
             }
             current = next;
@@ -657,7 +763,7 @@ public class WebDavService {
         return current;
     }
 
-    private ResolvedTarget resolveTarget(List<String> segments, int principalId, FolderAccess access) {
+    private ResolvedTarget resolveTarget(List<String> segments, UserDetailsImpl user, FolderAccess access) {
         Folder current = folderService.root();
         for (int i = 0; i < segments.size(); i++) {
             String seg = segments.get(i);
@@ -665,7 +771,7 @@ public class WebDavService {
             Optional<Folder> childFolder = folderRepository.findByParentIdAndNameIgnoreCase(current.getId(), seg);
             if (childFolder.isPresent()) {
                 Folder f = childFolder.get();
-                if (!access.visible(f.getPath())) {
+                if (!folderAccessService.visibleInExplorer(access, f)) {
                     return null;
                 }
                 if (last) {
@@ -677,21 +783,18 @@ public class WebDavService {
             if (!last) {
                 return null;
             }
-            // Check user's private scratch area first for temp/0-byte placeholders
-            Optional<WebDavScratchStore.ScratchEntry> scratch = scratchStore.find(principalId, current.getId(), seg);
-            if (scratch.isPresent()) {
-                return ResolvedTarget.ofScratch(current, scratch.get());
-            }
-            // Otherwise resolve DMS file + format inside current folder
             if (!access.canRead(current.getPath())) {
                 return null;
             }
             Optional<FileInfo> fi = findFileByExactFileName(current.getId(), seg);
             if (fi.isEmpty()) {
-                return null;
+                if (!canUseScratch(user, access, current)) return null;
+                Folder parent = current;
+                return scratchStore.find(user.getId(), parent.getId(), seg)
+                        .map(entry -> ResolvedTarget.ofScratch(parent, entry)).orElse(null);
             }
             String ext = extensionOf(seg);
-            Optional<FileDetails> rev = fileDetailsRepository.findByFileInfoIdIn(List.of(fi.get().getId())).stream()
+            Optional<FileDetails> rev = fi.get().getFileDetailsList().stream()
                     .filter(fd -> fd.getFileExtension().equalsIgnoreCase(ext))
                     .max(Comparator.comparingInt(FileDetails::getVersion).thenComparingInt(FileDetails::getId));
             Folder parentFolder = current;
@@ -708,7 +811,7 @@ public class WebDavService {
         String baseName = fileName.substring(0, dot);
         String ext = fileName.substring(dot + 1);
         return fileInfoRepository.findByFolderIdAndFileNameWithDetails(folderId, baseName)
-                .filter(fi -> fileDetailsRepository.findByFileInfoIdIn(List.of(fi.getId())).stream()
+                .filter(fi -> fi.getFileDetailsList().stream()
                         .anyMatch(fd -> fd.getFileExtension().equalsIgnoreCase(ext)));
     }
 
@@ -730,11 +833,19 @@ public class WebDavService {
     }
 
     private static void requireAuthority(UserDetailsImpl user, PermissionEnum required) {
-        boolean ok = user.getAuthorities().stream().anyMatch(a ->
-                required.name().equals(a.getAuthority()) || PermissionEnum.ADMIN.name().equals(a.getAuthority()));
-        if (!ok) {
-            throw new AccessDeniedException("missing permission " + required.name());
+        requireAnyAuthority(user, required);
+    }
+
+    private static void requireAnyAuthority(UserDetailsImpl user, PermissionEnum... required) {
+        if (!hasAnyAuthority(user, required)) {
+            throw new AccessDeniedException("missing WebDAV operation permission");
         }
+    }
+
+    private static boolean hasAnyAuthority(UserDetailsImpl user, PermissionEnum... required) {
+        return user.getAuthorities().stream().anyMatch(a ->
+                PermissionEnum.ADMIN.name().equals(a.getAuthority())
+                        || java.util.Arrays.stream(required).anyMatch(p -> p.name().equals(a.getAuthority())));
     }
 
     private record ResolvedTarget(Folder parentFolder, Folder folder, FileInfo fileInfo,
