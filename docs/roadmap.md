@@ -52,6 +52,10 @@ deployment guide. The one-off page of 2.16.1 is gone. Alongside: watch `/setting
 host, and once the backfill is done measure the tables and look at the failures - what decides whether 11.4 (the
 lexicon gate) is wanted.
 
+**Planned for large files** (no release assigned) — [13.21](#1321-large-file-transfers)
+brings bounded-memory transfers to WebDAV and IMS, then considers resumable uploads for the web and API.
+[13.22](#1322-upload-size-limits-by-channel) adds optional per-channel limits under the server ceiling.
+
 **Planned on 2026-12-17**, two requests written up, no code: **the IMS specification** - audit and corrective
 action first, linked to the documents stored here, then the rest of an integrated management system - as Phase 8
 widened, with a gap analysis from the code and an order ([8.11 - 8.23](#811-the-ims-specification-of-2026-12-17));
@@ -5619,6 +5623,61 @@ request leaving no delivery; a payload carrying no metadata value.
 
 **Size**: step 0 - a day with the person who writes the n8n workflow; step 1 - 3-4 days; step 2 - 2-3 days; step 3 -
 a day, on top of 13.3.
+
+### 13.21 Large file transfers
+
+**Planned.** WebDAV currently buffers entire files in memory in `WebDavService.readUpload` and parts of
+the Office scratch workflow. Several IMS handlers also call `MultipartFile.getBytes()`. Raising the
+server limit alone cannot make these paths handle a 5 GiB file. A Java byte array cannot hold it.
+
+1. **Share the existing upload infrastructure.** Extract the reusable parts of v2's `SpooledRequestBody`
+   for WebDAV PUT, COPY, Office temporary files and MOVE operations that commit a new revision. Stream
+   scratch reads too. Preserve zero-byte Explorer placeholders, private scratch ownership, Office locks
+   and a single revision per completed save. Keep ordinary moves as metadata operations.
+2. **Keep the network transfer outside the database transaction.** Check authorization and declared
+   length first. Stream to private temporary storage with a bounded buffer and a 64-bit byte counter,
+   enforcing the limit even without a reliable Content-Length. Before commit, recheck permissions,
+   folder and class grants, IMS protection, quota, upload policy, locks and the target revision.
+   Use the existing FileService and StorageWriter path for validation, checksum, history and events.
+3. **Bound temporary storage.** Account for concurrent uploads, per-user usage and free disk space.
+   Clean up on completion, disconnect, rejection or rollback. Recover abandoned files after restart
+   without removing active transfers. A failed transfer must leave the previous version intact.
+4. **Separate IMS storage from processing.** Stream evidence, attachments and controlled documents.
+   Set independent processing limits for Word templates, signing and Excel parsing, including expanded
+   document size and memory consumption.
+5. **Later, resumable uploads for the web and API.** Evaluate reuse of S3 multipart staging. Support
+   owner-bound sessions, retryable parts, progress, expiry, cancellation and idempotent completion.
+   Recheck authorization and total size when assembling the file. Publish one revision and one set of
+   events. Standard WebDAV clients can continue to use PUT.
+
+**Acceptance.** Exercise new files, replacements, copies and concurrent transfers across the 2 GiB and
+4 GiB boundaries, including a 5 GiB file on a capable client. Measure heap, temporary disk and database
+connection use during slow uploads. Test disconnects, disk exhaustion, restart, permission revocation
+and competing edits. Verify checksums and the absence of partial revisions or duplicate webhooks.
+Test Windows Explorer and Office separately. Document Windows WebClient, proxy and timeout limits.
+
+### 13.22 Upload size limits by channel
+
+**Planned after 13.21.** Allow administrators to lower the maximum file size independently for the
+web UI, REST v1, REST v2, WebDAV, S3 and IMS. Each unset channel inherits the global file ceiling.
+Existing installations retain their current limits until an override is configured.
+
+* Resolve the channel on the server from the trusted entry point. Carry it through shared services,
+  internal copies, Office saves and multipart completion. A client cannot select a more permissive
+  channel by supplying a header or form field.
+* Centralize the decision in the upload policy. The effective file limit is the smallest of the global
+  ceiling, the channel limit and the existing effective limit for the file type and acting user or
+  API key. Keep existing role combination rules. Apply channel ceilings to administrators too.
+  Folder quotas, denied file types and IMS processing limits still apply independently.
+* Apply the limit to the complete file, including the sum of S3 or resumable upload parts. Check both
+  declared and received sizes. Keep HTTP request limits separate and allow room for multipart overhead.
+  Show the effective limit and its source to administrators. Audit changes and give users a clear
+  size error in the format expected by their client.
+
+**Example for tests only.** With a 5 GiB global ceiling, S3 could inherit 5 GiB, the web UI allow
+1 GiB and WebDAV 500 MiB. A user limited to 100 MiB for PDF still gets at most 100 MiB on all three.
+Test each channel at the limit and one byte above it, including omitted lengths, multipart completion,
+new revisions, stricter API keys and installations with no overrides.
 
 ---
 
