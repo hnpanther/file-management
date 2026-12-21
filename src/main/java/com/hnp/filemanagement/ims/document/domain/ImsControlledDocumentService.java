@@ -882,6 +882,31 @@ public class ImsControlledDocumentService {
         if (!"PENDING_IMS_CHECK".equals(rev.getStatus())) {
             throw new BusinessException("only PENDING_IMS_CHECK revisions can be submitted for review — send draft to IMS manager first");
         }
+        List<ApproverSpec> validSpecs = new ArrayList<>();
+        if (approvers != null) {
+            for (ApproverSpec spec : approvers) {
+                if (spec != null && spec.approverUserId() > 0) {
+                    int stage = Math.max(1, spec.stageNumber());
+                    String rule = "ANY".equalsIgnoreCase(spec.stageRule()) ? "ANY" : "ALL";
+                    validSpecs.add(new ApproverSpec(spec.approverUserId(), spec.roleLabel(), stage, rule));
+                }
+            }
+        }
+        if (validSpecs.isEmpty() && !identityPort.isAdmin(principalId)) {
+            throw new InvalidDataException("A reviewer is required", "ims.error.reviewerRequired");
+        }
+        Map<Integer, String> stageRules = new LinkedHashMap<>();
+        Map<Integer, Set<Integer>> stageMembers = new LinkedHashMap<>();
+        for (ApproverSpec spec : validSpecs) {
+            String rule = stageRules.putIfAbsent(spec.stageNumber(), spec.stageRule());
+            if ((rule != null && !rule.equals(spec.stageRule()))
+                    || !stageMembers.computeIfAbsent(spec.stageNumber(), ignored -> new HashSet<>()).add(spec.approverUserId())) {
+                throw new InvalidDataException("Inconsistent approval stage", "ims.error.invalidStage");
+            }
+        }
+        validSpecs.sort(Comparator.comparingInt(ApproverSpec::stageNumber));
+        int minStage = validSpecs.stream().mapToInt(ApproverSpec::stageNumber).min().orElse(1);
+
         String fromStatus = rev.getStatus();
         String normalizedMode = "PARALLEL".equalsIgnoreCase(approvalMode) ? "PARALLEL" : "SEQUENTIAL";
         List<ImsDocumentApprovalStep> priorSteps =
@@ -897,28 +922,6 @@ public class ImsControlledDocumentService {
         // Close pooled IMS-check tasks for all IMS managers now that one manager launched the review cycle.
         workTaskService.closeOpenTasksBySubjectAndKind(SUBJECT_TYPE, doc.getId(), TASK_KIND_IMS_CHECK,
                 true, "سند به چرخه تأیید (IN_REVIEW) ارسال شد", principalId);
-
-        List<ApproverSpec> validSpecs = new ArrayList<>();
-        if (approvers != null) {
-            for (ApproverSpec spec : approvers) {
-                if (spec != null && spec.approverUserId() > 0) {
-                    int stage = Math.max(1, spec.stageNumber());
-                    String rule = "ANY".equalsIgnoreCase(spec.stageRule()) ? "ANY" : "ALL";
-                    validSpecs.add(new ApproverSpec(spec.approverUserId(), spec.roleLabel(), stage, rule));
-                }
-            }
-        }
-        Map<Integer, String> stageRules = new LinkedHashMap<>();
-        Map<Integer, Set<Integer>> stageMembers = new LinkedHashMap<>();
-        for (ApproverSpec spec : validSpecs) {
-            String rule = stageRules.putIfAbsent(spec.stageNumber(), spec.stageRule());
-            if ((rule != null && !rule.equals(spec.stageRule()))
-                    || !stageMembers.computeIfAbsent(spec.stageNumber(), ignored -> new HashSet<>()).add(spec.approverUserId())) {
-                throw new InvalidDataException("Inconsistent approval stage", "ims.error.invalidStage");
-            }
-        }
-        validSpecs.sort(Comparator.comparingInt(ApproverSpec::stageNumber));
-        int minStage = validSpecs.stream().mapToInt(ApproverSpec::stageNumber).min().orElse(1);
 
         Instant now = Instant.now(clock);
         int order = 1;
@@ -1240,7 +1243,7 @@ public class ImsControlledDocumentService {
         ImsControlledDocument doc = lockDocument(docExternalId);
         ImsDocumentRevision rev = requireRevision(doc, revExternalId);
         requirePreviousPublication(doc);
-        if (!"IN_REVIEW".equals(rev.getStatus()) && !"PENDING_IMS_CHECK".equals(rev.getStatus())
+        if (!"IN_REVIEW".equals(rev.getStatus())
                 && !("DRAFT".equals(rev.getStatus()) && identityPort.isAdmin(principalId))) {
             throw new BusinessException("revision cannot be approved from status " + rev.getStatus());
         }
@@ -1249,6 +1252,9 @@ public class ImsControlledDocumentService {
                 .stream()
                 .filter(st -> !"REPLACED".equals(st.getStatus()) && !"REMOVED".equals(st.getStatus()) && !"SKIPPED".equals(st.getStatus()))
                 .toList();
+        if (active.isEmpty() && !identityPort.isAdmin(principalId)) {
+            throw new InvalidDataException("A reviewer is required", "ims.error.reviewerRequired");
+        }
         boolean hasUnapproved = active.stream().anyMatch(st -> !"APPROVED".equals(st.getStatus()));
         if (hasUnapproved) {
             throw new BusinessException("all assigned approvers must approve (or be removed/replaced) before finalizing approval");

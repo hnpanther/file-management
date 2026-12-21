@@ -113,7 +113,7 @@
                                 <span>تولید نسخه نهایی Word با امضای تأییدکنندگان</span>
                             </button>
                         </form>
-                        <form th:if="${r.status() == 'IN_REVIEW' and (r.approvalSteps().isEmpty() or r.allActiveStepsApproved())}"
+                        <form th:if="${r.status() == 'IN_REVIEW' and (r.allActiveStepsApproved() or (r.approvalSteps().isEmpty() and #authorization.expression('hasAuthority(''ADMIN'')')))}"
                               sec:authorize="hasAuthority('IMS_DOCUMENT_PUBLISH') || hasAuthority('ADMIN')"
                               th:action="@{/ims/documents/{d}/revisions/{r}/approve(d=${doc.externalId()},r=${r.externalId()})}"
                               method="post" class="inline">

@@ -11,6 +11,8 @@ import com.hnp.filemanagement.folder.domain.FolderAccess;
 import com.hnp.filemanagement.folder.domain.FolderAccessService;
 import com.hnp.filemanagement.folder.persistence.FolderRepository;
 import com.hnp.filemanagement.identity.domain.FixedRole;
+import com.hnp.filemanagement.identity.bootstrap.DataInitializer;
+import com.hnp.filemanagement.identity.security.UserDetailsServiceImpl;
 import com.hnp.filemanagement.identity.domain.Permission;
 import com.hnp.filemanagement.identity.domain.PermissionEnum;
 import com.hnp.filemanagement.identity.domain.Role;
@@ -77,6 +79,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class ImsWorkflowFixesTest extends DatabaseSupport {
 
     @Autowired private MockMvc mockMvc;
+    @Autowired private DataInitializer initializer;
+    @Autowired private UserDetailsServiceImpl userDetailsService;
     @Autowired private ImsControlledDocumentService documentService;
     @Autowired private OrgUnitService orgUnitService;
     @Autowired private AppSettingService appSettingService;
@@ -101,6 +105,88 @@ class ImsWorkflowFixesTest extends DatabaseSupport {
     private User approver2B;
     private OrgUnitService.OrgUnitDTO unit;
     private int imsRootId;
+
+    @Test
+    @DisplayName("Seeded USER plus IMS_MANAGER can coordinate IMS without platform administration or direct DMS access")
+    void combinedFixedRolesRespectBusinessBoundaries() throws Exception {
+        initializer.initialize();
+        Role base = roleRepository.findByRoleNameIgnoreCase("USER").orElseThrow();
+        Role coordinator = roleRepository.findByRoleNameIgnoreCase("IMS_MANAGER").orElseThrow();
+        User manager = TestData.user();
+        manager.setRoles(Set.of(base, coordinator));
+        manager.setOrgUnitId(unit.id());
+        userRepository.saveAndFlush(manager);
+        var principal = userDetailsService.loadUserByUsername(manager.getUsername());
+        var expected = EnumSet.copyOf(FixedRole.USER.permissions());
+        expected.addAll(FixedRole.IMS_MANAGER.permissions());
+        assertThat(principal.getAuthorities()).extracting(a -> a.getAuthority())
+                .containsExactlyInAnyOrderElementsOf(expected.stream().map(Enum::name).toList());
+        var auth = user(principal);
+        for (String page : List.of("/ims", "/ims/inbox", "/ims/documents", "/ims/approved-documents",
+                "/ims/templates", "/ims/audits", "/ims/capa", "/ims/settings/org-units",
+                "/ims/settings/standards", "/ims/settings/lookups")) {
+            mockMvc.perform(get(page).with(auth)).andExpect(status().isOk());
+        }
+        for (String page : List.of("/roles", "/roles/create", "/users", "/settings/general",
+                "/settings/webhooks", "/settings/folder-webhooks")) {
+            mockMvc.perform(get(page).with(auth)).andExpect(status().isForbidden());
+        }
+        long count = roleRepository.count();
+        mockMvc.perform(post("/roles").param("roleName", "UNAUTHORIZED").with(csrf()).with(auth))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/roles/{id}/copy", coordinator.getId()).param("newRoleName", "UNAUTHORIZED")
+                .with(csrf()).with(auth)).andExpect(status().isForbidden());
+        assertThat(roleRepository.count()).isEqualTo(count);
+        mockMvc.perform(post("/ims/settings/org-units/{id}/toggle", unit.id()).param("name", unit.name())
+                .param("active", "false").with(csrf()).with(auth))
+                .andExpect(status().isForbidden());
+        Folder root = folderRepository.findById(imsRootId).orElseThrow();
+        var access = folderAccessService.accessFor(manager.getId());
+        assertThat(access.canRead(root.getPath())).isFalse();
+        assertThat(access.canWrite(root.getPath())).isFalse();
+        assertThatThrownBy(() -> folderAccessService.requireWriteAccess(access, root))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    @DisplayName("A USER submits to a dual-role manager who may start review but cannot replace the author's file")
+    void combinedManagerCoordinatesAnotherUnitsDraft() throws Exception {
+        initializer.initialize();
+        Role base = roleRepository.findByRoleNameIgnoreCase("USER").orElseThrow();
+        Role coordinator = roleRepository.findByRoleNameIgnoreCase("IMS_MANAGER").orElseThrow();
+        User manager = TestData.user();
+        manager.setRoles(Set.of(base, coordinator));
+        userRepository.save(manager);
+        User author = TestData.user();
+        author.setRoles(Set.of(base));
+        author.setOrgUnitId(unit.id());
+        userRepository.saveAndFlush(author);
+        var auth = user(userDetailsService.loadUserByUsername(manager.getUsername()));
+        byte[] bytes = docxTemplateEngine.createSimpleRtlDocx("Test", "v1", Map.of("a", "b"), null, null);
+        var doc = documentService.createWithUpload("WI", null, "Production", unit.id(),
+                "production.docx", DocxTemplateEngine.DOCX_CONTENT_TYPE, bytes, 12,
+                ImsConfidentiality.ORDINARY, author.getId());
+        var rev = documentService.listRevisions(doc.externalId(), author.getId()).getFirst();
+        mockMvc.perform(get("/ims/documents/{id}", doc.externalId()).with(auth)).andExpect(status().isOk());
+        assertThatThrownBy(() -> documentService.updateDraftRevisionWithUpload(doc.externalId(), rev.externalId(),
+                null, "changed.docx", DocxTemplateEngine.DOCX_CONTENT_TYPE, bytes, "edit", manager.getId()))
+                .isInstanceOf(AccessDeniedException.class);
+        documentService.sendDraftToImsCheck(doc.externalId(), rev.externalId(), "check", author.getId());
+        assertThat(documentService.listDocumentInboxItemsForUser(manager.getId()))
+                .anyMatch(item -> item.documentExternalId().equals(doc.externalId()));
+        assertThatThrownBy(() -> documentService.approveRevision(doc.externalId(), rev.externalId(),
+                "premature", manager.getId())).isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> documentService.submitRevisionForReview(doc.externalId(), rev.externalId(),
+                manager.getId())).isInstanceOf(InvalidDataException.class);
+        documentService.submitRevisionForReview(doc.externalId(), rev.externalId(), "SEQUENTIAL",
+                List.of(new ImsControlledDocumentService.ApproverSpec(approver1A.getId(), "review", 1, "ALL")),
+                manager.getId());
+        var step = documentService.listPendingApprovalsForUser(approver1A.getId()).getFirst();
+        assertThatThrownBy(() -> documentService.decideApprovalStep(doc.externalId(), rev.externalId(),
+                step.stepExternalId(), true, "not assigned", manager.getId())).isInstanceOf(AccessDeniedException.class);
+        assertThat(documentService.listRevisions(doc.externalId(), manager.getId()).getFirst().status())
+                .isEqualTo("IN_REVIEW");
+    }
 
     @BeforeEach
     void setUp() {

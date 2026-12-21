@@ -150,6 +150,9 @@ DRAFT ──▶ PENDING_IMS_CHECK ──▶ IN_REVIEW (Stage 1 ──▶ Stage 2
    * **Configures Multi-Stage Approvals and Launches `IN_REVIEW`** using the stage-grouped builder (Stage 1..N, each
      stage supporting multiple approvers and per-stage `ALL` / `ANY` rule) — closing the pooled `DOCUMENT_IMS_CHECK`
      tasks for all IMS Managers and activating Stage 1 approvers.
+   * Direct approval during `PENDING_IMS_CHECK` is refused. A coordinator must assign at least one reviewer
+     before launching a cycle. Removing all reviewers does not allow a coordinator to approve an empty cycle.
+     The existing administrative exception for an empty `IN_REVIEW` cycle is restricted to `ADMIN`.
 4. Once all approval stages complete, the revision moves to `APPROVED` (not yet `EFFECTIVE`), and **every active IMS
    Publisher/Manager** (`IMS_DOCUMENT_PUBLISH` / `ADMIN`) receives a `DOCUMENT_FINALIZE` task in their Task Inbox plus
    a notification. When any IMS Manager finalizes (`publishRevision` → `EFFECTIVE`), all pooled `DOCUMENT_FINALIZE`
