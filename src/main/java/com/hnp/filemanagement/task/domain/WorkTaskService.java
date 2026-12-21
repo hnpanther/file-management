@@ -145,6 +145,10 @@ public class WorkTaskService {
         for (var task : assigned) {
             if (retained.contains(task)) continue;
             cancelExternally(task.getId(), "تغییر دسترسی مسئول سند", event.actorId());
+            if ("DOCUMENT_IMS_CHECK".equals(task.getKind())) {
+                notificationService.retirePooledRequests(task.getSubjectType(), task.getSubjectId(),
+                        NotificationKind.DOCUMENT_RETURNED, Set.of(event.userId()));
+            }
             notificationService.retirePooledRequests(task.getSubjectType(), task.getSubjectId(),
                     "DOCUMENT_FINALIZE".equals(task.getKind()) ? NotificationKind.DOCUMENT_APPROVED
                             : NotificationKind.DOCUMENT_REVIEW_REQUESTED, Set.of(event.userId()));
@@ -449,6 +453,8 @@ public class WorkTaskService {
         if ("DOCUMENT_IMS_CHECK".equals(kind)) {
             notificationService.retirePooledRequests(subjectType, subjectId,
                     NotificationKind.DOCUMENT_REVIEW_REQUESTED, recipients);
+            notificationService.retirePooledRequests(subjectType, subjectId,
+                    NotificationKind.DOCUMENT_RETURNED, recipients);
         } else if ("DOCUMENT_FINALIZE".equals(kind)) {
             notificationService.retirePooledRequests(subjectType, subjectId, NotificationKind.DOCUMENT_APPROVED, recipients);
         }

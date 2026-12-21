@@ -25,6 +25,10 @@ public class ImsRecordEventService {
     public record EventDTO(int id, String command, String fromState, String toState,
                            int actorUserId, String actorName, String reason,
                            String changesJson, Instant createdAt) {
+        public String revisionLabel() {
+            return changesJson == null ? "" : JSON.readTree(changesJson).path("revision").asString("");
+        }
+
         public String persianStatus() {
             if ("APPROVER_RETURNED".equals(command)) return "برگشت برای بررسی مسئول IMS";
             if ("APPROVER_APPROVED".equals(command)) return "تأیید توسط بررسی‌کننده";

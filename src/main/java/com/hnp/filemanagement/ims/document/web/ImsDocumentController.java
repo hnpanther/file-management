@@ -4,7 +4,6 @@ import com.hnp.filemanagement.identity.security.UserDetailsImpl;
 import com.hnp.filemanagement.ims.ImsFeatureGuard;
 import com.hnp.filemanagement.ims.core.domain.ImsConfidentiality;
 import com.hnp.filemanagement.ims.core.domain.ImsExcelExportService;
-import com.hnp.filemanagement.ims.core.domain.ImsRecordEventService;
 import com.hnp.filemanagement.ims.core.domain.OrgUnitService;
 import com.hnp.filemanagement.ims.core.web.ImsPagination;
 import com.hnp.filemanagement.ims.document.domain.ImsControlledDocumentService;
@@ -46,7 +45,6 @@ public class ImsDocumentController {
 
     private final ImsFeatureGuard featureGuard;
     private final ImsControlledDocumentService documentService;
-    private final ImsRecordEventService eventService;
     private final ImsDocumentPort documentPort;
     private final ImsIdentityPort identityPort;
     private final ImsExcelExportService excelExportService;
@@ -55,7 +53,6 @@ public class ImsDocumentController {
 
     public ImsDocumentController(ImsFeatureGuard featureGuard,
                                  ImsControlledDocumentService documentService,
-                                 ImsRecordEventService eventService,
                                  ImsDocumentPort documentPort,
                                  ImsIdentityPort identityPort,
                                  ImsExcelExportService excelExportService,
@@ -63,7 +60,6 @@ public class ImsDocumentController {
                                  UiMessages messages) {
         this.featureGuard = featureGuard;
         this.documentService = documentService;
-        this.eventService = eventService;
         this.documentPort = documentPort;
         this.identityPort = identityPort;
         this.excelExportService = excelExportService;
@@ -217,7 +213,7 @@ public class ImsDocumentController {
         var revisions = documentService.listRevisions(externalId, principal.getId());
         model.addAttribute("revisions", revisions);
         model.addAttribute("pendingPublication", revisions.stream().anyMatch(r -> "APPROVED".equals(r.status())));
-        model.addAttribute("events", eventService.historyOf(ImsControlledDocumentService.SUBJECT_TYPE, doc.id()));
+        model.addAttribute("events", assignments.events());
         model.addAttribute("users", identityPort.listActiveUsers());
         return "ims/document-detail.html";
     }

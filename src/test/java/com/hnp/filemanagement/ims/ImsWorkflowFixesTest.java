@@ -278,6 +278,51 @@ class ImsWorkflowFixesTest extends DatabaseSupport {
                 .andExpect(content().string(not(containsString("Personal task"))));
     }
 
+    @Test
+    @DisplayName("Changing a live ALL stage preserves its rule and resolves the return queue only after the last return")
+    void changingReviewersPreservesStageAndInbox() throws Exception {
+        int author = regularAuthor.getId();
+        int manager = imsManager1.getId();
+        int peer = imsManager2.getId();
+        var created = documentService.createWithUpload("WI", null, "QA", unit.id(), "one.docx",
+                DocxTemplateEngine.DOCX_CONTENT_TYPE,
+                docxTemplateEngine.createSimpleRtlDocx("Test", "v1", Map.of(), null, null),
+                12, ImsConfidentiality.ORDINARY, author);
+        var doc = created.externalId();
+        var rev = documentService.listRevisions(doc, author).getFirst().externalId();
+        documentService.sendDraftToImsCheck(doc, rev, null, author);
+        var route = List.of(
+                new ImsControlledDocumentService.ApproverSpec(approver1A.getId(), "A", 1, "ALL"),
+                new ImsControlledDocumentService.ApproverSpec(approver1B.getId(), "B", 1, "ALL"));
+        assertThatThrownBy(() -> documentService.submitRevisionForReview(doc, rev, route, author))
+                .isInstanceOf(AccessDeniedException.class);
+        documentService.submitRevisionForReview(doc, rev, route, manager);
+        var a = documentService.listPendingApprovalsForUser(approver1A.getId()).getFirst().stepExternalId();
+        var b = documentService.listPendingApprovalsForUser(approver1B.getId()).getFirst().stepExternalId();
+        assertThatThrownBy(() -> documentService.addApproverStep(doc, rev, approver2A.getId(), "C", 1, "ANY", manager))
+                .isInstanceOf(InvalidDataException.class);
+        assertThatThrownBy(() -> documentService.replaceApproverStep(doc, rev, a, approver1B.getId(), "duplicate", manager))
+                .isInstanceOf(InvalidDataException.class);
+        assertThatThrownBy(() -> documentService.returnRevisionToDraft(doc, rev, "no permission", approver1A.getId()))
+                .isInstanceOf(AccessDeniedException.class);
+        documentService.decideApprovalStep(doc, rev, a, false, "return A", approver1A.getId());
+        documentService.decideApprovalStep(doc, rev, b, false, "return B", approver1B.getId());
+        assertThat(workTaskService.countOpenInbox(peer)).isOne();
+        assertThat(notificationService.unreadCount(peer)).isOne();
+        var replacement = documentService.replaceApproverStep(doc, rev, a, approver2A.getId(), "replace A", manager);
+        assertThat(workTaskService.countOpenInbox(peer)).isOne();
+        documentService.removeApproverStep(doc, rev, b, "remove B", manager);
+        assertThat(workTaskService.countOpenInbox(peer)).isZero();
+        assertThat(notificationService.unreadCount(peer)).isZero();
+        assertThat(workTaskService.countOpenInbox(approver2A.getId())).isOne();
+        documentService.decideApprovalStep(doc, rev, replacement.externalId(), true, "ok", approver2A.getId());
+        assertThat(documentService.listRevisions(doc, author).getFirst().status()).isEqualTo("APPROVED");
+        assertThatThrownBy(() -> documentService.publishRevision(doc, rev, null, author))
+                .isInstanceOf(AccessDeniedException.class);
+        documentService.publishRevision(doc, rev, null, manager);
+        assertThat(workTaskService.countOpenInbox(peer)).isZero();
+    }
+
     @BeforeEach
     void setUp() {
         int seq = TestData.nextSequence();
