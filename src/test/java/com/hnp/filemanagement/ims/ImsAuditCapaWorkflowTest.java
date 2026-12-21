@@ -151,6 +151,10 @@ class ImsAuditCapaWorkflowTest extends DatabaseSupport {
         // Executor submits task
         workTaskService.submitTask(task.externalId(), "کالیبراسیون انجام شد", "/ims/inbox", executor.getId(), false);
 
+        assertThat(workTaskService.listInbox(executor.getId())).extracting(WorkTaskDTO::id).doesNotContain(task.id());
+        assertThat(workTaskService.listInbox(verifier.getId())).extracting(WorkTaskDTO::id).contains(task.id());
+        assertThat(workTaskService.recentActions(executor.getId())).extracting(WorkTaskDTO::id).contains(task.id());
+
         // Executor CANNOT verify their own task (SEC-06 independence)!
         assertThatThrownBy(() -> workTaskService.verifyTask(task.externalId(), true, "خودم تأیید کردم",
                 true, "/ims/inbox", executor.getId(), true))
@@ -164,6 +168,8 @@ class ImsAuditCapaWorkflowTest extends DatabaseSupport {
         WorkTaskDTO verified = workTaskService.verifyTask(task.externalId(), true, "گواهی کالیبراسیون بررسی شد",
                 true, "/ims/inbox", verifier.getId(), false);
         assertThat(verified.status()).isEqualTo(WorkTaskStatus.VERIFIED);
+        assertThat(workTaskService.listInbox(verifier.getId())).extracting(WorkTaskDTO::id).doesNotContain(task.id());
+        assertThat(workTaskService.recentActions(verifier.getId())).extracting(WorkTaskDTO::id).contains(task.id());
 
         // Round 1 effectiveness: INEFFECTIVE -> reopens case preserving round 1
         var round1 = capaService.recordEffectiveness(capa1.externalId(), "INEFFECTIVE", 40, null, "تکرار خطا", verifier.getId());

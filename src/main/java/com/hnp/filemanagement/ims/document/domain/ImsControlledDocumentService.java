@@ -67,6 +67,7 @@ public class ImsControlledDocumentService {
     public static final String TASK_KIND_DRAFT_REVISION = "DOCUMENT_DRAFT_REVISION";
     public static final Set<String> DOCUMENT_TASK_KINDS = Set.of(
             "DOCUMENT_APPROVAL", TASK_KIND_IMS_CHECK, TASK_KIND_FINALIZE, TASK_KIND_DRAFT_REVISION);
+    private static final String RETURNED_TO_AUTHOR = "برگشت سند به پیش‌نویس: ";
     private static final Set<String> VALID_TYPES = Set.of("PR", "WI", "BL", "FR", "PL", "ST");
 
     public record DocumentInboxItemDTO(
@@ -113,7 +114,19 @@ public class ImsControlledDocumentService {
             ImsDocumentPort.DocumentRef fileRef, ImsDocumentPort.DocumentRef signedFileRef,
             List<ApprovalStepDTO> approvalSteps, boolean hasReturnedSteps, boolean allActiveStepsApproved, boolean author,
             Instant createdAt
-    ) {}
+    ) {
+        /** Keep skipped peers and steps cancelled by the return, excluding deliberate removals. */
+        public List<ApprovalStepDTO> previousRoute() {
+            if (!"PENDING_IMS_CHECK".equals(status)) return List.of();
+            return approvalSteps.stream()
+                    .filter(step -> step.reviewCycle() == reviewCycle && !"REPLACED".equals(step.status()))
+                    .filter(step -> !"REMOVED".equals(step.status()) || (step.changeReason() != null
+                            && step.changeReason().startsWith(RETURNED_TO_AUTHOR)))
+                    .sorted(Comparator.comparingInt(ApprovalStepDTO::stageNumber)
+                            .thenComparingInt(ApprovalStepDTO::stepOrder))
+                    .toList();
+        }
+    }
 
     private final ImsControlledDocumentRepository documentRepository;
     private final ImsDocumentRevisionRepository revisionRepository;
@@ -172,7 +185,7 @@ public class ImsControlledDocumentService {
                         || identityPort.hasAuthority(userId, "IMS_DOCUMENT_MANAGE"));
     }
 
-    public record AssignmentSummary(List<String> holders, boolean authorTask) {}
+    public record AssignmentSummary(List<String> holders, boolean authorTask, boolean mayRevise) {}
 
     public AssignmentSummary openAssignments(String externalId, int userId) {
         ImsControlledDocument doc = requireByExternalId(externalId);
@@ -181,14 +194,32 @@ public class ImsControlledDocumentService {
                 .filter(task -> !task.status().isTerminal()).toList();
         return new AssignmentSummary(tasks.stream().map(WorkTaskDTO::assigneeName).distinct().toList(),
                 tasks.stream().anyMatch(task -> TASK_KIND_DRAFT_REVISION.equals(task.kind())
-                        && Objects.equals(task.assigneeUserId(), userId)));
+                        && Objects.equals(task.assigneeUserId(), userId)), mayRevise(doc, userId));
+    }
+
+    private boolean mayRevise(ImsControlledDocument doc, int userId) {
+        return Objects.equals(doc.getCreatedByUserId(), userId) || identityPort.isAdmin(userId);
+    }
+
+    private void requireRevisionAuthor(ImsControlledDocument doc, int principalId) {
+        if (!mayRevise(doc, principalId)) {
+            throw new AccessDeniedException("Only the document author or administrator may create a revision");
+        }
     }
 
     @Transactional
-    public ControlledDocumentDTO openDocument(String externalId, int principalId) {
-        ControlledDocumentDTO doc = getByExternalId(externalId, principalId);
-        notificationService.markLinkRead(principalId, "/ims/documents/" + doc.externalId());
-        return doc;
+    public java.util.Optional<ControlledDocumentDTO> openDocument(String externalId, int principalId) {
+        ImsControlledDocument doc = requireByExternalId(externalId);
+        if (!scopeService.canRead(principalId, doc.getOwnerUnitId(), doc.getConfidentiality(),
+                isParticipant(doc, principalId)) && approvalStepRepository.readableRevisionIds(doc.getId(), principalId).isEmpty()) {
+            if (!approvalStepRepository.wasAssigned(doc.getId(), principalId)) {
+                throw new AccessDeniedException("No document assignment or unit access");
+            }
+            notificationService.markLinkRead(principalId, "/ims/documents/" + externalId);
+            return java.util.Optional.empty();
+        }
+        notificationService.markLinkRead(principalId, "/ims/documents/" + externalId);
+        return java.util.Optional.of(toDto(doc, orgUnitService.mapAll(), principalId));
     }
 
     public List<ControlledDocumentDTO> listVisible(int principalId) {
@@ -250,16 +281,23 @@ public class ImsControlledDocumentService {
     }
 
     /** The append-only event survives replacement or removal of the original reviewer. */
-    public record Decision(String code, String revision, String status,
+    public record Decision(String code, String title, String externalId, String revision, String status,
                            String comment, Instant decidedAt) {}
 
     public List<Decision> recentDecisions(int userId) {
         var decisions = eventService.recentDecisions(SUBJECT_TYPE, userId);
+        if (decisions.isEmpty()) return List.of();
         var documents = documentRepository.findAllById(decisions.stream().map(ImsRecordEventService.ReviewDecision::subjectId).toList())
                 .stream().collect(Collectors.toMap(ImsControlledDocument::getId, doc -> doc));
+        var scope = scopeService.readScope(userId, orgUnitService.mapAll().values());
+        boolean coordinator = isImsDocumentCoordinator(userId);
+        var readable = approvalStepRepository.readableDocumentIds(userId);
         return decisions.stream().filter(item -> documents.containsKey(item.subjectId())).map(item -> {
             var document = documents.get(item.subjectId());
-            return new Decision(document.getCode(), item.revision(),
+            boolean canOpen = readable.contains(document.getId()) || scope.allows(document.getOwnerUnitId(),
+                    document.getConfidentiality(), coordinator || document.getCreatedByUserId().equals(userId));
+            return new Decision(document.getCode(), canOpen ? document.getTitle() : null,
+                    canOpen ? document.getExternalId() : null, item.revision(),
                     item.status(), item.comment(), item.decidedAt());
         }).toList();
     }
@@ -636,6 +674,7 @@ public class ImsControlledDocumentService {
                                             String uploadFileName, String uploadContentType, byte[] uploadBytes,
                                             String changeSummary, int principalId) {
         ImsControlledDocument doc = lockDocument(docExternalId);
+        requireRevisionAuthor(doc, principalId);
         scopeService.requireWrite(principalId, doc.getOwnerUnitId(), doc.getConfidentiality(),
                 doc.getCreatedByUserId().equals(principalId), "controlled document " + doc.getCode());
         if ("OBSOLETE".equals(doc.getStatus())) {
@@ -1024,6 +1063,7 @@ public class ImsControlledDocumentService {
         Instant now = Instant.now(clock);
         oldStep.setStatus("REPLACED");
         oldStep.setReplacedByUserId(newApproverUserId);
+        notificationService.retireRequests(List.of("doc-approval:" + oldStep.getExternalId()));
         oldStep.setChangeReason(reason.trim());
         oldStep.setDecidedAt(now);
         oldStep.setDecidedByUserId(principalId);
@@ -1077,6 +1117,7 @@ public class ImsControlledDocumentService {
 
         Instant now = Instant.now(clock);
         step.setStatus("REMOVED");
+        notificationService.retireRequests(List.of("doc-approval:" + step.getExternalId()));
         step.setChangeReason(reason.trim());
         step.setDecidedAt(now);
         step.setDecidedByUserId(principalId);
@@ -1197,10 +1238,11 @@ public class ImsControlledDocumentService {
         Instant now = Instant.now(clock);
         List<ImsDocumentApprovalStep> active =
                 approvalStepRepository.findByRevisionIdAndReviewCycleOrderByStepOrderAscIdAsc(rev.getId(), rev.getReviewCycle());
+        notificationService.retireRequests(active.stream().map(st -> "doc-approval:" + st.getExternalId()).toList());
         for (ImsDocumentApprovalStep st : active) {
             if ("PENDING".equals(st.getStatus()) || "WAITING".equals(st.getStatus())) {
                 st.setStatus("REMOVED");
-                st.setChangeReason("برگشت سند به پیش‌نویس: " + reason.trim());
+                st.setChangeReason(RETURNED_TO_AUTHOR + reason.trim());
                 st.setDecidedAt(now);
                 st.setDecidedByUserId(principalId);
                 st.setUpdatedAt(now);
@@ -1476,6 +1518,7 @@ public class ImsControlledDocumentService {
                                         String summary, int principalId) {
         ImsControlledDocument doc = documentRepository.findForUpdateById(documentId)
                 .orElseThrow(() -> new ResourceNotFoundException("controlled document not found, id=" + documentId));
+        requireRevisionAuthor(doc, principalId);
         scopeService.requireWrite(principalId, doc.getOwnerUnitId(), doc.getConfidentiality(),
                 doc.getCreatedByUserId().equals(principalId), "controlled document");
         if (doc.getFileInfoId() == null) {
@@ -1603,6 +1646,9 @@ public class ImsControlledDocumentService {
         boolean stageDecided = stageSteps.stream().anyMatch(st ->
                 "APPROVED".equals(st.getStatus()) || "RETURNED".equals(st.getStatus()));
         if (stageIsAny && stageDecided) {
+            notificationService.retireRequests(stageSteps.stream()
+                    .filter(peer -> "PENDING".equals(peer.getStatus()) || "WAITING".equals(peer.getStatus()))
+                    .map(peer -> "doc-approval:" + peer.getExternalId()).toList());
             for (ImsDocumentApprovalStep peer : stageSteps) {
                 if ("PENDING".equals(peer.getStatus()) || "WAITING".equals(peer.getStatus())) {
                     peer.setStatus("SKIPPED");

@@ -153,6 +153,33 @@ class WebDavEndToEndTest extends DatabaseSupport {
     }
 
     @Test
+    @DisplayName("DELETE respects both delete permissions and folder scope for files, containers and entire subtrees")
+    void deleteRequiresBothScopeAndPermission() throws Exception {
+        String base = "/dav/" + sharedRoot.getName();
+        var owner = httpBasic(admin.getUsername(), RAW_PASS);
+        var reader = createUser("reader_" + suffix, ensureRole("DAV_DELETE_" + suffix,
+                PermissionEnum.WEBDAV_ACCESS, PermissionEnum.REST_GET_FOLDER_CONTENT, PermissionEnum.DOWNLOAD_FILE,
+                PermissionEnum.REST_DELETE_FILE_INFO, PermissionEnum.REST_DELETE_FOLDER, PermissionEnum.REST_DELETE_FOLDER_TREE));
+        grant(reader, readOnlyFolder, FolderPermission.READ);
+        var auth = httpBasic(reader.getUsername(), RAW_PASS);
+        var writer = createUser("writer_" + suffix, ensureRole("DAV_WRITE_" + suffix,
+                PermissionEnum.WEBDAV_ACCESS, PermissionEnum.REST_GET_FOLDER_CONTENT, PermissionEnum.DOWNLOAD_FILE,
+                PermissionEnum.SAVE_NEW_FILE));
+        grant(writer, readOnlyFolder, FolderPermission.WRITE);
+        String tree = base + "/Policies/Subtree";
+        String file = tree + "/keep.txt";
+        mockMvc.perform(dav("MKCOL", tree).with(owner)).andExpect(status().isCreated());
+        mockMvc.perform(put(file).content("must remain").with(owner)).andExpect(status().isCreated());
+        for (String path : List.of(file, tree, base + "/Policies", "/dav/")) {
+            mockMvc.perform(delete(path).with(auth)).andExpect(status().isForbidden());
+            mockMvc.perform(delete(path).with(httpBasic(writer.getUsername(), RAW_PASS))).andExpect(status().isForbidden());
+        }
+        mockMvc.perform(delete(base + "/Executive").with(auth)).andExpect(status().isNotFound());
+        mockMvc.perform(get(file).with(auth)).andExpect(status().isOk()).andExpect(content().string("must remain"));
+        assertThat(folderRepository.existsById(secretFolder.getId())).isTrue();
+    }
+
+    @Test
     @DisplayName("A dotted username opens its empty home and writes there, without listing or changing other homes")
     void personalHomeMatchesExplorer() throws Exception {
         Role role = ensureRole("DAV_HOME_" + suffix, PermissionEnum.WEBDAV_ACCESS, PermissionEnum.FILE_EXPLORER_PAGE,

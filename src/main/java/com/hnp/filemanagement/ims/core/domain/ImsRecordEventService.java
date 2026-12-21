@@ -75,10 +75,15 @@ public class ImsRecordEventService {
 
     public List<ReviewDecision> recentDecisions(String subjectType, int userId) {
         return repository.findTop100BySubjectTypeAndActorUserIdAndCommandInOrderByCreatedAtDescIdDesc(
-                        subjectType, userId, List.of("APPROVER_APPROVED", "APPROVER_RETURNED")).stream()
+                        subjectType, userId, List.of("APPROVER_APPROVED", "APPROVER_RETURNED",
+                                "RETURN_TO_DRAFT", "SUBMIT_REVISION", "SEND_TO_IMS_CHECK", "PUBLISH_REVISION")).stream()
                 .map(event -> new ReviewDecision(event.getSubjectId(),
                         event.getChangesJson() == null ? "" : JSON.readTree(event.getChangesJson()).path("revision").asString(""),
-                        "APPROVER_APPROVED".equals(event.getCommand()) ? "APPROVED" : "RETURNED",
+                        switch (event.getCommand()) {
+                            case "APPROVER_APPROVED" -> "APPROVED";
+                            case "APPROVER_RETURNED" -> "RETURNED";
+                            default -> event.getCommand();
+                        },
                         event.getReason(), event.getCreatedAt()))
                 .toList();
     }

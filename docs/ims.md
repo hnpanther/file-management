@@ -142,7 +142,7 @@ DRAFT ──▶ PENDING_IMS_CHECK ──▶ IN_REVIEW (Stage 1 ──▶ Stage 2
    revision is in `DRAFT`** (enforced in both UI and `ImsControlledDocumentService`, even for IMS managers / admins).
 2. When satisfied with the draft, the author clicks **Send to IMS Manager Inbox**
    (`POST /ims/documents/{ext}/revisions/{rev}/send-to-ims`), transitioning the revision from `DRAFT` to
-   `PENDING_IMS_CHECK`. **Every active IMS Manager** (`IMS_DOCUMENT_MANAGE` / `IMS_DOCUMENT_PUBLISH` / `ADMIN`)
+   `PENDING_IMS_CHECK`. **Every active non-admin IMS Manager** (`IMS_DOCUMENT_MANAGE` / `IMS_DOCUMENT_PUBLISH`)
    receives both a notification and a pooled `DOCUMENT_IMS_CHECK` item in their Task Inbox (`/ims/inbox`).
 3. While `PENDING_IMS_CHECK`, the draft file is read-only for everyone. The first IMS Manager to handle it either:
    * **Returns to `DRAFT`** (`POST .../return-draft`) with mandatory feedback — closing the pooled `DOCUMENT_IMS_CHECK`
@@ -154,7 +154,7 @@ DRAFT ──▶ PENDING_IMS_CHECK ──▶ IN_REVIEW (Stage 1 ──▶ Stage 2
      before launching a cycle. Removing all reviewers does not allow a coordinator to approve an empty cycle.
      The existing administrative exception for an empty `IN_REVIEW` cycle is restricted to `ADMIN`.
 4. Once all approval stages complete, the revision moves to `APPROVED` (not yet `EFFECTIVE`), and **every active IMS
-   Publisher/Manager** (`IMS_DOCUMENT_PUBLISH` / `ADMIN`) receives a `DOCUMENT_FINALIZE` task in their Task Inbox plus
+   non-admin publisher** (`IMS_DOCUMENT_PUBLISH`) receives a `DOCUMENT_FINALIZE` task in their Task Inbox plus
    a notification. When any IMS Manager finalizes (`publishRevision` → `EFFECTIVE`), all pooled `DOCUMENT_FINALIZE`
    tasks close automatically and the document becomes searchable and active.
 
@@ -162,9 +162,11 @@ DRAFT ──▶ PENDING_IMS_CHECK ──▶ IN_REVIEW (Stage 1 ──▶ Stage 2
 
 * The configured IMS root and all descendants are read-only through the ordinary DMS, including for administrators. Use the IMS upload and revision workflows. Moving or deleting an ancestor of the protected tree is also blocked.
 * Approved document filters list the member’s unit and units covered by role grants. Registration and audit programme pickers use membership and write grants. The confidentiality check still applies. The document manager’s register is separate from the approved library.
-* An assigned approver can open the assigned revision from the inbox without a unit grant. Reassignment, skipping or returning to draft ends this exception. The inbox shows the last 100 personal approval and return events, including decisions on subsequently replaced steps.
+* An assigned approver can open the assigned revision from the inbox without a unit grant. Reassignment, skipping or returning to draft ends this exception. The inbox shows up to 100 personal review, return, handoff and publication actions. Links require current access. Standalone task submissions and verifications have a separate history.
+* Pooled review and publication exclude administrators, including dual-role administrators. Explicitly assigned reviewers and authors still get their own work. V3.32 retires ineligible open pooled tasks and links to skipped, removed and replaced reviews. User role changes retire obsolete pooled assignments and expire existing sessions after commit.
+* A decision in an ANY stage retires peer requests and notifications in the same transaction. Returning a document for correction preserves the last route as editable defaults on resubmission, including skipped peers and later stages. Changing the draft upload replaces its private file at version one and retains the revision label. Shared sources remain protected.
 * Opening a record marks its linked notifications read for the viewer. The document shows the current task holders. Only the author with an open correction task sees the return banner. The event history retains the reason.
-* A successor can be drafted after final approval (`APPROVED`) or publication (`EFFECTIVE`). Publish the approved version before starting the next review because the finalization queue belongs to the document. A new register entry without a revision may receive its first file.
+* The document author or an administrator can draft a successor after final approval (`APPROVED`) or publication (`EFFECTIVE`). Publish the approved version before starting the next review because the finalization queue belongs to the document. A new register entry without a revision may receive its first file.
 * Word templates default to `Word Templates` under the configured IMS root. Configure the root in General Settings before creating or uploading templates.
 * For older cycles containing both a return and a later approval in an `ANY` stage, review the timestamps in history. If the first decision was a return, use **Return to draft** with a reason, then let the author resubmit. This closes the pooled tasks and preserves both events. A legacy `PENDING_IMS_CHECK` record without a task can also be opened from the register by an IMS manager. No automatic replay changes past decisions.
 

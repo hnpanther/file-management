@@ -4,6 +4,8 @@ import com.hnp.filemanagement.audit.domain.ActionEnum;
 import com.hnp.filemanagement.audit.domain.ActionHistoryService;
 import com.hnp.filemanagement.audit.domain.EntityEnum;
 import com.hnp.filemanagement.identity.domain.User;
+import com.hnp.filemanagement.identity.domain.FixedRole;
+import com.hnp.filemanagement.identity.domain.PermissionEnum;
 import com.hnp.filemanagement.identity.persistence.UserRepository;
 import com.hnp.filemanagement.notification.domain.NotificationKind;
 import com.hnp.filemanagement.notification.domain.NotificationService;
@@ -105,7 +107,7 @@ public class WorkTaskService {
             notificationService.notifyUser(assigneeUserId, NotificationKind.TASK_ASSIGNED,
                     "وظیفه جدید: " + task.getTitle(),
                     description, subjectType, subjectId,
-                    linkUrl != null ? linkUrl : "/ims/inbox",
+                    "CAPA_ACTION".equals(kind) ? taskLink(task) : linkUrl != null ? linkUrl : "/ims/inbox",
                     "task-assigned:" + task.getId() + ":" + assigneeUserId);
         }
         return toDto(task, loadUserNames(List.of(task)), now);
@@ -113,25 +115,68 @@ public class WorkTaskService {
 
     public List<WorkTaskDTO> listForSubject(String subjectType, int subjectId) {
         List<WorkTask> tasks = taskRepository.findBySubjectTypeAndSubjectIdOrderByIdAsc(subjectType, subjectId);
-        return toDtos(tasks);
+        return toDtos(eligibleTasks(tasks));
+    }
+
+    // A grant can be revoked while a pooled document task is waiting. Explicit reviews
+    // and author assignments remain valid independently of coordinator privileges.
+    private List<WorkTask> eligibleTasks(List<WorkTask> tasks) {
+        if (tasks.stream().noneMatch(t -> !t.getStatus().isTerminal()
+                && ("DOCUMENT_FINALIZE".equals(t.getKind()) || "DOCUMENT_IMS_CHECK".equals(t.getKind())))) {
+            return tasks;
+        }
+        var publishers = new HashSet<>(userRepository.findActiveUserIdsWithPermission(
+                PermissionEnum.IMS_DOCUMENT_PUBLISH, FixedRole.ADMIN.roleName()));
+        var managers = new HashSet<>(publishers);
+        managers.addAll(userRepository.findActiveUserIdsWithPermission(
+                PermissionEnum.IMS_DOCUMENT_MANAGE, FixedRole.ADMIN.roleName()));
+        return tasks.stream().filter(t -> t.getStatus().isTerminal() || switch (t.getKind()) {
+            case "DOCUMENT_FINALIZE" -> publishers.contains(t.getAssigneeUserId());
+            case "DOCUMENT_IMS_CHECK" -> managers.contains(t.getAssigneeUserId());
+            default -> true;
+        }).toList();
+    }
+
+    @org.springframework.context.event.EventListener
+    @Transactional
+    public void retireLostAssignments(com.hnp.filemanagement.identity.domain.UserService.RolesChanged event) {
+        var assigned = taskRepository.openDocumentPools(event.userId());
+        var retained = eligibleTasks(assigned);
+        for (var task : assigned) {
+            if (retained.contains(task)) continue;
+            cancelExternally(task.getId(), "تغییر دسترسی مسئول سند", event.actorId());
+            notificationService.retirePooledRequests(task.getSubjectType(), task.getSubjectId(),
+                    "DOCUMENT_FINALIZE".equals(task.getKind()) ? NotificationKind.DOCUMENT_APPROVED
+                            : NotificationKind.DOCUMENT_REVIEW_REQUESTED, Set.of(event.userId()));
+        }
     }
 
     public List<WorkTaskDTO> listInbox(int userId) {
-        return toDtos(taskRepository.findInboxForUser(userId));
+        return toDtos(eligibleTasks(taskRepository.findInboxForUser(userId)));
     }
 
     public long countOpenInbox(int userId) {
-        return taskRepository.findInboxForUser(userId).stream()
-                .filter(t -> !t.getStatus().isTerminal())
-                .filter(t -> {
-                    if (t.getStatus() == WorkTaskStatus.SUBMITTED) {
-                        return Integer.valueOf(userId).equals(t.getVerifierUserId());
-                    }
-                    // OPEN, IN_PROGRESS, or RETURNED: actionable for assignee or active delegate (not creator/verifier alone)
-                    return !Integer.valueOf(userId).equals(t.getVerifierUserId())
-                            || Integer.valueOf(userId).equals(t.getAssigneeUserId());
-                })
-                .count();
+        return eligibleTasks(taskRepository.findInboxForUser(userId)).size();
+    }
+
+    private static String taskLink(WorkTask task) {
+        return "/ims/inbox?task=" + task.getExternalId();
+    }
+
+    @Transactional
+    public List<WorkTaskDTO> openInboxTask(int userId, String externalId) {
+        var assigned = listInbox(userId).stream()
+                .filter(t -> !"CONTROLLED_DOCUMENT".equals(t.subjectType()) && t.externalId().equals(externalId))
+                .toList();
+        if (!assigned.isEmpty()) {
+            notificationService.markTaskRead(userId, assigned.getFirst().id());
+            notificationService.markLinkRead(userId, "/ims/inbox?task=" + externalId);
+        }
+        return assigned;
+    }
+
+    public List<WorkTaskDTO> recentActions(int userId) {
+        return toDtos(taskRepository.recentActions(userId, org.springframework.data.domain.PageRequest.of(0, 100)));
     }
 
     public WorkTaskDTO getByExternalId(String externalId) {
@@ -196,7 +241,7 @@ public class WorkTaskService {
             notificationService.notifyUser(task.getVerifierUserId(), NotificationKind.TASK_SUBMITTED,
                     "در انتظار صحه‌سنجی: " + task.getTitle(),
                     task.getSubmissionNote(), task.getSubjectType(), task.getSubjectId(),
-                    linkUrl != null ? linkUrl : "/ims/inbox", null);
+                    taskLink(task), null);
         }
         return toDto(task, loadUserNames(List.of(task)), now);
     }
@@ -335,7 +380,7 @@ public class WorkTaskService {
 
         notificationService.notifyUser(toUserId, NotificationKind.TASK_DELEGATED,
                 "تفویض وظیفه: " + task.getTitle(),
-                reason, task.getSubjectType(), task.getSubjectId(), "/ims/inbox", null);
+                reason, task.getSubjectType(), task.getSubjectId(), taskLink(task), null);
         return toDto(task, loadUserNames(List.of(task)), now);
     }
 
@@ -384,10 +429,12 @@ public class WorkTaskService {
         List<WorkTask> tasks = taskRepository.findBySubjectTypeAndSubjectIdOrderByIdAsc(subjectType, subjectId);
         Instant now = Instant.now(clock);
         String cleanNote = note != null ? note.trim() : null;
+        Set<Integer> recipients = new HashSet<>();
         for (WorkTask task : tasks) {
             if (task.getStatus().isTerminal() || !kind.equals(task.getKind())) {
                 continue;
             }
+            if (task.getAssigneeUserId() != null) recipients.add(task.getAssigneeUserId());
             task.setStatus(complete ? WorkTaskStatus.VERIFIED : WorkTaskStatus.CANCELLED);
             if (complete) {
                 task.setVerifiedAt(now);
@@ -398,6 +445,12 @@ public class WorkTaskService {
             actionHistoryService.saveActionHistory(EntityEnum.WorkTask, task.getId(), ActionEnum.UPDATE_VALUES, principalId,
                     complete ? "COMPLETE WORK TASK" : "CANCEL WORK TASK",
                     (complete ? "Complete" : "Cancel") + " pooled workflow task id=" + task.getId() + " (" + kind + ")");
+        }
+        if ("DOCUMENT_IMS_CHECK".equals(kind)) {
+            notificationService.retirePooledRequests(subjectType, subjectId,
+                    NotificationKind.DOCUMENT_REVIEW_REQUESTED, recipients);
+        } else if ("DOCUMENT_FINALIZE".equals(kind)) {
+            notificationService.retirePooledRequests(subjectType, subjectId, NotificationKind.DOCUMENT_APPROVED, recipients);
         }
     }
 

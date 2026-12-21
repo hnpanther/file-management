@@ -39,6 +39,12 @@ import java.util.Optional;
 @Component
 public class ActiveUserSessions {
 
+    /** Cached authentication still contains the previous authorities until the next login. */
+    @org.springframework.transaction.event.TransactionalEventListener
+    public void expireAfterRoleChange(com.hnp.filemanagement.identity.domain.UserService.RolesChanged event) {
+        endSessionsOfExcept(event.userId(), null);
+    }
+
     private static final Logger logger = LoggerFactory.getLogger(ActiveUserSessions.class);
 
     /** Hex characters of a handle: 80 bits of the digest, more than enough to tell sessions apart. */

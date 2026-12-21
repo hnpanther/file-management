@@ -70,10 +70,9 @@ public class NotificationController {
 
     @PostMapping("/{externalId}/read")
     public String markRead(@AuthenticationPrincipal UserDetailsImpl principal,
-                           @PathVariable("externalId") String externalId,
-                           @RequestParam(name = "redirect", required = false) String redirect) {
+                           @PathVariable("externalId") String externalId) {
         globalGeneralLogging.detail("mark notification read externalId=" + externalId);
-        notificationService.markRead(externalId, principal.getId());
+        String redirect = notificationService.markRead(externalId, principal.getId());
         if (redirect != null && redirect.startsWith("/") && !redirect.startsWith("//")) {
             return "redirect:" + redirect;
         }

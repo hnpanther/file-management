@@ -39,7 +39,7 @@
 
     <!-- Add new revision with direct Word/file upload into unit's DMS folder -->
     <section sec:authorize="hasAuthority('IMS_DOCUMENT_MANAGE') || hasAuthority('IMS_DOCUMENT_SUBMIT_DRAFT') || hasAuthority('ADMIN')"
-             th:if="${doc.status() != 'OBSOLETE' and (#lists.isEmpty(revisions) or revisions[0].status() == 'APPROVED' or revisions[0].status() == 'EFFECTIVE')}" class="card mb-5">
+             th:if="${mayRevise and doc.status() != 'OBSOLETE' and (#lists.isEmpty(revisions) or revisions[0].status() == 'APPROVED' or revisions[0].status() == 'EFFECTIVE')}" class="card mb-5">
         <div class="card-body">
             <h2 class="mb-3 text-base font-semibold">ایجاد بازنگری (Revision) جدید با بارگذاری مستقیم فایل</h2>
             <form th:action="@{/ims/documents/{id}/revisions(id=${doc.externalId()})}" method="post" enctype="multipart/form-data"
@@ -189,6 +189,11 @@
                      sec:authorize="hasAuthority('IMS_DOCUMENT_MANAGE') || hasAuthority('IMS_DOCUMENT_PUBLISH') || hasAuthority('ADMIN')"
                      class="rounded-[var(--radius-card)] border border-brand-200 bg-brand-50/30 p-4"
                      x-data="imsStageApproverBuilder()">
+                    <div hidden>
+                        <span th:each="prior : ${r.previousRoute()}"
+                              th:attr="data-prior-stage=${prior.stageNumber()},data-rule=${prior.stageRule()},data-role=${prior.roleLabel()},data-user=${prior.approverUserId()},data-label=${prior.approverName()}"></span>
+                    </div>
+                    <p th:if="${!r.previousRoute().isEmpty()}" class="text-sm" th:text="#{ims.document.previousRoute}"></p>
                     <h3 class="mb-1 text-sm font-semibold text-brand-900">تعریف مراحل تأیید (چندنفره در هر مرحله) و ارسال به چرخه بررسی (IN_REVIEW)</h3>
                     <p class="mb-3 text-xs text-ink-600">برای هر مرحله می‌توانید <strong>یک یا چند تأییدکننده</strong> (با جستجو بر اساس شماره پرسنلی یا نام و نام خانوادگی) اضافه کرده و تعیین کنید همه اعضای آن مرحله باید تأیید کنند یا تأیید یک نفر کافی است.</p>
                     <form th:action="@{/ims/documents/{d}/revisions/{r}/submit(d=${doc.externalId()},r=${r.externalId()})}"
@@ -196,11 +201,11 @@
                         <div class="flex flex-wrap items-center gap-4 text-xs pb-1">
                             <label class="font-semibold">نحوه پیشروی بین مراحل:</label>
                             <label class="flex items-center gap-1 cursor-pointer">
-                                <input type="radio" name="approvalMode" value="SEQUENTIAL" checked>
+                                <input type="radio" name="approvalMode" value="SEQUENTIAL" th:checked="${r.approvalMode() != 'PARALLEL'}">
                                 <span>ترتیبی (ابتدا مرحله ۱، پس از اتمام وارد مرحله ۲ شود)</span>
                             </label>
                             <label class="flex items-center gap-1 cursor-pointer">
-                                <input type="radio" name="approvalMode" value="PARALLEL">
+                                <input type="radio" name="approvalMode" value="PARALLEL" th:checked="${r.approvalMode() == 'PARALLEL'}">
                                 <span>موازی (همه مراحل هم‌زمان به کارتابل بروند)</span>
                             </label>
                         </div>
@@ -434,6 +439,17 @@
         });
         return {
             stages: [makeStage('تأیید فنی')],
+            init() {
+                const previous = new Map();
+                for (const element of this.$el.querySelectorAll('[data-prior-stage]')) {
+                    const {priorStage, rule, role, user, label} = element.dataset;
+                    if (!previous.has(priorStage)) previous.set(priorStage, {uid: nextUid++, rule, members: []});
+                    previous.get(priorStage).members.push({
+                        ...makeMember(role), userId: user, query: label, selectedLabel: label
+                    });
+                }
+                if (previous.size) this.stages = [...previous.values()];
+            },
             addStage() {
                 this.stages.push(makeStage('تصویب نهایی'));
             },

@@ -201,12 +201,18 @@ public class ImsDocumentController {
     @GetMapping("/{externalId}")
     public String detail(@PathVariable("externalId") String externalId,
                          @AuthenticationPrincipal UserDetailsImpl principal,
-                         Model model) {
+                         Model model, RedirectAttributes flash) {
         featureGuard.requireEnabled();
-        ImsControlledDocumentService.ControlledDocumentDTO doc = documentService.openDocument(externalId, principal.getId());
+        var opened = documentService.openDocument(externalId, principal.getId());
+        if (opened.isEmpty()) {
+            flash.addFlashAttribute("imsError", messages.get("ims.error.staleReview"));
+            return "redirect:/ims/inbox";
+        }
+        var doc = opened.get();
         model.addAttribute("doc", doc);
         var assignments = documentService.openAssignments(externalId, principal.getId());
         model.addAttribute("assignments", assignments.holders());
+        model.addAttribute("mayRevise", assignments.mayRevise());
         model.addAttribute("authorTask", assignments.authorTask());
         var revisions = documentService.listRevisions(externalId, principal.getId());
         model.addAttribute("revisions", revisions);

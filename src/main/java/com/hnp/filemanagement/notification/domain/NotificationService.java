@@ -142,18 +142,42 @@ public class NotificationService {
     }
 
     @Transactional
-    public void markRead(String externalId, int userId) {
+    public String markRead(String externalId, int userId) {
         Notification n = repository.findByExternalIdAndRecipientUserId(externalId, userId)
                 .orElseThrow(() -> new ResourceNotFoundException("notification not found"));
         if (!n.isRead()) {
             n.setRead(true);
             n.setReadAt(Instant.now(clock));
         }
+        return n.getLinkUrl();
     }
 
     @Transactional
     public void markTaskRead(int userId, int taskId) {
         repository.markTaskRead(userId, "task-assigned:" + taskId + ":" + userId, Instant.now(clock));
+    }
+
+    /** Retain the notification history but retire links to actions which can no longer be taken. */
+    @Transactional
+    public void retireRequests(java.util.Collection<String> keys) {
+        if (!keys.isEmpty()) retire(repository.findByDedupeKeyIn(keys));
+    }
+
+    @Transactional
+    public void retirePooledRequests(String subjectType, int subjectId, NotificationKind kind,
+                                     java.util.Collection<Integer> recipients) {
+        if (!recipients.isEmpty()) retire(repository.pooledRequests(subjectType, subjectId, kind, recipients));
+    }
+
+    private void retire(List<Notification> notifications) {
+        Instant now = Instant.now(clock);
+        for (var notification : notifications) {
+            if (!notification.isRead()) {
+                notification.setRead(true);
+                notification.setReadAt(now);
+            }
+            notification.setLinkUrl(null);
+        }
     }
 
     @Transactional

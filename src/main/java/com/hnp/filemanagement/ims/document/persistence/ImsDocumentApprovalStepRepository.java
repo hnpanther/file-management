@@ -23,4 +23,17 @@ public interface ImsDocumentApprovalStepRepository extends JpaRepository<ImsDocu
             and r.status <> 'DRAFT' and s.status in ('PENDING','APPROVED','RETURNED')
             """)
     Set<Integer> readableRevisionIds(int documentId, int userId);
+
+    @Query("""
+            select distinct r.documentId from ImsDocumentApprovalStep s, ImsDocumentRevision r
+            where s.revisionId = r.id and s.approverUserId = :userId and s.reviewCycle = r.reviewCycle
+            and r.status <> 'DRAFT' and s.status in ('PENDING','APPROVED','RETURNED')
+            """)
+    Set<Integer> readableDocumentIds(int userId);
+
+    @Query("""
+            select count(s) > 0 from ImsDocumentApprovalStep s, ImsDocumentRevision r
+            where s.revisionId = r.id and r.documentId = :documentId and s.approverUserId = :userId
+            """)
+    boolean wasAssigned(int documentId, int userId);
 }

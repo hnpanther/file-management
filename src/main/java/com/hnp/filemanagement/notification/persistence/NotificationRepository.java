@@ -15,11 +15,26 @@ public interface NotificationRepository extends JpaRepository<Notification, Inte
 
     boolean existsByDedupeKey(String dedupeKey);
 
+    List<Notification> findByDedupeKeyIn(java.util.Collection<String> keys);
+
+    @Query("""
+            select n from Notification n where n.subjectType = :subjectType and n.subjectId = :subjectId
+              and n.kind = :kind and n.dedupeKey is null and n.linkUrl is not null
+              and n.recipientUserId in :recipients
+            """)
+    List<Notification> pooledRequests(String subjectType, int subjectId,
+            com.hnp.filemanagement.notification.domain.NotificationKind kind, java.util.Collection<Integer> recipients);
+
     Optional<Notification> findByExternalIdAndRecipientUserId(String externalId, int recipientUserId);
 
     long countByRecipientUserIdAndReadFalse(int recipientUserId);
 
-    @Query("SELECT n FROM Notification n WHERE n.recipientUserId = :userId ORDER BY n.createdAt DESC, n.id DESC")
+    @Query("""
+            SELECT n FROM Notification n WHERE n.recipientUserId = :userId
+              AND (n.linkUrl IS NOT NULL OR n.read = false
+                OR n.kind <> com.hnp.filemanagement.notification.domain.NotificationKind.DOCUMENT_REVIEW_REQUESTED)
+            ORDER BY n.createdAt DESC, n.id DESC
+            """)
     List<Notification> findRecentForUser(@Param("userId") int userId, Pageable pageable);
 
     @Query("SELECT n FROM Notification n WHERE n.recipientUserId = :userId AND n.read = false ORDER BY n.createdAt DESC, n.id DESC")

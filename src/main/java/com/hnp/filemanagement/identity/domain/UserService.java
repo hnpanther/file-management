@@ -12,6 +12,7 @@ import com.hnp.filemanagement.shared.exception.ResourceNotFoundException;
 import com.hnp.filemanagement.identity.persistence.PermissionRepository;
 import com.hnp.filemanagement.identity.persistence.UserRepository;
 import com.hnp.filemanagement.shared.util.SearchTerms;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -78,6 +79,9 @@ public class UserService {
     private final BCryptPasswordEncoder bCryptPasswordEncoder;
     private final ActionHistoryService actionHistoryService;
     private final UserHomeService userHomeService;
+    public record RolesChanged(int userId, int actorId) {}
+
+    private final ApplicationEventPublisher events;
     private final ActiveUserSessions activeUserSessions;
     private final PasswordPolicyService passwordPolicyService;
 
@@ -88,6 +92,7 @@ public class UserService {
                        ActionHistoryService actionHistoryService,
                        UserHomeService userHomeService,
                        ActiveUserSessions activeUserSessions,
+                       ApplicationEventPublisher events,
                        PasswordPolicyService passwordPolicyService) {
         this.userRepository = userRepository;
         this.permissionRepository = permissionRepository;
@@ -96,6 +101,7 @@ public class UserService {
         this.actionHistoryService = actionHistoryService;
         this.userHomeService = userHomeService;
         this.activeUserSessions = activeUserSessions;
+        this.events = events;
         this.passwordPolicyService = passwordPolicyService;
     }
 
@@ -229,7 +235,10 @@ public class UserService {
             requireAnotherAdministrator(user);
         }
 
-        user.setRoles(new LinkedHashSet<>(roles));
+        if (!new LinkedHashSet<>(roles).equals(user.getRoles())) {
+            user.setRoles(new LinkedHashSet<>(roles));
+            events.publishEvent(new RolesChanged(userId, principalId));
+        }
 
         actionHistoryService.saveActionHistory(EntityEnum.UserRole, user.getId(), ActionEnum.UPDATE_VALUES, principalId,
                 "UPDATE USER_ROLE", "UPDATE USER_ROLE");

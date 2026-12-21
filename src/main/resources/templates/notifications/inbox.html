@@ -71,7 +71,6 @@
                     </div>
                     <div class="flex items-center gap-2">
                         <form th:action="@{/notifications/{id}/read(id=${n.externalId()})}" method="post" class="inline">
-                            <input type="hidden" name="redirect" th:value="${n.linkUrl()}">
                             <button type="submit" class="btn btn-sm btn-outline-secondary"
                                     th:text="${n.linkUrl() != null} ? 'مشاهده' : 'خواندم'">مشاهده</button>
                         </form>

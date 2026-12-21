@@ -81,6 +81,7 @@
                             <span class="text-[0.65rem] text-ink-500" th:text="${pa.stageRule() == 'ANY' ? '(اولین تأیید)' : '(همه اعضا)'}"></span>
                         </td>
                         <td>
+                            <a th:href="@{/ims/documents/{id}(id=${pa.documentExternalId()})}" class="btn btn-sm btn-outline-secondary">مشاهده سند</a>
                             <form th:action="@{/ims/documents/{d}/revisions/{r}/approvers/{s}/decide(d=${pa.documentExternalId()},r=${pa.revisionExternalId()},s=${pa.stepExternalId()})}"
                                   method="post" class="flex flex-wrap items-center gap-1">
                                 <input type="hidden" name="returnTo" value="/ims/inbox">
@@ -98,6 +99,7 @@
 
     <section class="card">
         <div class="card-body">
+            <a th:if="${param.task != null}" th:href="@{/ims/inbox}" class="text-brand-700">بازگشت به همه وظایف</a>
             <h2 class="mb-3 text-base font-semibold">سایر وظایف محول‌شده (CAPA و ممیزی)</h2>
             <p th:if="${#lists.isEmpty(tasks)}" class="text-sm text-ink-500">هیچ وظیفهٔ دیگری در کارتابل شما ثبت نشده است.</p>
             <div th:unless="${#lists.isEmpty(tasks)}" class="flex flex-col gap-4">
@@ -109,7 +111,9 @@
                                       th:text="${t.status()}"></span>
                                 <span class="badge" th:text="${t.priority()}"></span>
                                 <span th:if="${t.overdue()}" class="badge badge-danger">گذشته از مهلت</span>
-                                <h2 class="text-sm font-semibold text-ink-900" th:text="${t.title()}"></h2>
+                                <h2 class="text-sm font-semibold text-ink-900">
+                                    <a th:href="@{/ims/inbox(task=${t.externalId()})}" th:text="${t.title()}"></a>
+                                </h2>
                             </div>
                             <p th:if="${t.description() != null}" class="mt-1 text-xs text-ink-600" th:text="${t.description()}"></p>
                             <div class="mt-2 flex flex-wrap gap-4 text-xs text-ink-500">
@@ -163,16 +167,37 @@
             <th:block th:replace="~{fragments.html :: ims-pagination('/ims/inbox', ${q}, ${pageSlice})}"></th:block>
         </div>
     </section>
+    <section class="card mt-5" th:if="${!#lists.isEmpty(taskHistory)}">
+        <div class="card-body">
+            <h2 class="font-semibold">سوابق اقدام روی وظایف</h2>
+            <div class="overflow-x-auto">
+                <table class="table">
+                    <thead><tr><th>وظیفه</th><th>گزارش من</th><th>زمان ارسال</th><th>نظر من در صحه‌سنجی</th><th>زمان بررسی</th></tr></thead>
+                    <tbody><tr th:each="task : ${taskHistory}">
+                        <td th:text="${task.title()}"></td>
+                        <td th:text="${task.submittedByUserId() == currentUserId ? task.submissionNote() : '-'}"></td>
+                        <td th:text="${task.submittedByUserId() == currentUserId ? @jalali.format(task.submittedAt()) : '-'}"></td>
+                        <td th:text="${task.verifiedByUserId() == currentUserId ? task.verificationNote() : '-'}"></td>
+                        <td th:text="${task.verifiedByUserId() == currentUserId ? @jalali.format(task.verifiedAt()) : '-'}"></td>
+                    </tr></tbody>
+                </table>
+            </div>
+        </div>
+    </section>
     <section class="card mt-5" th:if="${!#lists.isEmpty(decisions)}">
         <div class="card-body">
-            <h2 class="font-semibold">۱۰۰ تصمیم اخیر من</h2>
+            <h2 class="font-semibold">سوابق کارتابل من (۱۰۰ اقدام اخیر)</h2>
             <div class="overflow-x-auto">
                 <table class="table">
                     <thead><tr><th>سند</th><th>نسخه</th><th>تصمیم</th><th>توضیح</th><th>زمان</th></tr></thead>
                     <tbody><tr th:each="item : ${decisions}">
-                        <td th:text="${item.code()}"></td>
+                        <td>
+                            <a th:if="${item.externalId() != null}" th:href="@{/ims/documents/{id}(id=${item.externalId()})}"
+                               class="font-semibold text-brand-700" th:text="${item.code() + ' — ' + item.title()}"></a>
+                            <span th:unless="${item.externalId() != null}" th:text="${item.code()}"></span>
+                        </td>
                         <td th:text="${item.revision()}"></td>
-                        <td th:text="${item.status() == 'APPROVED' ? 'تأیید' : 'برگشت'}"></td>
+                        <td th:text="${#messages.msg('ims.action.' + item.status())}"></td>
                         <td th:text="${item.comment()}"></td>
                         <td th:text="${@jalali.format(item.decidedAt())}"></td>
                     </tr></tbody>

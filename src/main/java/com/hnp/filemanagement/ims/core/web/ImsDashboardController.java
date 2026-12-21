@@ -103,6 +103,7 @@ public class ImsDashboardController {
     @PreAuthorize("hasAuthority('IMS_INBOX_PAGE') || hasAuthority('ADMIN')")
     @GetMapping("/inbox")
     public String inbox(@RequestParam(name = "q", required = false) String q,
+                        @RequestParam(name = "task", required = false) String task,
                         @RequestParam(name = "page", defaultValue = "1") int page,
                         @RequestParam(name = "size", defaultValue = "15") int size,
                         @AuthenticationPrincipal UserDetailsImpl principal,
@@ -111,10 +112,10 @@ public class ImsDashboardController {
         int uid = principal.getId();
         // Exclude controlled-document workflow tasks from the generic CAPA/audit task list because
         // they are rendered in dedicated action sections above (prevents duplicate items in inbox).
-        List<WorkTaskDTO> allTasks = workTaskService.listInbox(uid).stream()
+        List<WorkTaskDTO> allTasks = task == null ? workTaskService.listInbox(uid).stream()
                 .filter(t -> !ImsControlledDocumentService.DOCUMENT_TASK_KINDS.contains(t.kind()))
                 .filter(t -> ImsPagination.matches(q, t.title(), t.description(), t.kind(), t.status().name()))
-                .toList();
+                .toList() : workTaskService.openInboxTask(uid, task);
         List<ImsControlledDocumentService.DocumentInboxItemDTO> docInboxItems =
                 documentService.listDocumentInboxItemsForUser(uid).stream()
                         .filter(i -> ImsPagination.matches(q, i.documentCode(), i.documentTitle(), i.title(), i.description()))
@@ -129,6 +130,7 @@ public class ImsDashboardController {
         model.addAttribute("q", q == null ? "" : q);
         model.addAttribute("docInboxItems", docInboxItems);
         model.addAttribute("decisions", documentService.recentDecisions(uid));
+        model.addAttribute("taskHistory", workTaskService.recentActions(uid));
         model.addAttribute("pendingDocApprovals", pendingApprovals);
         model.addAttribute("mySignature", signatureService.findByUserId(uid).orElse(null));
         model.addAttribute("users", identityPort.listActiveUsers());

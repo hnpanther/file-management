@@ -79,7 +79,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class ImsWorkflowFixesTest extends DatabaseSupport {
 
     @Autowired private MockMvc mockMvc;
+    @Autowired private javax.sql.DataSource dataSource;
     @Autowired private DataInitializer initializer;
+    @Autowired private com.hnp.filemanagement.identity.domain.UserService userService;
     @Autowired private UserDetailsServiceImpl userDetailsService;
     @Autowired private ImsControlledDocumentService documentService;
     @Autowired private OrgUnitService orgUnitService;
@@ -186,6 +188,94 @@ class ImsWorkflowFixesTest extends DatabaseSupport {
                 step.stepExternalId(), true, "not assigned", manager.getId())).isInstanceOf(AccessDeniedException.class);
         assertThat(documentService.listRevisions(doc.externalId(), manager.getId()).getFirst().status())
                 .isEqualTo("IN_REVIEW");
+    }
+
+    @Test
+    @DisplayName("An explicitly assigned administrator keeps their own review history after demotion but loses legacy publisher tasks")
+    void formerAdminOnlyKeepsPersonalReview() throws Exception {
+        initializer.initialize();
+        User reviewer = TestData.user();
+        reviewer.setRoles(new HashSet<>(admin.getRoles()));
+        userRepository.saveAndFlush(reviewer);
+        int uid = reviewer.getId();
+        int author = regularAuthor.getId();
+        var doc = documentService.createWithUpload("WI", null, "Review", unit.id(), "one.docx",
+                DocxTemplateEngine.DOCX_CONTENT_TYPE,
+                docxTemplateEngine.createSimpleRtlDocx("Review", "v1", Map.of(), null, null),
+                12, ImsConfidentiality.ORDINARY, author);
+        var rev = documentService.listRevisions(doc.externalId(), author).getFirst();
+        documentService.sendDraftToImsCheck(doc.externalId(), rev.externalId(), null, author);
+        assertThat(notificationService.unreadCount(uid)).isZero();
+        documentService.submitRevisionForReview(doc.externalId(), rev.externalId(),
+                List.of(new ImsControlledDocumentService.ApproverSpec(uid, "review")), imsManager1.getId());
+        assertThat(notificationService.unreadCount(uid)).isOne();
+        var step = documentService.listPendingApprovalsForUser(uid).getFirst();
+        documentService.decideApprovalStep(doc.externalId(), rev.externalId(), step.stepExternalId(), true, "ok", uid);
+        assertThat(workTaskService.countOpenInbox(uid)).isZero();
+        // Recreate a pre-upgrade pooled finalization assignment.
+        var stale = workTaskService.createTask("CONTROLLED_DOCUMENT", doc.id(), unit.id(), "DOCUMENT_FINALIZE",
+                "legacy", null, uid, null, null, null, "/ims/documents/" + doc.externalId(), false, uid);
+        int baseId = roleRepository.findByRoleNameIgnoreCase("USER").orElseThrow().getId();
+        userService.updateUserRoles(uid, List.of(baseId), admin.getId());
+        entityManager.flush();
+        entityManager.clear();
+        assertThat(workTaskService.getByExternalId(stale.externalId()).status().name()).isEqualTo("CANCELLED");
+        assertThat(documentService.listDocumentInboxItemsForUser(uid)).isEmpty();
+        assertThat(workTaskService.countOpenInbox(uid)).isZero();
+        assertThat(documentService.recentDecisions(uid)).extracting(ImsControlledDocumentService.Decision::status)
+                .containsExactly("APPROVED");
+        var auth = user(userDetailsService.loadUserByUsername(reviewer.getUsername()));
+        mockMvc.perform(get("/ims/inbox").with(auth)).andExpect(status().isOk())
+                .andExpect(content().string(containsString(doc.externalId())));
+        mockMvc.perform(get("/ims/documents/{id}", doc.externalId()).with(auth)).andExpect(status().isOk())
+                .andExpect(content().string(not(containsString("/revisions\""))));
+        assertThatThrownBy(() -> documentService.addRevision(doc.externalId(), null, null, uid))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    @DisplayName("Upgrade cancels obsolete pooled tasks without touching explicit approvals or active publishers")
+    void retireLegacyAssignments() {
+        var doc = documentService.createWithUpload("WI", null, "Upgrade", unit.id(), "one.docx",
+                DocxTemplateEngine.DOCX_CONTENT_TYPE,
+                docxTemplateEngine.createSimpleRtlDocx("Test", "v1", Map.of(), null, null),
+                12, ImsConfidentiality.ORDINARY, regularAuthor.getId());
+        String link = "/ims/documents/" + doc.externalId();
+        var legacy = workTaskService.createTask("CONTROLLED_DOCUMENT", doc.id(), unit.id(), "DOCUMENT_FINALIZE",
+                "legacy", null, regularAuthor.getId(), null, null, null, link, false, admin.getId());
+        var personal = workTaskService.createTask("CONTROLLED_DOCUMENT", doc.id(), unit.id(), "DOCUMENT_APPROVAL",
+                "personal", null, admin.getId(), null, null, null, link, false, admin.getId());
+        var active = workTaskService.createTask("CONTROLLED_DOCUMENT", doc.id(), unit.id(), "DOCUMENT_FINALIZE",
+                "current", null, imsManager1.getId(), null, null, null, link, false, admin.getId());
+        assertThat(workTaskService.countOpenInbox(regularAuthor.getId())).isZero();
+        entityManager.flush();
+        entityManager.clear();
+        new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(
+                new org.springframework.core.io.ClassPathResource(
+                        "db/migration/V3.32__Retire_stale_document_assignments.sql")).execute(dataSource);
+        assertThat(workTaskService.getByExternalId(legacy.externalId()).status().name()).isEqualTo("CANCELLED");
+        assertThat(workTaskService.getByExternalId(personal.externalId()).status().name()).isEqualTo("OPEN");
+        assertThat(workTaskService.getByExternalId(active.externalId()).status().name()).isEqualTo("OPEN");
+    }
+
+    @Test
+    @DisplayName("An assignee without the CAPA page opens only their own action and sees their submission in history")
+    void directTaskLinkIsPersonal() throws Exception {
+        int executor = regularAuthor.getId();
+        var task = workTaskService.createTask("CAPA_CASE", 123, unit.id(), "CAPA_ACTION", "Own action",
+                "Personal task", executor, approver1A.getId(), null, null, "/ims/capa/hidden", admin.getId());
+        var link = notificationService.listForUser(executor, true, 10).getFirst().linkUrl();
+        assertThat(link).isEqualTo("/ims/inbox?task=" + task.externalId());
+        mockMvc.perform(get(link).with(user(principalOf(approver1B, PermissionEnum.IMS_INBOX_PAGE))))
+                .andExpect(status().isOk()).andExpect(content().string(not(containsString("Personal task"))));
+        var auth = user(principalOf(regularAuthor, PermissionEnum.IMS_INBOX_PAGE, PermissionEnum.IMS_TASK_ACTION));
+        mockMvc.perform(get(link).with(auth)).andExpect(status().isOk())
+                .andExpect(content().string(containsString("Personal task")));
+        assertThat(notificationService.unreadCount(executor)).isZero();
+        workTaskService.submitTask(task.externalId(), "Submitted report", null, executor, false);
+        mockMvc.perform(get("/ims/inbox").with(auth)).andExpect(status().isOk())
+                .andExpect(content().string(containsString("Submitted report")))
+                .andExpect(content().string(not(containsString("Personal task"))));
     }
 
     @BeforeEach
@@ -361,12 +451,32 @@ class ImsWorkflowFixesTest extends DatabaseSupport {
                 .isNotEmpty();
         assertThat(notificationService.unreadCount(reviewer)).isZero();
         assertThat(notificationService.unreadCount(peer)).isPositive();
+        var stale = notificationService.listForUser(peer, true, 10).getFirst();
         documentService.decideApprovalStep(doc.externalId(), rev.externalId(), step.stepExternalId(), false, "اصلاح", reviewer);
+        assertThat(notificationService.unreadCount(peer)).isZero();
+        mockMvc.perform(post("/notifications/{id}/read", stale.externalId()).with(csrf())
+                        .param("redirect", stale.linkUrl()).with(user(principalOf(approver1B, PermissionEnum.IMS_INBOX_PAGE))))
+                .andExpect(redirectedUrl("/notifications"));
+        assertThat(notificationService.listForUser(peer, false, 10)).isEmpty();
+        mockMvc.perform(get("/ims/documents/{id}", doc.externalId())
+                        .with(user(principalOf(approver1B, PermissionEnum.IMS_INBOX_PAGE))))
+                .andExpect(redirectedUrl("/ims/inbox"));
         assertThat(documentService.listPendingApprovalsForUser(peer)).isEmpty();
         assertThat(workTaskService.countOpenInbox(peer)).isZero();
         assertThat(documentService.recentDecisions(reviewer)).extracting(ImsControlledDocumentService.Decision::status)
                 .containsExactly("RETURNED");
         assertThat(documentService.recentDecisions(peer)).isEmpty();
+        mockMvc.perform(get("/ims/inbox").with(user(principalOf(approver1A, PermissionEnum.IMS_INBOX_PAGE))))
+                .andExpect(status().isOk()).andExpect(content().string(containsString(doc.externalId())));
+        documentService.returnRevisionToDraft(doc.externalId(), rev.externalId(), "edit", imsManager1.getId());
+        documentService.sendDraftToImsCheck(doc.externalId(), rev.externalId(), "fixed", author);
+        var route = documentService.listRevisions(doc.externalId(), imsManager1.getId()).getFirst().previousRoute();
+        assertThat(route).extracting(ImsControlledDocumentService.ApprovalStepDTO::approverUserId)
+                .containsExactly(reviewer, peer);
+        mockMvc.perform(get("/ims/documents/{id}", doc.externalId())
+                        .with(user(principalOf(imsManager1, PermissionEnum.IMS_DOCUMENT_MANAGE, PermissionEnum.IMS_DOCUMENT_PAGE))))
+                .andExpect(status().isOk()).andExpect(content().string(containsString("data-rule=\"ANY\"")));
+
         assertThatThrownBy(() -> documentService.decideApprovalStep(doc.externalId(), rev.externalId(),
                 other.stepExternalId(), true, null, peer)).isInstanceOf(BusinessException.class);
     }
@@ -395,6 +505,10 @@ class ImsWorkflowFixesTest extends DatabaseSupport {
                 "prod-v1-edited.docx", DocxTemplateEngine.DOCX_CONTENT_TYPE, docxV1Edited,
                 "اصلاح متن پیش‌نویس", regularAuthor.getId());
 
+        var replaced = documentService.listRevisions(doc.externalId(), regularAuthor.getId());
+        assertThat(replaced).hasSize(1);
+        assertThat(replaced.getFirst().fileRef().fileInfoId()).isNotEqualTo(rev.fileRef().fileInfoId());
+        assertThat(replaced.getFirst().fileRef().version()).isEqualTo(1);
         // 3. In DRAFT, NOBODY (not even IMS manager or ADMIN) may submit directly to IN_REVIEW!
         assertThatThrownBy(() -> documentService.submitRevisionForReview(
                 doc.externalId(), rev.externalId(), "SEQUENTIAL",
@@ -412,6 +526,8 @@ class ImsWorkflowFixesTest extends DatabaseSupport {
         // 4. Author sends DRAFT -> PENDING_IMS_CHECK.
         documentService.sendDraftToImsCheck(doc.externalId(), rev.externalId(), "لطفاً بررسی و به گردش بیندازید", regularAuthor.getId());
 
+        assertThat(workTaskService.countOpenInbox(admin.getId())).isZero();
+        assertThat(notificationService.unreadCount(admin.getId())).isZero();
         // BOTH non-admin IMS managers (imsManager1 AND imsManager2) receive Notification + Task Inbox item!
         assertThat(notificationService.listForUser(imsManager1.getId(), false, 20)).isNotEmpty();
         assertThat(notificationService.listForUser(imsManager2.getId(), false, 20)).isNotEmpty();
@@ -463,6 +579,7 @@ class ImsWorkflowFixesTest extends DatabaseSupport {
         documentService.decideApprovalStep(doc.externalId(), rev.externalId(), pending1A.getFirst().stepExternalId(),
                 true, "تأیید مرحله ۱", approver1A.getId());
         assertThat(documentService.listPendingApprovalsForUser(approver1B.getId())).isEmpty();
+        assertThat(notificationService.unreadCount(approver1B.getId())).isZero();
         var pending2A = documentService.listPendingApprovalsForUser(approver2A.getId());
         var pending2B = documentService.listPendingApprovalsForUser(approver2B.getId());
         assertThat(pending2A).hasSize(1);
@@ -479,6 +596,16 @@ class ImsWorkflowFixesTest extends DatabaseSupport {
                 .anyMatch(i -> i.kind().equals(ImsControlledDocumentService.TASK_KIND_FINALIZE));
         assertThat(documentService.listDocumentInboxItemsForUser(imsManager2.getId()))
                 .anyMatch(i -> i.kind().equals(ImsControlledDocumentService.TASK_KIND_FINALIZE));
+
+        assertThat(workTaskService.countOpenInbox(approver2B.getId())).isZero();
+        assertThat(workTaskService.countOpenInbox(admin.getId())).isZero();
+        assertThat(notificationService.unreadCount(admin.getId())).isZero();
+        mockMvc.perform(get("/ims/documents/{id}", doc.externalId())
+                        .with(user(principalOf(approver2B, PermissionEnum.IMS_DOCUMENT_SUBMIT_DRAFT, PermissionEnum.IMS_INBOX_PAGE))))
+                .andExpect(status().isOk())
+                .andExpect(content().string(not(containsString("action=\"/ims/documents/" + doc.externalId() + "/revisions\""))));
+        assertThatThrownBy(() -> documentService.addRevision(doc.externalId(), null, "another", approver2B.getId()))
+                .isInstanceOf(AccessDeniedException.class);
 
         // 8. imsManager1 finalizes (EFFECTIVE) -> closes pooled finalization tasks for BOTH IMS managers!
         documentService.publishRevision(doc.externalId(), rev.externalId(), null, false, imsManager1.getId());

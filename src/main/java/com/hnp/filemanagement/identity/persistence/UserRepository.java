@@ -102,17 +102,17 @@ public interface UserRepository extends JpaRepository<User, Integer> {
     long countEnabledHoldersOfRoleOtherThan(@Param("roleName") String roleName, @Param("userId") int userId);
 
     /**
-     * All active (enabled) user IDs holding {@code permission}, or holding the ADMIN role/authority.
+     * Pooled task recipients must hold the permission explicitly and must not be administrators.
      * Single query without lazy graph traversal so Hibernate L1 cache state cannot miss permissions.
      */
     @Query("""
             SELECT DISTINCT u.id FROM User u
-            JOIN u.roles r
-            LEFT JOIN r.permissions p
-            WHERE u.enabled = 1
-              AND (UPPER(r.roleName) = UPPER(:adminRole)
-                   OR p.permissionName = :permission
-                   OR p.permissionName = com.hnp.filemanagement.identity.domain.PermissionEnum.ADMIN)
+            JOIN u.roles r JOIN r.permissions p
+            WHERE u.enabled = 1 AND p.permissionName = :permission
+              AND NOT EXISTS (
+                  SELECT a.id FROM User a JOIN a.roles ar LEFT JOIN ar.permissions ap
+                  WHERE a.id = u.id AND (UPPER(ar.roleName) = UPPER(:adminRole)
+                    OR ap.permissionName = com.hnp.filemanagement.identity.domain.PermissionEnum.ADMIN))
             ORDER BY u.id ASC
             """)
     List<Integer> findActiveUserIdsWithPermission(@Param("permission") com.hnp.filemanagement.identity.domain.PermissionEnum permission,

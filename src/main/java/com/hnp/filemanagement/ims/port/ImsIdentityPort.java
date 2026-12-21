@@ -50,7 +50,7 @@ public interface ImsIdentityPort {
 
     boolean hasAuthority(int userId, String authorityName);
 
-    /** Returns active user ids holding the given authority (excluding disabled accounts). */
+    /** Returns enabled non-admin recipients for pooled IMS work. */
     List<Integer> findActiveUserIdsWithAuthority(String authorityName);
 
     void setUserOrgUnit(int userId, Integer orgUnitId);
