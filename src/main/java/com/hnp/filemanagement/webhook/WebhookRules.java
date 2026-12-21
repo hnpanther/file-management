@@ -39,7 +39,13 @@ public final class WebhookRules {
     /** One subscription, parsed. */
     public record Rule(int webhookId, String name, WebhookScope scope, Integer folderId, Integer classId,
                        Set<WebhookEvent> events, Set<String> extensions, Pattern namePattern, WebhookActors actors,
-                       Set<Integer> excludedKeyIds, boolean enabled, int ratePerMinute, int concurrency) {
+                       Set<Integer> excludedKeyIds, boolean enabled, int ratePerMinute, int concurrency, WebhookConditions conditions) {
+        public Rule(int webhookId, String name, WebhookScope scope, Integer folderId, Integer classId,
+                           Set<WebhookEvent> events, Set<String> extensions, Pattern namePattern, WebhookActors actors,
+                           Set<Integer> excludedKeyIds, boolean enabled, int ratePerMinute, int concurrency) {
+            this(webhookId, name, scope, folderId, classId, events, extensions, namePattern, actors, excludedKeyIds, enabled, ratePerMinute, concurrency, WebhookConditions.ANY);
+        }
+
 
         /** Whether this subscription is sent the occurrence. */
         public boolean matches(Occurrence occurrence) {

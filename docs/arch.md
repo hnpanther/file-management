@@ -944,7 +944,7 @@ carries `@PreAuthorize("hasAuthority('X') || hasAuthority('ADMIN')")`.
 
 ### Roles: two fixed, the rest edited on a three-tab page (1.9.0)
 
-* **`FixedRole`** defines the two roles every installation has, in code. **ADMIN** is
+* **`FixedRole`** defines three built-in roles. **IMS_MANAGER** coordinates IMS across units, with no platform privileges. **ADMIN** is
   everything, and says so: the name gives its holders the `ADMIN` wildcard and passes every folder
   check (`FolderAccessService`); the role *holds* every assignable permission row
   (`FixedRole.everything()`, computed from `PermissionEnum`, so a constant added in a release is

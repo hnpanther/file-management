@@ -154,6 +154,32 @@ class FolderWebhookIntakeTest extends DatabaseSupport {
     }
 
     @Test
+    @DisplayName("Multipart intake only sends new Excel files satisfying the size and role filters")
+    void filteredExcelIntake() throws Exception {
+        byte[] bytes = TestData.bytesFor("budget.xlsx");
+        int role = admin.getRoles().iterator().next().getId();
+        mockMvc.perform(post("/settings/folder-webhooks").with(user(principalOf(admin, PermissionEnum.ADMIN)))
+                .with(csrf()).param("name", "Excel intake").param("url", receiverUrl)
+                .param("folderId", watchedFolder.getId().toString()).param("extensions", ".XLSX,xls")
+                .param("uploadKind", "NEW_FILE").param("actorRoleId", String.valueOf(role))
+                .param("maxBytes", String.valueOf(bytes.length))).andExpect(status().is3xxRedirection());
+        for (String name : List.of("letter.docx", "larger-budget.xlsx", "budget.xlsx")) {
+            FileInfoDTO dto = new FileInfoDTO();
+            dto.setFolderId(watchedFolder.getId());
+            dto.setDescription("Intake");
+            dto.setMultipartFile(new MockMultipartFile("file", name, "application/octet-stream", TestData.bytesFor(name)));
+            var saved = fileService.createNewFile(dto, admin.getId(), FileService.PRIVATE);
+            if ("budget.xlsx".equals(name)) {
+                assertThat(awaitCompleted(saved.getFileInfoId(), 1)).hasSize(1);
+            } else {
+                assertThat(folderWebhookService.listResponsesForFile(saved.getFileInfoId())).isEmpty();
+            }
+        }
+        assertThat(captured).hasSize(1);
+        assertThat(new String(captured.getFirst().body(), StandardCharsets.ISO_8859_1)).contains("budget.xlsx");
+    }
+
+    @Test
     @DisplayName("Uploading PDF and Excel files into a watched folder dispatches bytes via multipart/form-data and stores JSON response on file")
     void pdfAndExcelUploadsDispatchAndStoreJsonResponse() throws Exception {
         // Create rule with includeSubfolders = true, custom auth header, and HMAC secret.

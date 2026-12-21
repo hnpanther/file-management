@@ -61,10 +61,24 @@ IMS enforces **two-tier authorization**:
 | Group | Permissions | Default in `USER` role? | Purpose |
 |---|---|---|---|
 | `IMS_CORE` | `IMS_DASHBOARD_PAGE`, `IMS_INBOX_PAGE`, `IMS_TASK_ACTION`, `IMS_APPROVED_DOCS_PAGE`, `IMS_DOCUMENT_SUBMIT_DRAFT` | **Yes** (reconciled automatically on startup) | Every signed-in employee can open their Task Inbox (`/ims/inbox`), view & download their unit's Approved IMS Documents (`/ims/approved-documents`), view in-workflow documents of their own unit, and submit new drafts for coding. |
-| `IMS_AUDIT` | `IMS_AUDIT_PAGE`, `IMS_AUDIT_MANAGE`, `IMS_AUDIT_APPROVE`, `IMS_FINDING_MANAGE`, `IMS_FINDING_APPROVE` | No | Internal/external auditors and audit programme coordinators. |
-| `IMS_CAPA` | `IMS_CAPA_PAGE`, `IMS_CAPA_MANAGE`, `IMS_CAPA_VERIFY`, `IMS_CAPA_CLOSE` | No | CAPA coordinators and independent verifiers. |
-| `IMS_DOCUMENT` | `IMS_DOCUMENT_PAGE`, `IMS_DOCUMENT_MANAGE`, `IMS_DOCUMENT_PUBLISH`, `IMS_FORM_TEMPLATE_MANAGE`, `IMS_FORM_SUBMIT` | No | IMS document controllers and form template authors. |
-| `IMS_ADMIN` | `IMS_SETTINGS_MANAGE`, `IMS_READ_CONFIDENTIAL`, `IMS_READ_HIGHLY_CONFIDENTIAL` | No | Organizational unit setup, standards/clauses, lookups, holidays, confidentiality tiers. |
+| `IMS_AUDIT` | `IMS_AUDIT_PAGE`, `IMS_AUDIT_MANAGE`, `IMS_AUDIT_APPROVE`, `IMS_FINDING_MANAGE`, `IMS_FINDING_APPROVE`, `IMS_READ_CONFIDENTIAL`, `IMS_READ_HIGHLY_CONFIDENTIAL` | No | Internal/external auditors and audit programme coordinators. |
+| `IMS_CAPA` | `IMS_CAPA_PAGE`, `IMS_CAPA_MANAGE`, `IMS_CAPA_VERIFY`, `IMS_CAPA_EFFECTIVENESS` | No | CAPA coordinators and independent verifiers. |
+| `IMS_DOCUMENT_CONTROL` | `IMS_DOCUMENT_PAGE`, `IMS_DOCUMENT_MANAGE`, `IMS_DOCUMENT_PUBLISH`, `IMS_FORM_TEMPLATE_MANAGE`, `IMS_FORM_SUBMIT` | No | IMS document controllers and form template authors. |
+| `IMS_ADMIN` | `IMS_SETTINGS_MANAGE` | No | Manage assignments, supervisors, grants, unit status and holidays. |
+| `IMS_COORDINATION` | `IMS_COORDINATE` | No | Cross-unit scope and creation of IMS master data. Confidentiality clearance is still checked. |
+
+The fixed **IMS_MANAGER** role combines core, audit, CAPA, document control and coordination.
+It can register units, standards, editions, clauses, lookups and holidays. It cannot change
+memberships or role grants, delete holidays, administer signatures, edit another author's draft
+or decide a review assigned to someone else. A normal author submits a draft with automatic
+numbering. Coordinators may override numbering. Form submissions are visible to the submitter
+and coordinators. Assigning the role gives no host application settings or raw DMS access.
+
+The server resolves upload destinations under the configured IMS root for every write.
+Templates use `Word Templates`, generated submissions use `Forms`, documents use their unit
+hierarchy and audit evidence and reports use `Audits` and `Audit-Reports` below the audited
+unit. The old report-folder property and form folder overrides are ignored. A failed hierarchy
+creation aborts the write. Existing stored files are left in place.
 
 > **Admin-Only Signatures:** Uploading or deleting user signature images (`POST /ims/signatures/upload`, `POST /ims/signatures/{userId}/delete`) is strictly restricted to `ADMIN` (`@PreAuthorize("hasAuthority('ADMIN')")` plus service-layer `identityPort.isAdmin(principalId)`). Regular users cannot forge or replace their own or others' signature images.
 

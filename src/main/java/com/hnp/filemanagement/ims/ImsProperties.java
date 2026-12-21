@@ -12,7 +12,6 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties(prefix = "filemanagement.ims")
 public record ImsProperties(
         boolean enabled,
-        Integer reportFolderId,
         boolean enforceVerifierIndependence,
         int effectivenessMinScore,
         int notificationRetentionDays

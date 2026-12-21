@@ -24,6 +24,7 @@
             <div class="page-kicker" th:text="#{role.form.kicker}">مدیریت دسترسی</div>
             <h1>
                 <span th:text="#{role.edit.heading}">ویرایش نقش</span>
+                <span th:if="${role.roleName == 'IMS_MANAGER'}" th:text="#{role.imsManager}"></span>
                 <span class="technical" dir="ltr" th:text="${role.roleName}">ROLE</span>
                 <span th:if="${fixed}" class="badge badge-secondary" th:text="#{role.fixed.badge}">ثابت</span>
             </h1>

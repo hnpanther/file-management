@@ -156,6 +156,7 @@ public enum PermissionGroup {
 
     /** IMS base administration: organizational units, unit grants, standards/clauses, lookups, and work calendar (roadmap 8.15). */
     IMS_ADMIN(IMS_SETTINGS_MANAGE),
+    IMS_COORDINATION(IMS_COORDINATE),
 
     /** Mounting folders as a network drive over WebDAV (/dav/**) in Windows Explorer / Office (roadmap 13.19). */
     WEBDAV(WEBDAV_ACCESS),

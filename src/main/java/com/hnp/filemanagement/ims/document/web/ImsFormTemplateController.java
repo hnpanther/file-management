@@ -3,12 +3,10 @@ package com.hnp.filemanagement.ims.document.web;
 import com.hnp.filemanagement.identity.security.UserDetailsImpl;
 import com.hnp.filemanagement.ims.ImsFeatureGuard;
 import com.hnp.filemanagement.ims.core.domain.ImsExcelExportService;
-import com.hnp.filemanagement.ims.core.domain.OrgUnitService;
 import com.hnp.filemanagement.ims.core.web.ImsPagination;
 import com.hnp.filemanagement.ims.document.domain.DocxTemplateEngine;
 import com.hnp.filemanagement.ims.document.domain.ImsControlledDocumentService;
 import com.hnp.filemanagement.ims.document.domain.ImsFormTemplateService;
-import com.hnp.filemanagement.ims.port.ImsDocumentPort;
 import com.hnp.filemanagement.shared.util.ExcelWorkbookBuilder;
 import com.hnp.filemanagement.shared.web.GlobalGeneralLogging;
 import com.hnp.filemanagement.shared.web.UiMessages;
@@ -50,8 +48,6 @@ public class ImsFormTemplateController {
     private final ImsFeatureGuard featureGuard;
     private final ImsFormTemplateService templateService;
     private final ImsControlledDocumentService controlledDocumentService;
-    private final OrgUnitService orgUnitService;
-    private final ImsDocumentPort documentPort;
     private final ImsExcelExportService excelExportService;
     private final GlobalGeneralLogging globalGeneralLogging;
     private final UiMessages messages;
@@ -59,16 +55,12 @@ public class ImsFormTemplateController {
     public ImsFormTemplateController(ImsFeatureGuard featureGuard,
                                      ImsFormTemplateService templateService,
                                      ImsControlledDocumentService controlledDocumentService,
-                                     OrgUnitService orgUnitService,
-                                     ImsDocumentPort documentPort,
                                      ImsExcelExportService excelExportService,
                                      GlobalGeneralLogging globalGeneralLogging,
                                      UiMessages messages) {
         this.featureGuard = featureGuard;
         this.templateService = templateService;
         this.controlledDocumentService = controlledDocumentService;
-        this.orgUnitService = orgUnitService;
-        this.documentPort = documentPort;
         this.excelExportService = excelExportService;
         this.globalGeneralLogging = globalGeneralLogging;
         this.messages = messages;
@@ -100,8 +92,7 @@ public class ImsFormTemplateController {
         model.addAttribute("pageSlice", slice);
         model.addAttribute("q", q == null ? "" : q);
         model.addAttribute("submissions", templateService.listSubmissions(principal.getId()));
-        model.addAttribute("units", orgUnitService.listActive());
-        model.addAttribute("writableFolders", documentPort.listWritableFolders(principal.getId()));
+        model.addAttribute("units", templateService.writableUnits(principal.getId()));
         return "ims/templates-list.html";
     }
 
@@ -111,7 +102,6 @@ public class ImsFormTemplateController {
                          @RequestParam("title") String title,
                          @RequestParam(name = "description", required = false) String description,
                          @RequestParam(name = "documentType", defaultValue = "FR") String documentType,
-                         @RequestParam(name = "targetFolderId", required = false) Integer targetFolderId,
                          @RequestParam(name = "ownerUnitId", required = false) Integer ownerUnitId,
                          @RequestParam(name = "schemaJson", required = false) String schemaJson,
                          @AuthenticationPrincipal UserDetailsImpl principal,
@@ -120,7 +110,7 @@ public class ImsFormTemplateController {
         globalGeneralLogging.detail("create IMS form template key=" + templateKey);
         try {
             ImsFormTemplateService.TemplateDTO created = templateService.createTemplate(
-                    templateKey, title, description, documentType, targetFolderId, ownerUnitId,
+                    templateKey, title, description, documentType, null, ownerUnitId,
                     schemaJson, principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.template.created", created.title()));
             return "redirect:/ims/templates/" + created.externalId();
@@ -142,7 +132,6 @@ public class ImsFormTemplateController {
         model.addAttribute("versions", versions);
         model.addAttribute("latestVersion", versions.isEmpty() ? null : versions.get(0));
         model.addAttribute("publishedVersion", versions.stream().filter(v -> "PUBLISHED".equals(v.status())).findFirst().orElse(null));
-        model.addAttribute("writableFolders", documentPort.listWritableFolders(principal.getId()));
         model.addAttribute("controlledDocs", controlledDocumentService.listVisible(principal.getId()));
         return "ims/template-detail.html";
     }
@@ -169,7 +158,6 @@ public class ImsFormTemplateController {
     public String uploadDocxTemplate(@PathVariable("externalId") String externalId,
                                      @PathVariable("versionExternalId") String versionExternalId,
                                      @RequestParam("docxFile") MultipartFile docxFile,
-                                     @RequestParam(name = "targetFolderId", required = false) Integer targetFolderId,
                                      @AuthenticationPrincipal UserDetailsImpl principal,
                                      RedirectAttributes flash) throws IOException {
         featureGuard.requireEnabled();
@@ -177,7 +165,7 @@ public class ImsFormTemplateController {
         try {
             ImsFormTemplateService.TemplateVersionDTO v = templateService.attachWordTemplate(
                     versionExternalId, docxFile.getOriginalFilename(), docxFile.getBytes(),
-                    targetFolderId, principal.getId());
+                    null, principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.template.docxUploaded", v.detectedPlaceholders().size()));
         } catch (RuntimeException e) {
             flash.addFlashAttribute("imsError", messages.error(e));
@@ -220,7 +208,6 @@ public class ImsFormTemplateController {
     @PostMapping("/{externalId}/submit")
     public String submitForm(@PathVariable("externalId") String externalId,
                              @RequestParam("title") String title,
-                             @RequestParam(name = "targetFolderId", required = false) Integer targetFolderId,
                              @RequestParam(name = "controlledDocumentId", required = false) Integer controlledDocumentId,
                              HttpServletRequest request,
                              @AuthenticationPrincipal UserDetailsImpl principal,
@@ -242,7 +229,7 @@ public class ImsFormTemplateController {
                 }
             }
             ImsFormTemplateService.SubmissionDTO sub = templateService.submitForm(
-                    externalId, title, scalars, groups, targetFolderId, controlledDocumentId, principal.getId());
+                    externalId, title, scalars, groups, null, controlledDocumentId, principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.template.submitted", sub.submissionCode()));
         } catch (RuntimeException e) {
             flash.addFlashAttribute("imsError", messages.error(e));

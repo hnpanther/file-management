@@ -85,7 +85,7 @@ class WebhookRulesTest {
         assertThat(WebhookEvent.of(FileEvent.FORMAT_ADDED)).contains(WebhookEvent.REVISION_CREATED);
         assertThat(WebhookEvent.of(FileEvent.REVISION_PURGED)).contains(WebhookEvent.PURGED);
         assertThat(WebhookEvent.of(FileEvent.SHARE_LINK_CREATED)).isEmpty();
-        assertThat(WebhookEvent.of(FileEvent.DESCRIPTION_CHANGED)).isEmpty();
+        assertThat(WebhookEvent.of(FileEvent.DESCRIPTION_CHANGED)).contains(WebhookEvent.DESCRIPTION_CHANGED);
         Rule all = rule(WebhookScope.SUBTREE, 10, null, EnumSet.allOf(WebhookEvent.class));
         assertThat(all.matches(occurrence(FileEvent.SHARE_LINK_CREATED, C, null))).isFalse();
     }

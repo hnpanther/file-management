@@ -47,7 +47,7 @@ public class WebhookRuleCache {
         stale = false;
         WebhookRules read = new WebhookRules(jdbc.query("""
                 SELECT id, name, scope, folder_id, class_id, events, extensions, name_pattern, actors, excluded_key_ids,
-                       enabled, rate_per_minute, concurrency
+                       enabled, rate_per_minute, concurrency, min_bytes, max_bytes, actor_role_id, actor_unit_id
                 FROM webhook
                 ORDER BY id""", new MapSqlParameterSource(), (rs, n) -> new WebhookRules.Rule(
                 rs.getInt("id"), rs.getString("name"), WebhookScope.valueOf(rs.getString("scope")),
@@ -55,7 +55,9 @@ public class WebhookRuleCache {
                 WebhookRules.events(rs.getString("events")), WebhookRules.extensions(rs.getString("extensions")),
                 WebhookRules.glob(rs.getString("name_pattern")), WebhookActors.valueOf(rs.getString("actors")),
                 WebhookRules.ids(rs.getString("excluded_key_ids")), rs.getBoolean("enabled"),
-                rs.getInt("rate_per_minute"), rs.getInt("concurrency"))));
+                rs.getInt("rate_per_minute"), rs.getInt("concurrency"),
+                new WebhookConditions((Long) rs.getObject("min_bytes"), (Long) rs.getObject("max_bytes"),
+                        (Integer) rs.getObject("actor_role_id"), (Integer) rs.getObject("actor_unit_id")))));
         rules = read;
         return read;
     }

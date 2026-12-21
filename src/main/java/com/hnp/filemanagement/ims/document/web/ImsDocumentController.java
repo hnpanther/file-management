@@ -137,7 +137,6 @@ public class ImsDocumentController {
                          @RequestParam(name = "customCode", required = false) String customCode,
                          @RequestParam("title") String title,
                          @RequestParam(name = "ownerUnitId", required = false) Integer ownerUnitId,
-                         @RequestParam(name = "folderId", required = false) Integer folderId,
                          @RequestParam(name = "fileInfoId", required = false) Integer fileInfoId,
                          @RequestParam(name = "initialFileDetailsId", required = false) Integer initialFileDetailsId,
                          @RequestParam(name = "documentFile", required = false) MultipartFile documentFile,
@@ -156,7 +155,7 @@ public class ImsDocumentController {
                         reviewCycleMonths, confidentiality, principal.getId());
             } else {
                 created = documentService.create(
-                        documentType, customCode, title, ownerUnitId, folderId, fileInfoId,
+                        documentType, customCode, title, ownerUnitId, null, fileInfoId,
                         initialFileDetailsId, reviewCycleMonths, confidentiality, principal.getId());
             }
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.document.created", created.code()));

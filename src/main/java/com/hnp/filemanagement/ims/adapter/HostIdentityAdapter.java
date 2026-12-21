@@ -92,8 +92,14 @@ public class HostIdentityAdapter implements ImsIdentityPort {
     }
 
     @Override
+    public boolean isFixedRole(int roleId) {
+        return roleRepository.findById(roleId).map(role -> FixedRole.isFixed(role.getRoleName())).orElse(false);
+    }
+
+    @Override
     public List<RoleSummary> listRoles() {
         return roleRepository.findAll(Sort.by("roleName")).stream()
+                .filter(role -> !FixedRole.isFixed(role.getRoleName()))
                 .map(r -> new RoleSummary(r.getId(), r.getRoleName()))
                 .toList();
     }
@@ -114,9 +120,7 @@ public class HostIdentityAdapter implements ImsIdentityPort {
 
     @Override
     public boolean hasAuthority(int userId, String authorityName) {
-        if (isAdmin(userId)) {
-            return true;
-        }
+        // The permission query already includes the ADMIN wildcard.
         try {
             com.hnp.filemanagement.identity.domain.PermissionEnum perm =
                     com.hnp.filemanagement.identity.domain.PermissionEnum.valueOf(authorityName);

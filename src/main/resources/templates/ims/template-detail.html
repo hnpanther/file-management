@@ -47,12 +47,6 @@
                 </div>
                 <div>
                     <label class="text-xs font-medium">پوشه مقصد در DMS</label>
-                    <select name="targetFolderId" class="form-control">
-                        <option value="">— پوشه پیش‌فرض قالب —</option>
-                        <option th:each="f : ${writableFolders}" th:value="${f.id()}"
-                                th:selected="${template.targetFolderId() != null and template.targetFolderId() == f.id()}"
-                                th:text="${f.pathLabel()}"></option>
-                    </select>
                 </div>
                 <div>
                     <label class="text-xs font-medium">اتصال به سند کنترل‌شده (اختیاری)</label>
@@ -137,12 +131,6 @@
                       th:action="@{/ims/templates/{t}/versions/{v}/docx(t=${template.externalId()},v=${latestVersion.externalId()})}"
                       method="post" enctype="multipart/form-data" class="flex flex-col gap-2">
                     <input type="file" name="docxFile" accept=".docx" required class="form-control">
-                    <select name="targetFolderId" class="form-control">
-                        <option value="">— پوشه پیش‌فرض قالب —</option>
-                        <option th:each="f : ${writableFolders}" th:value="${f.id()}"
-                                th:selected="${template.targetFolderId() != null and template.targetFolderId() == f.id()}"
-                                th:text="${f.pathLabel()}"></option>
-                    </select>
                     <button type="submit" class="btn btn-secondary btn-sm self-start">بارگذاری قالب Word (.docx)</button>
                 </form>
 

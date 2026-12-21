@@ -24,6 +24,10 @@ import java.time.Instant;
 @Setter
 public class Webhook extends AbstractEntity {
 
+    @jakarta.persistence.Embedded
+    private WebhookConditions conditions;
+
+
     @Column(name = "name", nullable = false, length = 100)
     private String name;
 

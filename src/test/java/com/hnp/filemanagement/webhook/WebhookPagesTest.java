@@ -105,6 +105,7 @@ class WebhookPagesTest extends DatabaseSupport {
                 .andExpect(status().isForbidden());
 
         MvcResult made = mockMvc.perform(create("page-hook", receiver.url("/page")).param("authKind", "HEADER")
+                        .param("minBytes", "1024").param("maxBytes", "4096")
                         .param("authName", "X-Api-Key").param("authSecret", "credential-xyz")
                         .with(user(principal(PermissionEnum.SAVE_WEBHOOK))))
                 .andExpect(status().isOk()).andReturn();
@@ -119,7 +120,7 @@ class WebhookPagesTest extends DatabaseSupport {
         String list = page(get("/settings/webhooks"), PermissionEnum.WEBHOOKS_PAGE, PermissionEnum.SAVE_WEBHOOK);
         String form = page(get("/settings/webhooks/{id}", id), PermissionEnum.WEBHOOKS_PAGE, PermissionEnum.SAVE_WEBHOOK);
         assertThat(list).contains("page-hook").doesNotContain(secret.group()).doesNotContain("credential-xyz");
-        assertThat(form).contains("page-hook").contains("X-Api-Key").contains("نگه داشته شده")
+        assertThat(form).contains("name=\"minBytes\"", "value=\"1024\"", "value=\"4096\"").contains("page-hook").contains("X-Api-Key").contains("نگه داشته شده")
                 .doesNotContain(secret.group()).doesNotContain("credential-xyz");
 
         String refused = mockMvc.perform(create("elsewhere", "https://n8n.example.com/webhook/a")

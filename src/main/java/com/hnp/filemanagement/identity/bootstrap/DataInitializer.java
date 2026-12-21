@@ -114,9 +114,10 @@ public class DataInitializer {
     public void initialize() {
         seedPermissions();
         Role adminRole = seedRole(FixedRole.ADMIN.roleName());
-        seedRole(FixedRole.USER.roleName());
-        reconcile(FixedRole.ADMIN);
-        reconcile(FixedRole.USER);
+        for (FixedRole fixed : FixedRole.values()) {
+            if (fixed != FixedRole.ADMIN) seedRole(fixed.roleName());
+            reconcile(fixed);
+        }
         seedAdministrator(adminRole);
     }
 
@@ -215,6 +216,14 @@ public class DataInitializer {
         Set<PermissionEnum> missing = EnumSet.allOf(PermissionEnum.class);
         missing.removeAll(existing);
 
+        // Preserve a pre-upgrade custom role and its members without promoting them.
+        if (missing.contains(PermissionEnum.IMS_COORDINATE)) {
+            String name = FixedRole.IMS_MANAGER.roleName();
+            roleRepository.findByRoleNameIgnoreCase(name).ifPresent(existingRole -> {
+                existingRole.setRoleName(unusedName(name + PREVIOUS_SUFFIX));
+                roleRepository.saveAndFlush(existingRole);
+            });
+        }
         if (missing.isEmpty()) {
             return;
         }

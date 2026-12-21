@@ -57,7 +57,7 @@
                     <tr th:each="r : ${roles}" th:attr="data-role=${r.roleName}">
                         <td class="align-middle technical" th:text="${r.id}"></td>
                         <td class="align-middle">
-                            <span class="technical" dir="ltr" th:text="${r.roleName}"></span>
+                            <span class="technical" dir="ltr" th:text="${r.roleName == 'IMS_MANAGER'} ? #{role.imsManager} : ${r.roleName}"></span>
                             <span th:if="${r.fixed}" class="badge badge-secondary" th:text="#{role.fixed.badge}">ثابت</span>
                         </td>
                         <td class="align-middle">

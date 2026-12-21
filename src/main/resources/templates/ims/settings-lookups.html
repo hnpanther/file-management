@@ -71,7 +71,7 @@
                         <td class="technical" dir="ltr" th:text="${@jalali.format(h.holidayDate())}"></td>
                         <td th:text="${h.title()}"></td>
                         <td>
-                            <form th:action="@{/ims/settings/holidays/{id}/delete(id=${h.id()})}" method="post" class="inline">
+                            <form sec:authorize="hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')" th:action="@{/ims/settings/holidays/{id}/delete(id=${h.id()})}" method="post" class="inline">
                                 <button type="submit" class="btn btn-sm btn-danger-outline">حذف</button>
                             </form>
                         </td>

@@ -35,10 +35,6 @@
                     <option value="WI">WI — دستورالعمل</option>
                     <option value="BL">BL — آیین‌نامه</option>
                 </select>
-                <select name="targetFolderId" class="form-control">
-                    <option value="">پیش‌فرض — پوشه قالب‌های Word در IMS</option>
-                    <option th:each="f : ${writableFolders}" th:value="${f.id()}" th:text="${f.pathLabel()}"></option>
-                </select>
                 <select name="ownerUnitId" class="form-control">
                     <option value="">— واحد مالک (اختیاری) —</option>
                     <option th:each="u : ${units}" th:value="${u.id()}" th:text="${u.code() + ' — ' + u.name()}"></option>

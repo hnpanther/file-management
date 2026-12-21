@@ -35,7 +35,7 @@ import java.util.stream.Collectors;
  */
 @Controller
 @RequestMapping("/ims/settings")
-@PreAuthorize("hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')")
+@PreAuthorize("hasAuthority('IMS_COORDINATE') || hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')")
 public class ImsSettingsController {
 
     private final ImsFeatureGuard featureGuard;
@@ -106,9 +106,11 @@ public class ImsSettingsController {
         model.addAttribute("allUnits", allUnits);
         model.addAttribute("pageSlice", slice);
         model.addAttribute("q", q == null ? "" : q);
-        model.addAttribute("grants", orgUnitService.listGrants());
+        if (identityPort.hasAuthority(principal.getId(), "IMS_SETTINGS_MANAGE")) {
+            model.addAttribute("grants", orgUnitService.listGrants());
+            model.addAttribute("roles", identityPort.listRoles());
+        }
         model.addAttribute("users", users);
-        model.addAttribute("roles", identityPort.listRoles());
         model.addAttribute("signatureMap", sigMap);
         model.addAttribute("isAdmin", identityPort.isAdmin(principal.getId()));
         return "ims/settings-org-units.html";
@@ -132,6 +134,7 @@ public class ImsSettingsController {
         return "redirect:/ims/settings/org-units";
     }
 
+    @PreAuthorize("hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')")
     @PostMapping("/org-units/{id}/toggle")
     public String toggleUnit(@PathVariable("id") int id,
                              @RequestParam("name") String name,
@@ -143,6 +146,7 @@ public class ImsSettingsController {
         return "redirect:/ims/settings/org-units";
     }
 
+    @PreAuthorize("hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')")
     @PostMapping("/org-units/{id}/supervisor")
     public String updateSupervisor(@PathVariable("id") int id,
                                    @RequestParam("name") String name,
@@ -161,6 +165,7 @@ public class ImsSettingsController {
         return "redirect:/ims/settings/org-units";
     }
 
+    @PreAuthorize("hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')")
     @PostMapping("/org-units/{id}/clear-supervisor")
     public String clearSupervisor(@PathVariable("id") int id,
                                   @AuthenticationPrincipal UserDetailsImpl principal,
@@ -176,6 +181,7 @@ public class ImsSettingsController {
         return "redirect:/ims/settings/org-units";
     }
 
+    @PreAuthorize("hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')")
     @PostMapping("/org-units/assign-user")
     public String assignUser(@RequestParam("userId") int userId,
                              @RequestParam(name = "orgUnitId", required = false) Integer orgUnitId,
@@ -188,6 +194,7 @@ public class ImsSettingsController {
         return "redirect:/ims/settings/org-units";
     }
 
+    @PreAuthorize("hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')")
     @PostMapping("/org-units/remove-user")
     public String removeUserFromUnit(@RequestParam("userId") int userId,
                                      @AuthenticationPrincipal UserDetailsImpl principal,
@@ -199,6 +206,7 @@ public class ImsSettingsController {
         return "redirect:/ims/settings/org-units";
     }
 
+    @PreAuthorize("hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')")
     @PostMapping("/org-units/grants")
     public String addGrant(@RequestParam("roleId") int roleId,
                            @RequestParam("orgUnitId") int orgUnitId,
@@ -213,6 +221,7 @@ public class ImsSettingsController {
         return "redirect:/ims/settings/org-units";
     }
 
+    @PreAuthorize("hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')")
     @PostMapping("/org-units/grants/{grantId}/delete")
     public String removeGrant(@PathVariable("grantId") int grantId,
                               @AuthenticationPrincipal UserDetailsImpl principal) {
@@ -344,6 +353,7 @@ public class ImsSettingsController {
         return "redirect:/ims/settings/lookups";
     }
 
+    @PreAuthorize("hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')")
     @PostMapping("/holidays/{id}/delete")
     public String deleteHoliday(@PathVariable("id") int id,
                                 @AuthenticationPrincipal UserDetailsImpl principal) {

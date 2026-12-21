@@ -227,7 +227,7 @@
             </section>
 
             <section th:if="${@imsNav.enabled()}"
-                     sec:authorize="hasAuthority('IMS_DASHBOARD_PAGE') || hasAuthority('IMS_INBOX_PAGE') || hasAuthority('IMS_APPROVED_DOCS_PAGE') || hasAuthority('IMS_DOCUMENT_SUBMIT_DRAFT') || hasAuthority('IMS_AUDIT_PAGE') || hasAuthority('IMS_CAPA_PAGE') || hasAuthority('IMS_DOCUMENT_PAGE') || hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')"
+                     sec:authorize="hasAuthority('IMS_DASHBOARD_PAGE') || hasAuthority('IMS_INBOX_PAGE') || hasAuthority('IMS_APPROVED_DOCS_PAGE') || hasAuthority('IMS_DOCUMENT_SUBMIT_DRAFT') || hasAuthority('IMS_AUDIT_PAGE') || hasAuthority('IMS_CAPA_PAGE') || hasAuthority('IMS_DOCUMENT_PAGE') || hasAuthority('IMS_COORDINATE') || hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')"
                      id="nav-section-ims"
                      x-data="{ imsOpen: true }"
                      class="flex flex-col gap-0.5 border-t border-ink-100 pt-3">
@@ -272,17 +272,17 @@
                         <i class="bi bi-file-earmark-word app-nav-icon" aria-hidden="true"></i>
                         <span th:text="#{nav.ims.templates}">فرم‌ساز و قالب‌های Word</span>
                     </a>
-                    <a sec:authorize="hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')"
+                    <a sec:authorize="hasAuthority('IMS_COORDINATE') || hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')"
                        th:href="@{/ims/settings/org-units}" class="app-nav-link">
                         <i class="bi bi-building app-nav-icon" aria-hidden="true"></i>
                         <span th:text="#{nav.ims.settings.orgUnits}">واحدهای سازمانی</span>
                     </a>
-                    <a sec:authorize="hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')"
+                    <a sec:authorize="hasAuthority('IMS_COORDINATE') || hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')"
                        th:href="@{/ims/settings/standards}" class="app-nav-link">
                         <i class="bi bi-award app-nav-icon" aria-hidden="true"></i>
                         <span th:text="#{nav.ims.settings.standards}">استانداردها و بندها</span>
                     </a>
-                    <a sec:authorize="hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')"
+                    <a sec:authorize="hasAuthority('IMS_COORDINATE') || hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')"
                        th:href="@{/ims/settings/lookups}" class="app-nav-link">
                         <i class="bi bi-calendar3 app-nav-icon" aria-hidden="true"></i>
                         <span th:text="#{nav.ims.settings.lookups}">داده‌های پایه و تقویم</span>

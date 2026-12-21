@@ -462,7 +462,7 @@
                         <div class="flex items-center gap-2">
                             <span class="technical text-xs text-ink-500" dir="ltr"
                                   th:text="${@jalali.format(wr.completedAt() != null ? wr.completedAt() : wr.createdAt())}"></span>
-                            <form sec:authorize="hasAuthority('SAVE_NEW_FILE') || hasAuthority('SAVE_WEBHOOK') || hasAuthority('ADMIN')"
+                            <form th:if="${wr.status() == 'FAILED'}" sec:authorize="hasAuthority('SAVE_NEW_FILE') || hasAuthority('SAVE_WEBHOOK') || hasAuthority('ADMIN')"
                                   th:action="@{/settings/folder-webhooks/files/{fid}/responses/{rid}/retry(fid=${file.getId()},rid=${wr.id()})}"
                                   method="post" class="inline">
                                 <button type="submit" class="btn btn-xs btn-outline-secondary">

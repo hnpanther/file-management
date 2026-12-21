@@ -71,7 +71,7 @@
                             </td>
                             <td>
                                 <div class="flex flex-wrap items-center gap-1">
-                                    <form th:action="@{/ims/settings/org-units/{id}/supervisor(id=${u.id()})}" method="post" class="flex items-center gap-1">
+                                    <form sec:authorize="hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')" th:action="@{/ims/settings/org-units/{id}/supervisor(id=${u.id()})}" method="post" class="flex items-center gap-1">
                                         <input type="hidden" name="name" th:value="${u.name()}">
                                         <input type="hidden" name="active" th:value="${u.active()}">
                                         <select name="supervisorUserId" class="form-control !w-36 !py-1 text-xs">
@@ -82,7 +82,7 @@
                                         </select>
                                         <button type="submit" class="btn btn-sm btn-outline-secondary">ثبت</button>
                                     </form>
-                                    <form th:if="${u.supervisorUserId() != null}"
+                                    <form sec:authorize="hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')" th:if="${u.supervisorUserId() != null}"
                                           th:action="@{/ims/settings/org-units/{id}/clear-supervisor(id=${u.id()})}" method="post" class="inline">
                                         <button type="submit" class="btn btn-sm btn-danger-outline" title="حذف سرپرست واحد">حذف سرپرست</button>
                                     </form>
@@ -93,7 +93,7 @@
                                 <div th:unless="${#lists.isEmpty(u.members())}" class="flex flex-wrap gap-1">
                                     <span th:each="m : ${u.members()}" class="badge inline-flex items-center gap-1">
                                         <span th:text="${m.displayLabel()}"></span>
-                                        <form th:action="@{/ims/settings/org-units/remove-user}" method="post" class="inline">
+                                        <form sec:authorize="hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')" th:action="@{/ims/settings/org-units/remove-user}" method="post" class="inline">
                                             <input type="hidden" name="userId" th:value="${m.id()}">
                                             <button type="submit" class="text-red-600 hover:text-red-800 font-bold leading-none px-0.5"
                                                     title="حذف کاربر از این واحد" aria-label="حذف از واحد">×</button>
@@ -103,7 +103,7 @@
                             </td>
                             <td><span class="badge" th:classappend="${u.active()} ? 'badge-success' : ''" th:text="${u.active()} ? 'فعال' : 'غیرفعال'"></span></td>
                             <td>
-                                <form th:action="@{/ims/settings/org-units/{id}/toggle(id=${u.id()})}" method="post" class="inline">
+                                <form sec:authorize="hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')" th:action="@{/ims/settings/org-units/{id}/toggle(id=${u.id()})}" method="post" class="inline">
                                     <input type="hidden" name="name" th:value="${u.name()}">
                                     <input type="hidden" name="active" th:value="${!u.active()}">
                                     <button type="submit" class="btn btn-sm btn-outline-secondary" th:text="${u.active()} ? 'غیرفعال‌سازی' : 'فعال‌سازی'"></button>
@@ -118,10 +118,10 @@
         </section>
 
         <section class="flex min-w-0 flex-col gap-5">
-            <div class="card">
+            <div sec:authorize="hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')" class="card">
                 <div class="card-body">
                     <h2 class="mb-3 text-base font-semibold">انتساب کاربر به واحد سازمانی</h2>
-                    <form th:action="@{/ims/settings/org-units/assign-user}" method="post" class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <form sec:authorize="hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')" th:action="@{/ims/settings/org-units/assign-user}" method="post" class="grid grid-cols-1 gap-3 sm:grid-cols-3">
                         <select name="userId" class="form-control" required>
                             <option th:each="u : ${users}" th:value="${u.id()}" th:text="${u.displayLabel()}"></option>
                         </select>
@@ -134,10 +134,10 @@
                 </div>
             </div>
 
-            <div class="card">
+            <div sec:authorize="hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')" class="card">
                 <div class="card-body">
                     <h2 class="mb-3 text-base font-semibold">مجوز دسترسی نقش‌ها به واحدهای سازمانی (IMS Scope)</h2>
-                    <form th:action="@{/ims/settings/org-units/grants}" method="post" class="flex flex-col gap-3">
+                    <form sec:authorize="hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')" th:action="@{/ims/settings/org-units/grants}" method="post" class="flex flex-col gap-3">
                         <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
                             <select name="roleId" class="form-control" required>
                                 <option th:each="r : ${roles}" th:value="${r.id()}" th:text="${r.roleName()}"></option>
@@ -167,7 +167,7 @@
                                 <td class="technical" th:text="${g.verb()}"></td>
                                 <td th:text="${g.includeBelow()} ? 'بله' : 'خیر'"></td>
                                 <td>
-                                    <form th:action="@{/ims/settings/org-units/grants/{id}/delete(id=${g.id()})}" method="post" class="inline">
+                                    <form sec:authorize="hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')" th:action="@{/ims/settings/org-units/grants/{id}/delete(id=${g.id()})}" method="post" class="inline">
                                         <button type="submit" class="btn btn-sm btn-danger-outline">حذف</button>
                                     </form>
                                 </td>

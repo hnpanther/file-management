@@ -79,6 +79,17 @@
                     <label class="form-label" for="timeoutSeconds">حداکثر زمان انتظار پاسخ (ثانیه)</label>
                     <input id="timeoutSeconds" name="timeoutSeconds" type="number" min="5" max="120" value="30" class="form-control"/>
                 </div>
+                <label><span th:text="#{webhook.field.extensions}"></span>
+                    <input name="extensions" dir="ltr" maxlength="300" placeholder="xlsx,xls" class="form-control">
+                </label>
+                <label><span th:text="#{webhook.uploadKind}"></span>
+                    <select class="form-control" name="uploadKind">
+                        <option value="ALL" th:text="#{webhook.upload.ALL}"></option>
+                        <option value="NEW_FILE" th:text="#{webhook.upload.NEW_FILE}"></option>
+                        <option value="NEW_REVISION" th:text="#{webhook.upload.NEW_REVISION}"></option>
+                    </select>
+                </label>
+                <fieldset th:replace="~{settings/webhook-conditions-fragments :: fields}"></fieldset>
                 <div class="md:col-span-2 flex items-center justify-between flex-wrap gap-3">
                     <label class="inline-flex items-center gap-2 text-sm text-ink-700 cursor-pointer">
                         <input type="checkbox" name="includeSubfolders" value="true" class="form-check-input"/>
@@ -112,7 +123,12 @@
                     </thead>
                     <tbody>
                     <tr th:each="r : ${rules}">
-                        <td class="font-medium" th:text="${r.name()}"></td>
+                        <td class="font-medium">
+                            <div th:text="${r.name()}"></div>
+                            <div class="text-xs" th:text="#{'webhook.upload.' + ${r.uploadKind().name()}}"></div>
+                            <div dir="ltr" th:text="${r.extensions()}"></div>
+                            <div th:replace="~{settings/webhook-conditions-fragments :: summary(${r.conditions()})}"></div>
+                        </td>
                         <td class="text-xs" th:text="${r.folderLabel()}"></td>
                         <td th:text="${r.includeSubfolders()} ? 'بله' : 'خیر'"></td>
                         <td class="technical text-xs break-all" dir="ltr" th:text="${r.url()}"></td>

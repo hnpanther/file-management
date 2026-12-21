@@ -66,13 +66,17 @@ A request made with an API key **runs as the key's creator** for the record - `a
   `@PreAuthorize("hasAuthority('X') || hasAuthority('ADMIN')")`; `EndpointGuardTest` fails for a handler with none.
 * **A role is a set of permissions** plus folder grants, class grants and optionally its own upload policy. A person
   holds any number of roles and has the union of what they hold.
-* **Two roles are fixed** (`FixedRole`), redefined on every start:
+* **Three roles are fixed** (`FixedRole`), redefined on every start:
   * **ADMIN** - every permission (a new one is ADMIN's at the next start), every folder (the bypass), every content
     kind up to the server's cap. Its holders' accounts are changed by administrators only.
   * **USER** - what every account is given: reading, writing, deleting files, managing folders, share links
     (`FixedRole.USER_PERMISSIONS`) - and **no grant**. With folder access on, a person with USER alone reaches their
     own personal folder (a direct `WRITE` grant) and nothing else.
-  * Neither is edited; a different role is made by **copying** one (`RoleService.copyRole`): a copy holds the same
+  * **IMS_MANAGER** (مسئول IMS) covers IMS operations across units, including confidential records and
+    master data. It grants no platform settings, role administration, WebDAV or raw folder access.
+    The role is assigned explicitly. A custom role already named IMS_MANAGER is preserved under an unused
+    IMS_MANAGER_PREVIOUS name when the coordination permission is first seeded. Its members stay with that role.
+  * Fixed roles are read-only. A different role is made by **copying** one (`RoleService.copyRole`): a copy holds the same
     permissions, folder grants, class grants and upload policy, and none of ADMIN's two privileges.
 * **The role page groups permissions** (`PermissionGroup`) only to tick them together; nothing stores a group.
 
@@ -230,7 +234,7 @@ union.
 | Force-unlock another user's checked-out file (roadmap 13.4) | `FORCE_UNLOCK_FILE` (`FILE_LOCK_ADMIN`, `ADMIN` by default) | `WRITE` on the file's folder |
 | Run an on-demand SHA-256 storage integrity check (roadmap 13.2) | `RUN_INTEGRITY_CHECK` (`SETTINGS_ADMIN`) | - (whole storage) |
 | Mount folders as a network drive over WebDAV (`/dav/**`, roadmap 13.19, [docs/webdav.md](webdav.md)) | `WEBDAV_ACCESS` (`WEBDAV`, `ADMIN` by default; NOT in `USER`) | Each operation checks the same endpoint permission (`DOWNLOAD_FILE`, `SAVE_NEW_FILE`, `SAVE_NEW_FILE_DETAILS`, `REST_CREATE_FOLDER`, `REST_DELETE_FILE_INFO`, `REST_DELETE_FOLDER`, `REST_DELETE_FOLDER_TREE`, `CHECK_OUT_FILE`, …) and the user's folder/class grants (`READ` or `WRITE`) |
-| Integrated Management System (`/ims/**`, [docs/ims.md](ims.md)) | Five IMS groups (`IMS_CORE`, `IMS_AUDIT`, `IMS_CAPA`, `IMS_DOCUMENT_CONTROL`, `IMS_ADMIN`; `ADMIN` by default; NOT in `USER`) | Enforces three layers: endpoint permission, `org_unit` role grants + participation + confidentiality (`ImsScopeService`), and DMS folder grants on linked documents (`DOC-LINK` redaction) |
+| Integrated Management System (`/ims/**`, [docs/ims.md](ims.md)) | `USER` receives `IMS_CORE`. `IMS_MANAGER` adds audit, CAPA, document control and coordination. `IMS_ADMIN` covers sensitive IMS settings. | Enforces three layers: endpoint permission, `org_unit` role grants + participation + confidentiality (`ImsScopeService`), and DMS folder grants on linked documents (`DOC-LINK` redaction) |
 | Change one's own local password (roadmap 13.14) | any signed-in local user (`isAuthenticated()`, `/account/change-password`) | - (own account only; AD-only accounts excluded) |
 
 ---

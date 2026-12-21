@@ -9,7 +9,7 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * The two roles every installation has, defined here and nowhere else: what they hold is written in
+ * The fixed roles every installation has, defined here and nowhere else: what they hold is written in
  * code, and no page may change it.
  *
  * <ul>
@@ -40,7 +40,8 @@ import java.util.Set;
 public enum FixedRole {
 
     ADMIN,
-    USER;
+    USER,
+    IMS_MANAGER;
 
     /**
      * What the USER role holds. A group added here reaches every account on the next start; one
@@ -56,6 +57,11 @@ public enum FixedRole {
             PermissionGroup.SHARE_LINKS,
             PermissionGroup.IMS_CORE));
 
+    /** Full IMS business scope. No platform, identity, signature or grant administration. */
+    private static final Set<PermissionEnum> IMS_PERMISSIONS = Collections.unmodifiableSet(PermissionGroup.membersOf(
+            PermissionGroup.IMS_CORE, PermissionGroup.IMS_AUDIT, PermissionGroup.IMS_CAPA,
+            PermissionGroup.IMS_DOCUMENT_CONTROL, PermissionGroup.IMS_COORDINATION));
+
     /** The role's name as stored in {@code role.role_name}. */
     public String roleName() {
         return name();
@@ -67,7 +73,11 @@ public enum FixedRole {
      * listing it - and {@link #USER_PERMISSIONS} for USER.
      */
     public Set<PermissionEnum> permissions() {
-        return this == USER ? USER_PERMISSIONS : everything();
+        return switch (this) {
+            case USER -> USER_PERMISSIONS;
+            case ADMIN -> everything();
+            case IMS_MANAGER -> IMS_PERMISSIONS;
+        };
     }
 
     /** The groups the role page shows as held: all of them for ADMIN, those fully held for USER. */

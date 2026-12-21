@@ -22,6 +22,7 @@ public enum WebhookEvent {
     RESTORED("fm:ObjectRestored", FileEvent.FILE_RESTORED, FileEvent.REVISION_RESTORED),
     PURGED("fm:ObjectPurged", FileEvent.FILE_PURGED, FileEvent.REVISION_PURGED),
     MOVED("fm:ObjectMoved", FileEvent.FILE_MOVED),
+    DESCRIPTION_CHANGED("fm:DescriptionChanged", FileEvent.DESCRIPTION_CHANGED),
     METADATA_CHANGED("fm:MetadataChanged", FileEvent.METADATA_CHANGED);
 
     /** The payload's {@code eventName} of a test event, sent by hand from the page. */

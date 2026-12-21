@@ -72,7 +72,7 @@
                                     th:text="${u.code() + ' — ' + u.name()}"></option>
                         </select>
                     </div>
-                    <div>
+                    <div sec:authorize="hasAuthority('IMS_DOCUMENT_MANAGE') || hasAuthority('ADMIN')">
                         <label class="text-xs font-medium">کد یکتای احتمالی (خالی = صدور خودکار)</label>
                         <input type="text" name="customCode" class="form-control technical" dir="ltr"
                                :placeholder="'پیش‌فرض خودکار: ' + nextCode">

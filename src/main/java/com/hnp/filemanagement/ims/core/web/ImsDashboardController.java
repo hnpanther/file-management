@@ -140,7 +140,7 @@ public class ImsDashboardController {
      * Live AJAX search over active users by personnel code, first/last name, or username — used by
      * approver pickers and delegation selectors across IMS forms.
      */
-    @PreAuthorize("hasAuthority('IMS_INBOX_PAGE') || hasAuthority('IMS_DOCUMENT_MANAGE') || hasAuthority('IMS_DOCUMENT_PUBLISH') || hasAuthority('IMS_AUDIT_MANAGE') || hasAuthority('IMS_CAPA_MANAGE') || hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')")
+    @PreAuthorize("hasAuthority('IMS_INBOX_PAGE') || hasAuthority('IMS_DOCUMENT_MANAGE') || hasAuthority('IMS_DOCUMENT_PUBLISH') || hasAuthority('IMS_AUDIT_MANAGE') || hasAuthority('IMS_CAPA_MANAGE') || hasAuthority('IMS_COORDINATE') || hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')")
     @GetMapping("/users/search")
     @ResponseBody
     public List<Map<String, Object>> searchUsers(@RequestParam(name = "q", defaultValue = "") String q,

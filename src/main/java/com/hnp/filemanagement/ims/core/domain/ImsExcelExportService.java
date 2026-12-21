@@ -134,7 +134,7 @@ public class ImsExcelExportService {
         List<ImsFormTemplateService.TemplateDTO> templates = templateService.listTemplates(principalId).stream()
                 .filter(t -> ImsPagination.matches(q, t.templateKey(), t.title(), t.documentType(), t.ownerUnitName()))
                 .toList();
-        List<ImsFormTemplateService.SubmissionDTO> submissions = templateService.listSubmissions(principalId);
+        List<ImsFormTemplateService.SubmissionSummary> submissions = templateService.listSubmissions(principalId);
 
         ExcelWorkbookBuilder wb = new ExcelWorkbookBuilder();
         wb.addSheet("قالب‌های فرم",

@@ -34,11 +34,12 @@ delivery is tried again (below).
 | `RESTORED` | `fm:ObjectRestored` | a file or a revision brought back from the bin - also each file of a folder restored |
 | `PURGED` | `fm:ObjectPurged` | removed from the bin for good (by hand, or the nightly purge) |
 | `MOVED` | `fm:ObjectMoved` | a file moved to another folder - sent to a subscription on where it left **and** on where it went |
+| `DESCRIPTION_CHANGED` | `fm:DescriptionChanged` | the file description changed |
 | `METADATA_CHANGED` | `fm:MetadataChanged` | a revision's metadata document replaced |
 
 Every way of making the change is covered - the form, v1, v2, the S3 surface, the recycle bin - because every one of
 them records the file's history, and the history is where an event is born. **Not sent**: a folder made, renamed,
-moved or deleted empty (no file changed); a description changed, a file published, a share link - the history keeps
+moved or deleted empty (no file changed); a file published, a share link - the history keeps
 those for itself. Anything in the recycle bin is in no folder, so nothing that happens there is sent; its delete,
 restore and purge are events of the folder it was deleted from.
 
@@ -203,7 +204,7 @@ Settings → **وب‌هوک‌های ارسال فایل پوشه** (`/settings
 | **What is sent** | Lightweight JSON event metadata only (file name, IDs, size, folder, actor). **Never sends file bytes.** | **Actual uploaded file bytes** (`multipart/form-data`, any file type: PDF, Excel, Word, images, etc.) plus metadata form fields. |
 | **Trigger events** | Any selected file lifecycle event: created, new version/format, renamed, moved, deleted/trashed, restored, metadata updated, etc. | File uploads only: creating a new file or uploading a new version/format inside the target folder (and optionally its subfolders). |
 | **Receiver response** | Only HTTP status and failure diagnostics are recorded for delivery tracking; response payloads are not attached to the file. | **The receiver's JSON response is stored directly on the file revision** (`file_webhook_response.response_json`) and displayed on the file detail page (`/files/file-info/{id}`). |
-| **Delivery model** | Outbox queue with 8 scheduled retries, rate limiting, concurrency cap, and auto-pause; requires `filemanagement.webhooks.enabled=true` and `allowed-hosts`. | Asynchronous post-commit dispatch with per-file **Retry** button on the file detail page (honors `allowed-hosts` whenever configured). |
+| **Delivery model** | Outbox queue with 8 scheduled retries, rate limiting, concurrency cap, and auto-pause; requires `filemanagement.webhooks.enabled=true` and `allowed-hosts`. | Asynchronous post-commit dispatch with per-file **Retry** button on the file detail page (requires an allowed host). |
 | **Typical use case** | **Event notification** — notify external systems that a file changed, moved, or was deleted so they can react via API. | **Direct file processing pipeline** — push any uploaded file to n8n, OCR, AI, invoice/contract parsers, or ERP services and attach the returned JSON result to that file. |
 
 ### How it works
@@ -212,7 +213,7 @@ Settings → **وب‌هوک‌های ارسال فایل پوشه** (`/settings
    descendant subfolders via `include_subfolders`), the destination webhook URL, optional custom authentication header
    (e.g., `Authorization: Bearer ...` or `X-API-Key`), optional HMAC-SHA256 signing secret, and request timeout
    (5–120 seconds).
-   * If `filemanagement.webhooks.allowed-hosts` is configured, the URL host is checked against that allowlist both when
+   * The URL host must match `filemanagement.webhooks.allowed-hosts` both when
      saving the rule and immediately before every dispatch. Redirects are disabled (`Redirect.NEVER`).
 2. **Any file type is supported:** whenever **any file** (Excel `.xlsx`, PDF, Word `.docx`, image, archive, etc.) is
    uploaded into the watched folder — either as a new file (`FileService.createNewFile`) or a new version/format
@@ -240,3 +241,22 @@ Settings → **وب‌هوک‌های ارسال فایل پوشه** (`/settings
    * Authenticated JSON lookup is also available at `GET /resource/folder-webhooks/files/{fileInfoId}` (requiring
      `FILE_INFO_PAGE` or `ADMIN` plus folder `READ` access).
    * Rules can be exported to Excel at `GET /settings/folder-webhooks/export.xlsx`.
+
+## Optional delivery conditions (V3.31)
+
+Both screens accept inclusive minimum and maximum sizes in bytes, one actor role and one
+organizational unit. Leave fields blank for unrestricted matching. Multiple extensions are
+alternatives, e.g. `xlsx,xls`. All selected conditions must match. The actor is the account
+performing the operation, including the account behind an API key. Unit matching is exact.
+Retries preserve original actor attribution. An empty host allowlist blocks outbound delivery.
+
+For Excel files of 1–5 MiB from Finance, enter `xlsx,xls`, `1048576`, `5242880` and select Finance.
+Select a role as well to require membership in that role. On the event screen select upload,
+new revision, description, metadata or deletion events as needed. For a whole-file event, the
+latest revision of at least one format must satisfy extension and size together. The normal
+event JSON still describes the whole file. No file bytes are sent for a deletion.
+
+On the multipart screen choose all uploads, new files only or new versions/formats only.
+The receiver gets the matching revision as a streamed multipart upload. Responses above
+1,000,000 bytes fail delivery. Only failed deliveries of enabled rules still covering the
+file can be retried. The upload transaction commits independently of receiver availability.

@@ -40,6 +40,7 @@
                             <input th:checked="${r.isSelected()}" name="rolesIds"
                                    type="checkbox" th:value="${r.getId()}">
                             <span class="permission-copy">
+                                <span th:if="${r.getRoleName() == 'IMS_MANAGER'}" th:text="#{role.imsManager}"></span>
                                 <span class="permission-name technical" dir="ltr" th:text="${r.getRoleName()}"></span>
                             </span>
                         </label>

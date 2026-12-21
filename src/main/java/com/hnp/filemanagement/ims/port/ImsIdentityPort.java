@@ -42,6 +42,8 @@ public interface ImsIdentityPort {
 
     List<RoleSummary> listRoles();
 
+    boolean isFixedRole(int roleId);
+
     Set<Integer> roleIdsOf(int userId);
 
     boolean isAdmin(int userId);

@@ -31,9 +31,6 @@ public interface ImsDocumentPort {
             boolean accessible
     ) {}
 
-    /** Writable or readable folder summary for pickers (e.g., controlled document / template target folder). */
-    record FolderOption(int id, String name, String pathLabel) {}
-
     /** Result of storing a generated document (e.g., filled Word template or issued audit report) in DMS. */
     record StoredDocument(int fileInfoId, int fileDetailsId, String fileName, int version) {}
 
@@ -91,14 +88,8 @@ public interface ImsDocumentPort {
     /** Only a private, single-revision draft created by this author may be retired. */
     void retireDraft(int folderId, String baseName, int fileDetailsId, int principalId);
 
-    /** Lists non-system folders the caller may write into, for document/template target pickers. */
-    List<FolderOption> listWritableFolders(int principalId);
-
     /** Lists readable files matching a search term (empty = recent readable files) for link pickers. */
     List<DocumentRef> listReadableFiles(String query, int principalId, int limit);
-
-    /** Checks whether the caller has write access on the given folder. */
-    void requireWritableFolder(int folderId, int principalId);
 
     /** Resolves folder display label if readable, empty otherwise. */
     Optional<String> folderLabelIfReadable(int folderId, int principalId);

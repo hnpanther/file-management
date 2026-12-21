@@ -47,7 +47,7 @@ import java.util.stream.Collectors;
  *
  * <p>Phase 6 adds folder scope to a role, so it will carry both what its holder may do and where.
  *
- * <p><b>Two roles are fixed</b> ({@link FixedRole}): ADMIN and USER are defined in code, and every
+ * <p><b>Fixed roles</b> ({@link FixedRole}) are defined in code, and every
  * write here - permissions, folder grants - refuses them. A role that needs to differ is a copy
  * ({@link #copyRole}). The role page saves permissions, folder grants and the upload policy as
  * three separate requests, so each method here replaces exactly one of them.
@@ -148,7 +148,7 @@ public class RoleService {
         return roleRepository.userHasRole(userId, FixedRole.ADMIN.roleName());
     }
 
-    /** Whether a role is one of the fixed two, which no page may change. */
+    /** Whether a role is fixed, which no page may change. */
     public boolean isFixed(int roleId) {
         return FixedRole.isFixed(roleRepository.findById(roleId).orElseThrow(
                 () -> new ResourceNotFoundException("role with id=" + roleId + " doesn't exists")).getRoleName());
@@ -375,8 +375,8 @@ public class RoleService {
         FixedRole fixed = FixedRole.of(role.getRoleName()).orElse(null);
         if (fixed == FixedRole.ADMIN) {
             held = FixedRole.everything();
-        } else if (fixed == FixedRole.USER) {
-            held = FixedRole.USER_PERMISSIONS;
+        } else if (fixed != null) {
+            held = fixed.permissions();
         }
 
         Map<PermissionEnum, PermissionDTO> byName = new EnumMap<>(PermissionEnum.class);

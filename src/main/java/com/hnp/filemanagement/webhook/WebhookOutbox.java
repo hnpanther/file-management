@@ -40,14 +40,16 @@ public class WebhookOutbox {
     private static final Set<FileEvent> WHOLE_FILE = EnumSet.of(FileEvent.FILE_DELETED, FileEvent.FILE_RESTORED,
             FileEvent.FILE_PURGED, FileEvent.FILE_MOVED);
 
+    private final WebhookFilters filters;
     private final WebhookProperties properties;
     private final WebhookRuleCache ruleCache;
     private final WebhookDeliveryRepository deliveries;
     private final FolderRepository folderRepository;
     private final NamedParameterJdbcTemplate jdbc;
 
-    public WebhookOutbox(WebhookProperties properties, WebhookRuleCache ruleCache, WebhookDeliveryRepository deliveries,
+    public WebhookOutbox(WebhookFilters filters, WebhookProperties properties, WebhookRuleCache ruleCache, WebhookDeliveryRepository deliveries,
                          FolderRepository folderRepository, NamedParameterJdbcTemplate jdbc) {
+        this.filters = filters;
         this.properties = properties;
         this.ruleCache = ruleCache;
         this.deliveries = deliveries;
@@ -92,7 +94,16 @@ public class WebhookOutbox {
                 history.getId(), history.getOccurredAt(), history.getUsername(), apiKeyId, file.getExternalId(),
                 file.getFileName(), objects.get(), locationOf(folder, history.getFolderTitle()),
                 movedFrom == null ? null : locationOf(movedFrom, history.getDetail()));
+        var actor = filters.actor(history.getUser() == null ? null : history.getUser().getId());
         for (WebhookRules.Rule rule : matched) {
+            WebhookConditions conditions = rule.conditions();
+            if (!conditions.acceptsActor(actor)) continue;
+            // Do not match the size of one format and the extension of a different one.
+            if ((conditions.minBytes() != null || conditions.maxBytes() != null)
+                    && objects.get().stream().noneMatch(obj -> conditions.acceptsSize(obj.size())
+                    && (rule.extensions().isEmpty() || rule.extensions().contains(obj.extension().toLowerCase(Locale.ROOT)))
+                    && (rule.namePattern() == null || rule.namePattern()
+                            .matcher(file.getFileName() + "." + obj.extension()).matches()))) continue;
             deliveries.insert(rule.webhookId(), event.eventId(), kind.name(), file.getId(), file.getFileName(),
                     history.getOccurredAt(), WebhookPayloads.of(event, kind, rule.webhookId(), rule.name()));
         }

@@ -28,6 +28,27 @@ import java.time.Instant;
 @Setter
 public class FolderWebhookRule extends AbstractEntity {
 
+    @jakarta.persistence.Embedded
+    private WebhookConditions conditions;
+
+    boolean covers(Folder current) {
+        if (!enabled || current == null || current.getPath() == null || current.getPath().startsWith("/0/")) {
+            return false;
+        }
+        return folder.getId().equals(current.getId()) || (includeSubfolders && folder.getPath() != null
+                && current.getPath().startsWith(folder.getPath()));
+    }
+
+    public enum UploadKind { ALL, NEW_FILE, NEW_REVISION }
+
+    @Column(name = "extensions", nullable = false, length = 300)
+    private String extensions = "";
+
+    @jakarta.persistence.Enumerated(jakarta.persistence.EnumType.STRING)
+    @Column(name = "upload_kind", nullable = false, length = 20)
+    private UploadKind uploadKind = UploadKind.ALL;
+
+
     @Column(name = "external_id", nullable = false, unique = true, length = 36)
     private String externalId;
 

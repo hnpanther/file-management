@@ -59,6 +59,7 @@ public class WebhookService {
     private static final Set<String> RESERVED_HEADERS = Set.of("host", "content-length", "content-type", "connection",
             "expect", "upgrade", "user-agent", "transfer-encoding", "te", "trailer", "keep-alive", "proxy-authorization");
 
+    private final WebhookFilters filters;
     private final WebhookRepository webhookRepository;
     private final WebhookDeliveryRepository deliveries;
     private final WebhookRuleCache ruleCache;
@@ -71,11 +72,12 @@ public class WebhookService {
     private final ActionHistoryService actionHistoryService;
     private final Clock clock;
 
-    public WebhookService(WebhookRepository webhookRepository, WebhookDeliveryRepository deliveries,
+    public WebhookService(WebhookFilters filters, WebhookRepository webhookRepository, WebhookDeliveryRepository deliveries,
                           WebhookRuleCache ruleCache, WebhookSecrets secrets, WebhookProperties properties,
                           FolderRepository folderRepository, FolderService folderService,
                           FolderClassRepository folderClassRepository, ApiKeyRepository apiKeyRepository,
                           ActionHistoryService actionHistoryService, Clock clock) {
+        this.filters = filters;
         this.webhookRepository = webhookRepository;
         this.deliveries = deliveries;
         this.ruleCache = ruleCache;
@@ -96,7 +98,14 @@ public class WebhookService {
     public record Definition(String name, String url, WebhookScope scope, Integer folderId, Integer classId,
                              Set<WebhookEvent> events, String extensions, String namePattern, WebhookActors actors,
                              String excludedKeyIds, String authKind, String authName, String authSecret,
-                             Integer ratePerMinute, Integer concurrency, Integer pauseAfter) {
+                             Integer ratePerMinute, Integer concurrency, Integer pauseAfter, WebhookConditions conditions) {
+        public Definition(String name, String url, WebhookScope scope, Integer folderId, Integer classId,
+                                 Set<WebhookEvent> events, String extensions, String namePattern, WebhookActors actors,
+                                 String excludedKeyIds, String authKind, String authName, String authSecret,
+                                 Integer ratePerMinute, Integer concurrency, Integer pauseAfter) {
+            this(name, url, scope, folderId, classId, events, extensions, namePattern, actors, excludedKeyIds, authKind, authName, authSecret, ratePerMinute, concurrency, pauseAfter, WebhookConditions.ANY);
+        }
+
 
         @Override
         public String toString() {
@@ -110,7 +119,7 @@ public class WebhookService {
                        String namePattern, WebhookActors actors, String excludedKeyIds, String authKind,
                        String authName, boolean hasAuthSecret, int ratePerMinute, int concurrency, int pauseAfter,
                        boolean enabled, String pausedReason, Instant pausedAt, int consecutiveFailures,
-                       Instant previousSecretUntil, long pending, long failed) {
+                       Instant previousSecretUntil, long pending, long failed, WebhookConditions conditions) {
     }
 
     /** A subscription just made, or its secret just rotated: the secret, this once. */
@@ -165,7 +174,7 @@ public class WebhookService {
                     w.getPauseAfter(), w.isEnabled(), w.getPausedReason(), w.getPausedAt(), w.getConsecutiveFailures(),
                     w.getPreviousSecretUntil() != null && w.getPreviousSecretUntil().isAfter(Instant.now(clock))
                             ? w.getPreviousSecretUntil() : null,
-                    count.pending(), count.failed());
+                    count.pending(), count.failed(), WebhookConditions.orAny(w.getConditions()));
         }).toList();
     }
 
@@ -347,6 +356,7 @@ public class WebhookService {
             throw new InvalidDataException("at least one event", "webhook.invalid.events");
         }
         webhook.setEvents(EnumSet.copyOf(d.events()).stream().map(Enum::name).collect(Collectors.joining(",")));
+        webhook.setConditions(filters.validate(d.conditions()));
         webhook.setExtensions(requireExtensions(d.extensions()));
         String pattern = d.namePattern() == null ? "" : d.namePattern().strip();
         if (pattern.length() > 200) {
@@ -361,11 +371,7 @@ public class WebhookService {
         switch (kind) {
             case "NONE" -> authName = null;
             case "HEADER" -> {
-                if (!HEADER_NAME.matcher(authName).matches()
-                        || RESERVED_HEADERS.contains(authName.toLowerCase(Locale.ROOT))
-                        || authName.toLowerCase(Locale.ROOT).startsWith("x-fm-")) {
-                    throw new InvalidDataException("not a header the credential may be sent as", "webhook.invalid.authName");
-                }
+                requireHeaderName(authName);
             }
             case "BASIC" -> {
                 if (authName.isEmpty() || authName.length() > 200 || authName.contains(":")) {
@@ -426,7 +432,15 @@ public class WebhookService {
         return written;
     }
 
-    private static String requireExtensions(String written) {
+    static void requireHeaderName(String authName) {
+        if (!HEADER_NAME.matcher(authName).matches()
+                || RESERVED_HEADERS.contains(authName.toLowerCase(Locale.ROOT))
+                || authName.toLowerCase(Locale.ROOT).startsWith("x-fm-")) {
+            throw new InvalidDataException("not a header the credential may be sent as", "webhook.invalid.authName");
+        }
+    }
+
+    static String requireExtensions(String written) {
         Set<String> extensions = new TreeSet<>();
         for (String each : WebhookRules.split(written == null ? "" : written.replace(' ', ','))) {
             String extension = each.toLowerCase(Locale.ROOT).replaceFirst("^\\.", "");
@@ -487,7 +501,7 @@ public class WebhookService {
     private static String describe(Webhook w) {
         String url = w.getUrl().contains("?") ? w.getUrl().substring(0, w.getUrl().indexOf('?')) + "?..." : w.getUrl();
         String text = "url=" + (url.length() > 300 ? url.substring(0, 300) + "..." : url) + ", scope=" + w.getScope()
-                + ", folder id=" + w.getFolderId() + ", class id=" + w.getClassId() + ", events=" + w.getEvents() + ", extensions=" + w.getExtensions() + ", pattern="
+                + ", folder id=" + w.getFolderId() + ", class id=" + w.getClassId() + ", events=" + w.getEvents() + ", extensions=" + w.getExtensions() + ", conditions=" + w.getConditions() + ", pattern="
                 + w.getNamePattern() + ", actors=" + w.getActors() + ", excluded keys=" + w.getExcludedKeyIds()
                 + ", auth=" + w.getAuthKind() + ", rate=" + w.getRatePerMinute() + "/min, concurrency="
                 + w.getConcurrency() + ", pause after=" + w.getPauseAfter();

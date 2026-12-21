@@ -128,6 +128,7 @@
                         </select>
                     </div>
                 </div>
+                <fieldset th:replace="~{settings/webhook-conditions-fragments :: fields}"></fieldset>
                 <div class="form-group" th:unless="${#lists.isEmpty(keys)}">
                     <label for="excludedKeyId" th:text="#{webhook.field.excludedKeys}">به‌جز کلیدهای API</label>
                     <select id="excludedKeyId" name="excludedKeyId" class="form-control" multiple size="4">
@@ -223,6 +224,7 @@
                             <div class="text-sm">
                                 <span th:each="e, s : ${w.events()}"><span th:text="#{'webhook.event.' + ${e.name()}}"></span><span th:unless="${s.last}">، </span></span>
                             </div>
+                            <div th:replace="~{settings/webhook-conditions-fragments :: summary(${w.conditions()})}"></div>
                             <div th:if="${!#strings.isEmpty(w.extensions())}" class="technical text-sm" dir="ltr" th:text="${w.extensions()}"></div>
                             <div th:if="${!#strings.isEmpty(w.namePattern())}" class="technical text-sm" dir="ltr" th:text="${w.namePattern()}"></div>
                             <div th:if="${w.actors().name() != 'ALL'}" class="text-sm" th:text="#{'webhook.actors.' + ${w.actors().name()}}"></div>

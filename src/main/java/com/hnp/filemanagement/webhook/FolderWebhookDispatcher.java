@@ -8,7 +8,6 @@ import com.hnp.filemanagement.storage.StorageKey;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -20,7 +19,7 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -121,28 +120,22 @@ public class FolderWebhookDispatcher {
             return;
         }
 
-        byte[] fileBytes;
         try {
-            Resource resource = blobStore.open(StorageKey.of(job.storageKey()));
-            try (InputStream in = resource.getInputStream()) {
-                fileBytes = in.readAllBytes();
-            }
+            send(job, uri, sentAt);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            saveOutcome(responseId, FileWebhookResponseStatus.FAILED, null, null,
+                    "Webhook dispatch interrupted", sentAt);
         } catch (Exception e) {
             saveOutcome(responseId, FileWebhookResponseStatus.FAILED, null, null,
-                    "Could not read stored file bytes: " + truncate(e.getMessage(), 900), sentAt);
-            return;
+                    truncate(e.getClass().getSimpleName() + ": " + e.getMessage(), 950), sentAt);
         }
+    }
 
+    private void send(DispatchJob job, URI uri, Instant sentAt) throws IOException, InterruptedException {
+        int responseId = job.responseId();
         String boundary = "----FMWebhookBoundary" + UUID.randomUUID().toString().replace("-", "");
-        byte[] multipartBody;
-        try {
-            multipartBody = buildMultipartBody(boundary, job, fileBytes);
-        } catch (IOException e) {
-            saveOutcome(responseId, FileWebhookResponseStatus.FAILED, null, null,
-                    "Could not build multipart request: " + truncate(e.getMessage(), 900), sentAt);
-            return;
-        }
-
+        var multipartBody = buildMultipartBody(boundary, job);
         int timeout = Math.clamp(job.timeoutSeconds(), 5, 120);
         HttpRequest.Builder reqBuilder = HttpRequest.newBuilder(uri)
                 .timeout(Duration.ofSeconds(timeout))
@@ -152,7 +145,7 @@ public class FolderWebhookDispatcher {
                 .header("X-FM-Rule-Id", String.valueOf(job.ruleId()))
                 .header("X-FM-File-Id", String.valueOf(job.fileInfoId()))
                 .header("X-FM-Revision-Id", String.valueOf(job.fileDetailsId()))
-                .POST(HttpRequest.BodyPublishers.ofByteArray(multipartBody));
+                .POST(multipartBody);
 
         if (job.authHeaderName() != null && !job.authHeaderName().isBlank()
                 && job.authHeaderValue() != null && !job.authHeaderValue().isBlank()) {
@@ -165,55 +158,39 @@ public class FolderWebhookDispatcher {
             reqBuilder.header("X-FM-Signature", "sha256=" + sig);
         }
 
-        try {
-            HttpResponse<byte[]> resp = httpClient.send(reqBuilder.build(), HttpResponse.BodyHandlers.ofByteArray());
-            int code = resp.statusCode();
-            byte[] rawBytes = resp.body() == null ? new byte[0] : resp.body();
-            String rawText = rawBytes.length > MAX_RESPONSE_BYTES
-                    ? new String(rawBytes, 0, MAX_RESPONSE_BYTES, StandardCharsets.UTF_8)
-                    : new String(rawBytes, StandardCharsets.UTF_8);
-
-            if (code >= 200 && code < 300) {
-                String normalizedJson = normalizeJsonResponse(rawText, code);
-                saveOutcome(responseId, FileWebhookResponseStatus.SUCCESS, code, normalizedJson, null, sentAt);
-            } else {
-                String jsonErrorBody = tryPrettyJson(rawText);
-                String errMsg = "HTTP " + code + (rawText.isBlank() ? "" : ": " + truncate(rawText.strip(), 800));
-                saveOutcome(responseId, FileWebhookResponseStatus.FAILED, code, jsonErrorBody, errMsg, sentAt);
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            saveOutcome(responseId, FileWebhookResponseStatus.FAILED, null, null,
-                    "Webhook dispatch interrupted", sentAt);
-        } catch (Exception e) {
-            saveOutcome(responseId, FileWebhookResponseStatus.FAILED, null, null,
-                    truncate(e.getClass().getSimpleName() + ": " + e.getMessage(), 950), sentAt);
+        HttpResponse<byte[]> resp = httpClient.send(reqBuilder.build(),
+                HttpResponse.BodyHandlers.limiting(HttpResponse.BodyHandlers.ofByteArray(), MAX_RESPONSE_BYTES));
+        int code = resp.statusCode();
+        String rawText = new String(resp.body(), StandardCharsets.UTF_8);
+        if (code >= 200 && code < 300) {
+            String normalizedJson = normalizeJsonResponse(rawText, code);
+            saveOutcome(responseId, FileWebhookResponseStatus.SUCCESS, code, normalizedJson, null, sentAt);
+        } else {
+            String jsonErrorBody = tryPrettyJson(rawText);
+            String errMsg = "HTTP " + code + (rawText.isBlank() ? "" : ": " + truncate(rawText.strip(), 800));
+            saveOutcome(responseId, FileWebhookResponseStatus.FAILED, code, jsonErrorBody, errMsg, sentAt);
         }
     }
 
     static boolean isUrlPermitted(URI uri, java.util.List<String> allowedHosts) {
-        if (uri == null || uri.getScheme() == null || uri.getHost() == null || uri.getRawUserInfo() != null) {
-            return false;
-        }
-        String scheme = uri.getScheme().toLowerCase(java.util.Locale.ROOT);
-        if (!scheme.equals("http") && !scheme.equals("https")) {
-            return false;
-        }
-        if (allowedHosts != null && !allowedHosts.isEmpty()) {
-            return WebhookHosts.allowed(uri, allowedHosts);
-        }
-        return true;
+        return uri != null && allowedHosts != null && WebhookHosts.allowed(uri, allowedHosts);
     }
 
     private DispatchJob loadJob(int responseId) {
         FileWebhookResponse resp = responseRepository.findByIdForDispatch(responseId).orElse(null);
-        if (resp == null) {
+        if (resp == null || resp.getStatus() != FileWebhookResponseStatus.PENDING) {
             return null;
         }
         FolderWebhookRule rule = resp.getRule();
         FileInfo fi = resp.getFileInfo();
         FileDetails fd = resp.getFileDetails();
         Folder folder = fi.getFolder();
+        if (!rule.covers(folder) || !fd.getFileInfo().getId().equals(fi.getId())) {
+            resp.setStatus(FileWebhookResponseStatus.FAILED);
+            resp.setErrorMessage("Rule disabled or file outside subscribed folder");
+            resp.setCompletedAt(Instant.now(clock));
+            return null;
+        }
         return new DispatchJob(
                 resp.getId(),
                 resp.getExternalId(),
@@ -231,6 +208,7 @@ public class FolderWebhookDispatcher {
                 fd.getFileName(),
                 fd.getContentType(),
                 fd.getStorageKey(),
+                fd.getFileSize(),
                 fd.getVersion() == null ? 1 : fd.getVersion(),
                 fd.getChecksumSha256() == null ? "" : fd.getChecksumSha256(),
                 folder.getId(),
@@ -252,8 +230,8 @@ public class FolderWebhookDispatcher {
         }));
     }
 
-    private byte[] buildMultipartBody(String boundary, DispatchJob job, byte[] fileBytes) throws IOException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream(fileBytes.length + 2048);
+    private HttpRequest.BodyPublisher buildMultipartBody(String boundary, DispatchJob job) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream(2048);
         Map<String, String> fields = new LinkedHashMap<>();
         fields.put("fileInfoId", String.valueOf(job.fileInfoId()));
         fields.put("fileExternalId", job.fileExternalId());
@@ -285,9 +263,17 @@ public class FolderWebhookDispatcher {
         out.write(("Content-Disposition: form-data; name=\"file\"; filename=\"" + safeFileName + "\"\r\n")
                 .getBytes(StandardCharsets.UTF_8));
         out.write(("Content-Type: " + contentType + "\r\n\r\n").getBytes(StandardCharsets.UTF_8));
-        out.write(fileBytes);
-        out.write(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
-        return out.toByteArray();
+        var body = HttpRequest.BodyPublishers.ofInputStream(() -> {
+            try {
+                return blobStore.open(StorageKey.of(job.storageKey())).getInputStream();
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        });
+        return HttpRequest.BodyPublishers.concat(
+                HttpRequest.BodyPublishers.ofByteArray(out.toByteArray()),
+                job.size() > 0 ? HttpRequest.BodyPublishers.fromPublisher(body, job.size()) : body,
+                HttpRequest.BodyPublishers.ofString("\r\n--" + boundary + "--\r\n"));
     }
 
     private String normalizeJsonResponse(String rawText, int httpStatus) {
@@ -342,7 +328,7 @@ public class FolderWebhookDispatcher {
                                int timeoutSeconds,
                                int fileInfoId, String fileExternalId,
                                int fileDetailsId, String revisionExternalId,
-                               String fileName, String contentType, String storageKey,
+                               String fileName, String contentType, String storageKey, long size,
                                int version, String fileChecksumOrEmpty,
                                int folderId, String folderName, String folderKeyPath,
                                String uploadedByUsername) {

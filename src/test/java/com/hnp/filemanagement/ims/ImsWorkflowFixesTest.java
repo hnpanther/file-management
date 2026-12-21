@@ -177,6 +177,29 @@ class ImsWorkflowFixesTest extends DatabaseSupport {
     @Autowired private ImsFormTemplateService templates;
 
     @Test
+    @DisplayName("IMS coordination spans units and master data but excludes access grants and destructive settings")
+    void coordinatorScopeAndAdministration() throws Exception {
+        Role role = createRoleWithPermissions("COORD_" + TestData.nextSequence(), FixedRole.IMS_MANAGER.permissions());
+        User manager = TestData.user();
+        manager.setRoles(Set.of(role));
+        userRepository.saveAndFlush(manager);
+        var auth = user(principalOf(manager, FixedRole.IMS_MANAGER.permissions().toArray(PermissionEnum[]::new)));
+        assertThat(documentService.selectableUnits(manager.getId(), true)).extracting(OrgUnitService.OrgUnitDTO::id)
+                .contains(unit.id());
+        mockMvc.perform(get("/settings/general").with(auth)).andExpect(status().isForbidden());
+        mockMvc.perform(get("/ims/settings/org-units").with(auth)).andExpect(status().isOk());
+        mockMvc.perform(post("/ims/settings/org-units").with(auth).with(csrf())
+                .param("code", "OPS" + TestData.nextSequence()).param("name", "Operations"))
+                .andExpect(status().is3xxRedirection());
+        for (String path : List.of("/ims/settings/org-units/grants", "/ims/settings/holidays/1/delete",
+                "/ims/settings/org-units/grants/1/delete")) {
+            mockMvc.perform(post(path).with(auth).with(csrf()).param("roleId", role.getId().toString())
+                    .param("orgUnitId", String.valueOf(unit.id())).param("verb", "READ"))
+                    .andExpect(status().isForbidden());
+        }
+    }
+
+    @Test
     @DisplayName("Default Word templates have their own protected folder and direct writes are denied even to admin")
     void wordTemplatesAreManaged() {
         var template = templates.createTemplate("TPL_" + TestData.nextSequence(), "فرم", null,

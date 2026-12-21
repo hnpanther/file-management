@@ -300,7 +300,7 @@ public class FileService {
                 principalId, "CREATE NEW FILE_DETAILS", "CREATE NEW FILE_DETAILS");
 
         store(fileDetails, multipartFile);
-        folderWebhookService.triggerForUploadedRevision(fileInfo, fileDetails, principalId);
+        folderWebhookService.triggerForUploadedRevision(fileInfo, fileDetails, principalId, true);
 
         return FileMapper.toDto(fileDetails);
     }
@@ -434,7 +434,7 @@ public class FileService {
         // The bytes go where the row says they go. Rebuilding the path here from the taxonomy would
         // be a second expression for one thing, and the two would eventually disagree.
         store(created, multipartFile);
-        folderWebhookService.triggerForUploadedRevision(fileInfo, created, principalId);
+        folderWebhookService.triggerForUploadedRevision(fileInfo, created, principalId, false);
 
         // If the uploader holds the check-out lock and requested auto-release, check in atomically.
         if (fileUploadDTO.isReleaseLock()) {

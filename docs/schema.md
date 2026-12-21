@@ -112,7 +112,7 @@ written by Hibernate in the JVM's zone; `created_by` / `updated_by` are foreign 
 the magic-number columns described in [arch.md](arch.md#magic-number-columns).
 
 <!-- generated from information_schema by SchemaDocumentationTest: do not edit below this line -->
-_As of migration `V3.30`. Types and defaults are PostgreSQL's own; every table is in the `public` schema of a `UTF8` database with ICU's root collation ([deployment.md](deployment.md#creating-the-database-and-its-account))._
+_As of migration `V3.31`. Types and defaults are PostgreSQL's own; every table is in the `public` schema of a `UTF8` database with ICU's root collation ([deployment.md](deployment.md#creating-the-database-and-its-account))._
 
 ### `access_review`
 
@@ -680,13 +680,23 @@ _As of migration `V3.30`. Types and defaults are PostgreSQL's own; every table i
 | `created_by` | `integer` | no |  |  |
 | `created_at` | `timestamptz(0)` | no |  |  |
 | `updated_at` | `timestamptz(0)` | no |  |  |
+| `min_bytes` | `bigint` | yes |  |  |
+| `max_bytes` | `bigint` | yes |  |  |
+| `actor_role_id` | `integer` | yes |  |  |
+| `actor_unit_id` | `integer` | yes |  |  |
+| `extensions` | `varchar(300)` | no | `` |  |
+| `upload_kind` | `varchar(20)` | no | `ALL` |  |
 
 * **primary key** `id`
 * **unique** `uq_folder_webhook_rule_external_id` (`external_id`)
 * **foreign key** `fk_fwr_created_by` `created_by` → `app_user` (`id`)
 * **foreign key** `fk_fwr_folder` `folder_id` → `folder` (`id`), on delete cascade
+* **foreign key** `folder_webhook_rule_actor_role_id_fkey` `actor_role_id` → `role` (`id`)
+* **foreign key** `folder_webhook_rule_actor_unit_id_fkey` `actor_unit_id` → `org_unit` (`id`)
 * **index** `fk_fwr_created_by` (`created_by`)
 * **index** `fk_fwr_folder` (`folder_id`)
+* **index** `ix_folder_webhook_rule_actor_role` (`actor_role_id`, only where `(actor_role_id IS NOT NULL)`)
+* **index** `ix_folder_webhook_rule_actor_unit` (`actor_unit_id`, only where `(actor_unit_id IS NOT NULL)`)
 * **index** `ix_fwr_enabled` (`enabled`)
 
 ### `ims_action_case`
@@ -1792,6 +1802,10 @@ _As of migration `V3.30`. Types and defaults are PostgreSQL's own; every table i
 | `created_by` | `integer` | no |  |  |
 | `updated_at` | `timestamptz(0)` | yes |  |  |
 | `updated_by` | `integer` | yes |  |  |
+| `min_bytes` | `bigint` | yes |  |  |
+| `max_bytes` | `bigint` | yes |  |  |
+| `actor_role_id` | `integer` | yes |  |  |
+| `actor_unit_id` | `integer` | yes |  |  |
 
 * **primary key** `id`
 * **unique** `uq_webhook_name` (`upper(name)`)
@@ -1799,6 +1813,10 @@ _As of migration `V3.30`. Types and defaults are PostgreSQL's own; every table i
 * **foreign key** `fk_webhook_created_by` `created_by` → `app_user` (`id`)
 * **foreign key** `fk_webhook_folder` `folder_id` → `folder` (`id`), on delete set null
 * **foreign key** `fk_webhook_updated_by` `updated_by` → `app_user` (`id`)
+* **foreign key** `webhook_actor_role_id_fkey` `actor_role_id` → `role` (`id`)
+* **foreign key** `webhook_actor_unit_id_fkey` `actor_unit_id` → `org_unit` (`id`)
+* **index** `ix_webhook_actor_role` (`actor_role_id`, only where `(actor_role_id IS NOT NULL)`)
+* **index** `ix_webhook_actor_unit` (`actor_unit_id`, only where `(actor_unit_id IS NOT NULL)`)
 * **index** `ix_webhook_class` (`class_id`, only where `(class_id IS NOT NULL)`)
 * **index** `ix_webhook_created_by` (`created_by`)
 * **index** `ix_webhook_folder` (`folder_id`, only where `(folder_id IS NOT NULL)`)

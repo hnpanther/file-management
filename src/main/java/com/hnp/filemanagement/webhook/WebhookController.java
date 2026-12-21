@@ -41,6 +41,7 @@ public class WebhookController {
     private static final String HOME = "redirect:/settings/webhooks";
     private static final int DELIVERIES_PAGE = 50;
 
+    private final WebhookFilters filters;
     private final WebhookService webhookService;
     private final WebhookDispatcher dispatcher;
     private final WebhookProperties properties;
@@ -50,10 +51,11 @@ public class WebhookController {
     private final GlobalGeneralLogging globalGeneralLogging;
     private final UiMessages messages;
 
-    public WebhookController(WebhookService webhookService, WebhookDispatcher dispatcher, WebhookProperties properties,
+    public WebhookController(WebhookFilters filters, WebhookService webhookService, WebhookDispatcher dispatcher, WebhookProperties properties,
                              WebhookSecrets secrets, ApiKeyRepository apiKeyRepository,
                              FolderClassRepository folderClassRepository,
                              GlobalGeneralLogging globalGeneralLogging, UiMessages messages) {
+        this.filters = filters;
         this.webhookService = webhookService;
         this.dispatcher = dispatcher;
         this.properties = properties;
@@ -68,7 +70,7 @@ public class WebhookController {
     public record Form(Integer id, String name, String url, String scope, Integer folderId, String folderTitle,
                        Integer classId, Set<WebhookEvent> events, String extensions, String namePattern, String actors,
                        Set<Integer> excludedKeyIds, String authKind, String authName, boolean hasAuthSecret,
-                       int ratePerMinute, int concurrency, int pauseAfter) {
+                       int ratePerMinute, int concurrency, int pauseAfter, WebhookConditions conditions) {
     }
 
     /** An API key as the exclusion list offers it. */
@@ -134,6 +136,7 @@ public class WebhookController {
                          @RequestParam(value = "folderId", required = false) String folderId,
                          @RequestParam(value = "classId", required = false) String classId,
                          @RequestParam(value = "event", required = false) List<String> events,
+                         @org.springframework.web.bind.annotation.ModelAttribute WebhookConditions conditions,
                          @RequestParam(value = "extensions", required = false) String extensions,
                          @RequestParam(value = "namePattern", required = false) String namePattern,
                          @RequestParam(value = "actors", required = false) String actors,
@@ -148,7 +151,7 @@ public class WebhookController {
         globalGeneralLogging.detail("create webhook, name=" + name + ", scope=" + scope + ", folder id=" + folderId
                 + ", class id=" + classId);
         WebhookService.Definition definition = definition(name, url, scope, folderId, classId, events, extensions,
-                namePattern, actors, excludedKeyIds, authKind, authName, authSecret, ratePerMinute, concurrency, pauseAfter);
+                namePattern, actors, excludedKeyIds, authKind, authName, authSecret, ratePerMinute, concurrency, pauseAfter, conditions);
         try {
             WebhookService.WithSecret created = webhookService.create(definition, userDetails.getId());
             globalGeneralLogging.detail("webhook id=" + created.id() + " created");
@@ -173,6 +176,7 @@ public class WebhookController {
                          @RequestParam(value = "folderId", required = false) String folderId,
                          @RequestParam(value = "classId", required = false) String classId,
                          @RequestParam(value = "event", required = false) List<String> events,
+                         @org.springframework.web.bind.annotation.ModelAttribute WebhookConditions conditions,
                          @RequestParam(value = "extensions", required = false) String extensions,
                          @RequestParam(value = "namePattern", required = false) String namePattern,
                          @RequestParam(value = "actors", required = false) String actors,
@@ -187,7 +191,7 @@ public class WebhookController {
         globalGeneralLogging.detail("update webhook id=" + id + ", scope=" + scope + ", folder id=" + folderId
                 + ", class id=" + classId);
         WebhookService.Definition definition = definition(name, url, scope, folderId, classId, events, extensions,
-                namePattern, actors, excludedKeyIds, authKind, authName, authSecret, ratePerMinute, concurrency, pauseAfter);
+                namePattern, actors, excludedKeyIds, authKind, authName, authSecret, ratePerMinute, concurrency, pauseAfter, conditions);
         try {
             webhookService.update(id, definition, userDetails.getId());
             redirect.addFlashAttribute("saved", messages.get("webhook.saved", definition.name() == null ? "" : definition.name().strip()));
@@ -319,12 +323,12 @@ public class WebhookController {
                                                         String classId, List<String> events, String extensions,
                                                         String namePattern, String actors, List<String> excludedKeyIds,
                                                         String authKind, String authName, String authSecret,
-                                                        String ratePerMinute, String concurrency, String pauseAfter) {
+                                                        String ratePerMinute, String concurrency, String pauseAfter, WebhookConditions conditions) {
         return new WebhookService.Definition(name, url, enumOf(WebhookScope.class, scope, WebhookScope.SUBTREE),
                 number(folderId), number(classId), eventsOf(events), extensions, namePattern,
                 enumOf(WebhookActors.class, actors, WebhookActors.ALL),
                 excludedKeyIds == null ? "" : String.join(",", excludedKeyIds), authKind, authName, authSecret,
-                limit(ratePerMinute), limit(concurrency), limit(pauseAfter));
+                limit(ratePerMinute), limit(concurrency), limit(pauseAfter), conditions);
     }
 
     private static Set<WebhookEvent> eventsOf(List<String> names) {
@@ -376,14 +380,14 @@ public class WebhookController {
     private Form emptyForm() {
         return new Form(null, "", "", WebhookScope.SUBTREE.name(), null, null, null,
                 EnumSet.of(WebhookEvent.FILE_CREATED), "", "", WebhookActors.ALL.name(), Set.of(), "NONE", "", false,
-                properties.ratePerMinute(), properties.concurrency(), properties.pauseAfter());
+                properties.ratePerMinute(), properties.concurrency(), properties.pauseAfter(), WebhookConditions.ANY);
     }
 
     private static Form formOf(WebhookService.View v) {
         return new Form(v.id(), v.name(), v.url(), v.scope().name(), v.folderId(), v.folderTitle(), v.classId(),
                 v.events(), v.extensions(), v.namePattern(), v.actors().name(), WebhookRules.ids(v.excludedKeyIds()),
                 v.authKind(), v.authName() == null ? "" : v.authName(), v.hasAuthSecret(), v.ratePerMinute(),
-                v.concurrency(), v.pauseAfter());
+                v.concurrency(), v.pauseAfter(), v.conditions());
     }
 
     /** The form as it was posted, to type again what was refused - its credential never sent back. */
@@ -393,11 +397,18 @@ public class WebhookController {
                 d.authKind() == null ? "NONE" : d.authKind(), d.authName() == null ? "" : d.authName(), hasAuthSecret,
                 d.ratePerMinute() == null ? properties.ratePerMinute() : Math.max(d.ratePerMinute(), 0),
                 d.concurrency() == null ? properties.concurrency() : Math.max(d.concurrency(), 0),
-                d.pauseAfter() == null ? properties.pauseAfter() : Math.max(d.pauseAfter(), 0));
+                d.pauseAfter() == null ? properties.pauseAfter() : Math.max(d.pauseAfter(), 0), d.conditions());
     }
 
     private void fill(Model model, Form form) {
         model.addAttribute("form", form);
+        model.addAttribute("conditions", form.conditions());
+        var roles = filters.roles();
+        var units = filters.units();
+        model.addAttribute("actorRoles", roles);
+        model.addAttribute("actorUnits", units);
+        model.addAttribute("actorRoleLabels", WebhookFilters.labels(roles));
+        model.addAttribute("actorUnitLabels", WebhookFilters.labels(units));
         model.addAttribute("webhooks", webhookService.all());
         model.addAttribute("events", WebhookEvent.all());
         model.addAttribute("keys", apiKeyRepository.findAllByOrderByCreatedAtDesc().stream()

@@ -5,6 +5,9 @@ import com.hnp.filemanagement.audit.domain.EntityEnum;
 import com.hnp.filemanagement.ims.core.domain.ImsNumberingService;
 import com.hnp.filemanagement.ims.core.domain.ImsRecordEventService;
 import com.hnp.filemanagement.ims.core.domain.OrgUnitService;
+import com.hnp.filemanagement.ims.core.domain.ImsScopeService;
+import com.hnp.filemanagement.ims.core.domain.ImsConfidentiality;
+import org.springframework.security.access.AccessDeniedException;
 import com.hnp.filemanagement.ims.document.persistence.ImsFormSubmissionRepository;
 import com.hnp.filemanagement.ims.document.persistence.ImsFormTemplateRepository;
 import com.hnp.filemanagement.ims.document.persistence.ImsFormTemplateVersionRepository;
@@ -100,12 +103,13 @@ public class ImsFormTemplateService {
     private final OrgUnitService orgUnitService;
     private final ImsRecordEventService eventService;
     private final ImsDocumentPort documentPort;
+    private final ImsScopeService scope;
     private final ImsIdentityPort identityPort;
     private final ImsAuditPort auditPort;
     private final JalaliDate jalaliDate;
     private final Clock clock;
 
-    public ImsFormTemplateService(ImsFormTemplateRepository templateRepository,
+    public ImsFormTemplateService(ImsScopeService scope, ImsFormTemplateRepository templateRepository,
                                   ImsFormTemplateVersionRepository versionRepository,
                                   ImsFormSubmissionRepository submissionRepository,
                                   DocxTemplateEngine docxEngine,
@@ -127,43 +131,64 @@ public class ImsFormTemplateService {
         this.orgUnitService = orgUnitService;
         this.eventService = eventService;
         this.documentPort = documentPort;
+        this.scope = scope;
         this.identityPort = identityPort;
         this.auditPort = auditPort;
         this.jalaliDate = jalaliDate;
         this.clock = clock;
     }
 
+    public List<OrgUnitService.OrgUnitDTO> writableUnits(int principalId) {
+        return scope.selectableUnits(orgUnitService.listActive(), principalId, true, false);
+    }
+
     public List<TemplateDTO> listTemplates(int principalId) {
         Map<Integer, OrgUnitService.OrgUnitDTO> units = orgUnitService.mapAll();
+        var visible = scope.readScope(principalId, units.values());
         return templateRepository.findAllByOrderByTitleAsc().stream()
+                .filter(t -> visible.allows(t.getOwnerUnitId(), ImsConfidentiality.ORDINARY, false))
                 .map(t -> toTemplateDto(t, units, principalId))
                 .toList();
     }
 
     public TemplateDTO getTemplate(String externalId, int principalId) {
-        return toTemplateDto(requireTemplate(externalId), orgUnitService.mapAll(), principalId);
+        ImsFormTemplate template = requireTemplate(externalId);
+        requireUnit(template.getOwnerUnitId(), principalId, false);
+        return toTemplateDto(template, orgUnitService.mapAll(), principalId);
     }
 
     public List<TemplateVersionDTO> listVersions(String templateExternalId, int principalId) {
         ImsFormTemplate t = requireTemplate(templateExternalId);
+        requireUnit(t.getOwnerUnitId(), principalId, false);
         return versionRepository.findByTemplateIdOrderByVersionNumberDesc(t.getId()).stream()
                 .map(v -> toVersionDto(v, principalId))
                 .toList();
     }
 
     public TemplateVersionDTO getVersion(String versionExternalId, int principalId) {
-        return toVersionDto(requireVersion(versionExternalId), principalId);
+        var version = requireVersion(versionExternalId);
+        requireUnit(templateRepository.findById(version.getTemplateId()).orElseThrow().getOwnerUnitId(), principalId, false);
+        return toVersionDto(version, principalId);
     }
 
-    public List<SubmissionDTO> listSubmissions(int principalId) {
-        return submissionRepository.findAllByOrderByCreatedAtDescIdDesc().stream()
-                .map(s -> toSubmissionDto(s, principalId))
+    public record SubmissionSummary(String submissionCode, String title, String templateTitle,
+                                    int templateVersionNumber, ImsDocumentPort.DocumentRef generatedFileRef) {}
+
+    public List<SubmissionSummary> listSubmissions(int principalId) {
+        boolean coordinator = identityPort.hasAuthority(principalId, "IMS_COORDINATE");
+        return submissionRepository.summaries(principalId, coordinator).stream()
+                .map(row -> new SubmissionSummary(row.getSubmissionCode(), row.getTitle(), row.getTemplateTitle(),
+                        row.getVersionNumber(), row.getFileDetailsId() == null ? null
+                        : documentPort.resolveForViewer(row.getFileInfoId(), row.getFileDetailsId(), principalId)))
                 .toList();
     }
 
     public SubmissionDTO getSubmission(String externalId, int principalId) {
         ImsFormSubmission s = submissionRepository.findByExternalId(externalId)
                 .orElseThrow(() -> new ResourceNotFoundException("form submission not found"));
+        if (!s.getSubmittedByUserId().equals(principalId) && !identityPort.hasAuthority(principalId, "IMS_COORDINATE")) {
+            throw new AccessDeniedException("another user's form submission");
+        }
         return toSubmissionDto(s, principalId);
     }
 
@@ -176,12 +201,8 @@ public class ImsFormTemplateService {
         if (templateRepository.findByTemplateKeyIgnoreCase(key).isPresent()) {
             throw new DuplicateResourceException("form template key already exists: " + key);
         }
-        documentPort.requireImsRootFolderId();
-        if (targetFolderId != null) {
-            documentPort.requireWritableFolder(targetFolderId, principalId);
-        } else {
-            targetFolderId = templateFolder(principalId);
-        }
+        requireUnit(ownerUnitId, principalId, true);
+        targetFolderId = templateFolder(principalId);
         String normalizedSchema = validateAndNormalizeSchema(
                 (initialSchemaJson == null || initialSchemaJson.isBlank()) ? defaultSchemaJson() : initialSchemaJson);
 
@@ -220,6 +241,7 @@ public class ImsFormTemplateService {
     @Transactional
     public TemplateVersionDTO saveVersionSchema(String templateExternalId, String schemaJson, int principalId) {
         ImsFormTemplate template = requireTemplate(templateExternalId);
+        requireUnit(template.getOwnerUnitId(), principalId, true);
         String normalized = validateAndNormalizeSchema(schemaJson);
         Instant now = Instant.now(clock);
 
@@ -266,14 +288,8 @@ public class ImsFormTemplateService {
             throw new BusinessException("cannot modify a published template version; create a new draft version first");
         }
         ImsFormTemplate template = templateRepository.findById(version.getTemplateId()).orElseThrow();
-        documentPort.requireImsRootFolderId();
-        if (targetFolderOverride != null && !java.util.Objects.equals(targetFolderOverride, template.getTargetFolderId())) {
-            documentPort.requireWritableFolder(targetFolderOverride, principalId);
-        }
-        Integer folderId = targetFolderOverride != null ? targetFolderOverride : template.getTargetFolderId();
-        if (folderId == null) {
-            folderId = templateFolder(principalId);
-        }
+        requireUnit(template.getOwnerUnitId(), principalId, true);
+        int folderId = templateFolder(principalId);
         if (originalFileName == null || !originalFileName.toLowerCase().endsWith(".docx")) {
             throw new InvalidDataException("template file must have .docx extension", "ims.template.error.invalidDocx");
         }
@@ -288,7 +304,7 @@ public class ImsFormTemplateService {
         version.setDocxFileInfoId(stored.fileInfoId());
         version.setDocxFileDetailsId(stored.fileDetailsId());
         version.setPlaceholdersJson(serializePlaceholders(extracted));
-        if (template.getTargetFolderId() == null) {
+        if (!java.util.Objects.equals(template.getTargetFolderId(), folderId)) {
             template.setTargetFolderId(folderId);
         }
 
@@ -305,6 +321,7 @@ public class ImsFormTemplateService {
             throw new BusinessException("only DRAFT template versions can be published");
         }
         ImsFormTemplate template = templateRepository.findById(version.getTemplateId()).orElseThrow();
+        requireUnit(template.getOwnerUnitId(), principalId, true);
         // Archive previous published versions (existing submissions remain pinned to them).
         for (ImsFormTemplateVersion other : versionRepository.findByTemplateIdOrderByVersionNumberDesc(template.getId())) {
             if ("PUBLISHED".equals(other.getStatus())) {
@@ -375,6 +392,7 @@ public class ImsFormTemplateService {
                                     Integer targetFolderIdOverride, Integer controlledDocumentId,
                                     int principalId) {
         ImsFormTemplate template = requireTemplate(templateExternalId);
+        requireUnit(template.getOwnerUnitId(), principalId, false);
         ImsFormTemplateVersion version = versionRepository
                 .findFirstByTemplateIdAndStatusOrderByVersionNumberDesc(template.getId(), "PUBLISHED")
                 .orElseThrow(() -> new BusinessException("template has no published version yet"));
@@ -450,12 +468,8 @@ public class ImsFormTemplateService {
             generatedDocx = docxEngine.createSimpleRtlDocx(template.getTitle(), cleanTitle, summaryKv, null, null);
         }
 
-        if (targetFolderIdOverride != null && !java.util.Objects.equals(targetFolderIdOverride, template.getTargetFolderId())) {
-            documentPort.requireWritableFolder(targetFolderIdOverride, principalId);
-        }
-        Integer folderId = targetFolderIdOverride != null ? targetFolderIdOverride
-                : (template.getTargetFolderId() != null ? template.getTargetFolderId()
-                : documentPort.ensureImsSubfolder("Forms", principalId).orElse(null));
+        documentPort.requireImsRootFolderId();
+        Integer folderId = documentPort.ensureImsSubfolder("Forms", principalId).orElseThrow();
         Integer storedFileInfoId = null;
         Integer storedFileDetailsId = null;
         String status = "SUBMITTED";
@@ -727,6 +741,14 @@ public class ImsFormTemplateService {
             throw new InvalidDataException(field + " is required", "ims.error.requiredField");
         }
         return v.trim();
+    }
+
+    private void requireUnit(Integer unit, int userId, boolean writing) {
+        if (writing) {
+            scope.requireWrite(userId, unit, ImsConfidentiality.ORDINARY, false, "form template");
+        } else {
+            scope.requireRead(userId, unit, ImsConfidentiality.ORDINARY, false, "form template");
+        }
     }
 
     private int templateFolder(int principalId) {

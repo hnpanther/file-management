@@ -45,13 +45,10 @@ public class ImsScopeService {
 
     public boolean canRead(int principalId, Integer recordOrgUnitId,
                            ImsConfidentiality confidentiality, boolean isParticipant) {
-        if (identityPort.isAdmin(principalId)) {
-            return true;
-        }
         if (!hasConfidentialityClearance(principalId, confidentiality)) {
             return false;
         }
-        if (isParticipant) {
+        if (isParticipant || identityPort.hasAuthority(principalId, "IMS_COORDINATE")) {
             return true;
         }
         if (recordOrgUnitId == null) {
@@ -73,13 +70,10 @@ public class ImsScopeService {
 
     public boolean canWrite(int principalId, Integer recordOrgUnitId,
                             ImsConfidentiality confidentiality, boolean isParticipant) {
-        if (identityPort.isAdmin(principalId)) {
-            return true;
-        }
         if (!hasConfidentialityClearance(principalId, confidentiality)) {
             return false;
         }
-        if (isParticipant) {
+        if (isParticipant || identityPort.hasAuthority(principalId, "IMS_COORDINATE")) {
             return true;
         }
         if (recordOrgUnitId == null) {
@@ -105,10 +99,26 @@ public class ImsScopeService {
         return identityPort.hasAuthority(principalId, "IMS_READ_HIGHLY_CONFIDENTIAL");
     }
 
+    /** Reuse one permission snapshot for a listing rather than loading grants per row. */
+    public record ReadScope(Set<Integer> units, boolean confidential, boolean restricted) {
+        public boolean allows(Integer unit, ImsConfidentiality level, boolean participant) {
+            if (level == ImsConfidentiality.CONFIDENTIAL && !confidential) return false;
+            if (level == ImsConfidentiality.HIGHLY_CONFIDENTIAL && !restricted) return false;
+            return participant || unit == null || units.contains(unit);
+        }
+    }
+
+    public ReadScope readScope(int userId, java.util.Collection<OrgUnitService.OrgUnitDTO> units) {
+        return new ReadScope(selectableUnits(List.copyOf(units), userId, false, true).stream()
+                .map(OrgUnitService.OrgUnitDTO::id).collect(Collectors.toUnmodifiableSet()),
+                hasConfidentialityClearance(userId, ImsConfidentiality.CONFIDENTIAL),
+                hasConfidentialityClearance(userId, ImsConfidentiality.HIGHLY_CONFIDENTIAL));
+    }
+
     /** Resolve membership and grants once for the whole picker, including descendants. */
     public List<OrgUnitService.OrgUnitDTO> selectableUnits(List<OrgUnitService.OrgUnitDTO> active,
                                                          int userId, boolean writing, boolean includeMembership) {
-        if (identityPort.isAdmin(userId)) return active;
+        if (identityPort.hasAuthority(userId, "IMS_COORDINATE")) return active;
         Integer ownUnit = includeMembership
                 ? identityPort.findUser(userId).map(ImsIdentityPort.UserSummary::orgUnitId).orElse(null) : null;
         List<UnitGrant> grants = grantsFor(userId, writing);

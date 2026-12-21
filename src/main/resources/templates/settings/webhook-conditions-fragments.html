@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl" xmlns:th="http://www.thymeleaf.org">
+<body>
+<fieldset th:fragment="fields" class="md:col-span-2">
+    <legend class="font-medium" th:text="#{webhook.conditions}"></legend>
+    <p class="form-text" th:text="#{webhook.conditions.hint}"></p>
+    <div class="grid gap-3 md:grid-cols-2">
+        <label><span th:text="#{webhook.minBytes}"></span>
+            <input class="form-control" dir="ltr" type="number" min="0" name="minBytes" th:value="${conditions.minBytes()}">
+        </label>
+        <label><span th:text="#{webhook.maxBytes}"></span>
+            <input class="form-control" dir="ltr" type="number" min="0" name="maxBytes" th:value="${conditions.maxBytes()}">
+        </label>
+        <label><span th:text="#{webhook.actorRole}"></span>
+            <select class="form-control" name="actorRoleId">
+                <option value="" th:text="#{webhook.actors.ALL}"></option>
+                <option th:each="role : ${actorRoles}" th:value="${role.id()}" th:text="${role.label()}"
+                        th:selected="${role.id() == conditions.actorRoleId()}"></option>
+            </select>
+        </label>
+        <label><span th:text="#{webhook.actorUnit}"></span>
+            <select class="form-control" name="actorUnitId">
+                <option value="" th:text="#{webhook.actors.ALL}"></option>
+                <option th:each="unit : ${actorUnits}" th:value="${unit.id()}" th:text="${unit.label()}"
+                        th:selected="${unit.id() == conditions.actorUnitId()}"></option>
+            </select>
+        </label>
+    </div>
+</fieldset>
+<div th:fragment="summary(c)" class="text-xs">
+    <div th:if="${c.minBytes() != null}" th:text="|#{webhook.minBytes} ${c.minBytes()}|"></div>
+    <div th:if="${c.maxBytes() != null}" th:text="|#{webhook.maxBytes} ${c.maxBytes()}|"></div>
+    <div th:if="${c.actorRoleId() != null}" th:text="|#{webhook.actorRole} ${actorRoleLabels[c.actorRoleId()]}|"></div>
+    <div th:if="${c.actorUnitId() != null}" th:text="|#{webhook.actorUnit} ${actorUnitLabels[c.actorUnitId()]}|"></div>
+</div>
+</body>
+</html>

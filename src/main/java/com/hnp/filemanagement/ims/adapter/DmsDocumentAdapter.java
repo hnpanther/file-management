@@ -24,8 +24,6 @@ import com.hnp.filemanagement.shared.exception.BusinessException;
 import com.hnp.filemanagement.shared.exception.InvalidDataException;
 import com.hnp.filemanagement.shared.exception.ResourceNotFoundException;
 import com.hnp.filemanagement.file.domain.FileNames;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -37,7 +35,6 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -230,7 +227,7 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
         MultipartFile multipart = new InMemoryMultipartFile("multipartFile", fileNameWithExt, contentType, content);
         String baseName = FileNames.withoutExtension(fileNameWithExt);
         Folder targetFolder = folderRepository.findById(folderId).orElse(null);
-        boolean insideIms = isInsideImsRoot(targetFolder);
+        requireManagedTarget(targetFolder);
 
         Optional<FileInfo> existing = fileInfoRepository.findByFolderIdAndFileNameWithDetails(folderId, baseName);
         if (existing.isPresent()) {
@@ -249,11 +246,7 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
             upload.setFileNameWithoutExtension(fileInfo.getFileName());
             upload.setMultipartFile(multipart);
             upload.setReleaseLock(false);
-            if (insideIms) {
-                fileService.createNewFileDetailsManaged(upload, principalId);
-            } else {
-                fileService.createNewFileDetails(upload, principalId);
-            }
+            fileService.createNewFileDetailsManaged(upload, principalId);
             fileInfo.setSearchHidden(hiddenFromSearch);
 
             FileDetails newest = fileDetailsRepository.findByFileInfoIdIn(List.of(fileInfo.getId())).stream()
@@ -262,7 +255,7 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
             return new StoredDocument(fileInfo.getId(), newest.getId(), newest.getFileName(), newest.getVersion());
         }
 
-        return createFile(folderId, multipart, description, hiddenFromSearch, insideIms, principalId);
+        return createFile(folderId, multipart, description, hiddenFromSearch, principalId);
     }
 
     @Override
@@ -270,19 +263,17 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
     public StoredDocument storeNewDraft(int folderId, String name, String contentType, byte[] bytes,
                                         String description, int principalId) {
         MultipartFile multipart = new InMemoryMultipartFile("multipartFile", name, contentType, bytes);
-        boolean managed = isInsideImsRoot(folderRepository.findById(folderId).orElse(null));
-        return createFile(folderId, multipart, description, true, managed, principalId);
+        requireManagedTarget(folderRepository.findById(folderId).orElse(null));
+        return createFile(folderId, multipart, description, true, principalId);
     }
 
     private StoredDocument createFile(int folderId, MultipartFile multipart, String description,
-                                      boolean hiddenFromSearch, boolean insideIms, int principalId) {
+                                      boolean hiddenFromSearch, int principalId) {
         FileInfoDTO create = new FileInfoDTO();
         create.setFolderId(folderId);
         create.setDescription(description != null ? description : "");
         create.setMultipartFile(multipart);
-        FileDetailsDTO created = insideIms
-                ? fileService.createNewFileManaged(create, principalId, FileService.PRIVATE)
-                : fileService.createNewFile(create, principalId, FileService.PRIVATE);
+        FileDetailsDTO created = fileService.createNewFileManaged(create, principalId, FileService.PRIVATE);
         if (hiddenFromSearch) {
             fileInfoRepository.findById(created.getFileInfoId()).ifPresent(fi -> fi.setSearchHidden(true));
         }
@@ -309,71 +300,18 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
     }
 
     @Override
-    public List<FolderOption> listWritableFolders(int principalId) {
-        FolderAccess access = folderAccessService.accessFor(principalId);
-        List<Folder> candidates = folderRepository.findAll(Sort.by("path"));
-        List<Folder> writable = candidates.stream()
-                .filter(f -> f.getPath() != null && !f.getPath().startsWith(BIN_PREFIX))
-                .filter(FolderService::acceptsFiles)
-                .filter(f -> access.canWrite(f.getPath()))
-                .limit(200)
-                .toList();
-        Map<Integer, List<Folder>> ancestry = folderService.ancestryOf(writable);
-        List<FolderOption> result = new ArrayList<>(writable.size());
-        for (Folder f : writable) {
-            String label = ancestry.getOrDefault(f.getId(), List.of(f)).stream()
-                    .map(a -> a.getDisplayName() != null && !a.getDisplayName().isBlank() ? a.getDisplayName() : a.getName())
-                    .collect(Collectors.joining(" / "));
-            result.add(new FolderOption(f.getId(), f.getName(), label));
-        }
-        return result;
-    }
-
-    @Override
     public List<DocumentRef> listReadableFiles(String query, int principalId, int limit) {
-        FolderAccess access = folderAccessService.accessFor(principalId);
         int bounded = Math.max(1, Math.min(limit, 100));
-        List<FileInfo> candidates = fileInfoRepository.findAll(
-                PageRequest.of(0, bounded * 3, Sort.by(Sort.Direction.DESC, "id"))).getContent();
-        String filter = query == null ? "" : query.trim().toLowerCase();
-        List<FileInfo> matched = new ArrayList<>();
-        for (FileInfo f : candidates) {
-            FileInfo loaded = fileInfoRepository.findByIdWithFolderAndCreator(f.getId()).orElse(null);
-            if (loaded == null || loaded.getFolder() == null || loaded.getFolder().getPath().startsWith(BIN_PREFIX)) {
-                continue;
-            }
-            if (!folderAccessService.allowsRead(access, loaded)) {
-                continue;
-            }
-            if (!filter.isEmpty() && (loaded.getFileName() == null
-                    || !loaded.getFileName().toLowerCase().contains(filter))) {
-                continue;
-            }
-            matched.add(loaded);
-            if (matched.size() >= bounded) {
-                break;
-            }
-        }
-        if (matched.isEmpty()) {
-            return List.of();
-        }
-        List<Integer> ids = matched.stream().map(FileInfo::getId).toList();
-        Map<Integer, FileDetails> latestByFile = fileDetailsRepository.findLatestVersionOf(ids).stream()
+        var page = fileService.getPageFileInfo(bounded, 0, query == null ? "" : query, principalId).content();
+        if (page.isEmpty()) return List.of();
+        var ids = page.stream().map(FileInfoDTO::getId).toList();
+        var latest = fileDetailsRepository.findLatestVersionOf(ids).stream()
                 .collect(Collectors.toMap(fd -> fd.getFileInfo().getId(), fd -> fd, (a, b) -> a));
-        List<DocumentRef> refs = new ArrayList<>(matched.size());
-        for (FileInfo f : matched) {
-            refs.add(toAccessibleRef(f, latestByFile.get(f.getId())));
-        }
-        return refs;
-    }
-
-    @Override
-    public void requireWritableFolder(int folderId, int principalId) {
-        Folder folder = folderAccessService.requireFolder(folderId);
-        if (!FolderService.acceptsFiles(folder)) {
-            throw new InvalidDataException("folder id=" + folderId + " does not accept files");
-        }
-        folderAccessService.requireWriteAccess(folderAccessService.accessFor(principalId), folder);
+        return page.stream().filter(f -> latest.containsKey(f.getId())).map(f -> {
+            FileDetails revision = latest.get(f.getId());
+            return new DocumentRef(f.getId(), revision.getId(), revision.getFileName(), revision.getVersion(),
+                    revision.getFileExtension(), f.getFolderTitle(), false, true);
+        }).toList();
     }
 
     @Override
@@ -437,14 +375,15 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
                 currentId = existing.get().getId();
                 continue;
             }
-            try {
-                currentId = folderService.createManagedSubfolder(currentId, clean, clean, principalId).id();
-            } catch (RuntimeException e) {
-                // Fall back to deepest existing folder if creation is blocked (e.g. max depth or folder class).
-                break;
-            }
+            currentId = folderService.createManagedSubfolder(currentId, clean, clean, principalId).id();
         }
         return Optional.of(currentId);
+    }
+
+    private void requireManagedTarget(Folder folder) {
+        if (!isInsideImsRoot(folder)) {
+            throw new InvalidDataException("outside managed IMS storage", "ims.error.imsRootFolderNotConfigured");
+        }
     }
 
     private boolean isInsideImsRoot(Folder folder) {

@@ -463,6 +463,9 @@ public enum PermissionEnum {
     // ImsSettingsController @GetMapping/@PostMapping("/ims/settings/**")
     IMS_SETTINGS_MANAGE,
 
+    // IMS master data endpoints and ImsScopeService across all units
+    IMS_COORDINATE,
+
     // ===================================================================================================
     // WebDAV Network Drive (roadmap 13.19) ==============================================================
 

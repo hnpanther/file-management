@@ -72,6 +72,7 @@ class ImsDocumentAndWordTemplateTest extends DatabaseSupport {
     @Test
     @DisplayName("controlled document enforces system-wide unique code and atomically supersedes prior EFFECTIVE revision")
     void controlledDocumentLifecycle() {
+        settings.createAndSelectImsRootFolder("IMS_" + TestData.nextSequence(), admin.getId());
         OrgUnitService.OrgUnitDTO unit = orgUnitService.create("DOC" + TestData.nextSequence(), "مدیریت اسناد", null, admin.getId());
         var doc = controlledDocumentService.create("PR", null, "روش اجرایی کنترل اسناد",
                 unit.id(), targetFolder.getId(), null, null, 12, ImsConfidentiality.ORDINARY, admin.getId());
@@ -131,6 +132,7 @@ class ImsDocumentAndWordTemplateTest extends DatabaseSupport {
                 "فرم صورتجلسه کمیته کیفیت", "تولید خودکار صورتجلسه Word", "FR",
                 targetFolder.getId(), null, schema, admin.getId());
 
+        assertThat(tpl.targetFolderId()).isNotEqualTo(targetFolder.getId());
         var v1 = formTemplateService.listVersions(tpl.externalId(), admin.getId()).get(0);
         // Generate starter .docx and upload it back as the version's custom Word template
         byte[] starterDocx = formTemplateService.generateStarterDocx(v1.externalId());
@@ -176,6 +178,12 @@ class ImsDocumentAndWordTemplateTest extends DatabaseSupport {
         assertThat(submission.generatedFileRef()).isNotNull();
         assertThat(submission.generatedFileRef().accessible()).isTrue();
         assertThat(submission.generatedFileRef().fileName()).endsWith(".docx");
+
+        assertThat(formTemplateService.listSubmissions(admin.getId()))
+                .anyMatch(row -> row.submissionCode().equals(submission.submissionCode())
+                        && row.templateVersionNumber() == 1 && row.generatedFileRef().accessible());
+        User other = userRepository.saveAndFlush(TestData.user());
+        assertThat(formTemplateService.listSubmissions(other.getId())).isEmpty();
 
         // Read back the actual generated .docx bytes from DMS storage and verify substituted Persian content!
         byte[] storedBytes = documentPort.readRevisionBytes(submission.generatedFileRef().fileDetailsId(), admin.getId());

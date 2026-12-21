@@ -63,14 +63,17 @@ public class OrgUnitService {
     }
 
     public List<OrgUnitDTO> listAll() {
-        Map<Integer, String> userNames = userDisplayNames();
-        return unitRepository.findAllByOrderByPathAsc().stream()
+        var units = unitRepository.findAllByOrderByPathAsc();
+        var userNames = supervisors(units);
+        return units.stream()
                 .map(u -> toDto(u, userNames)).toList();
     }
 
     public List<OrgUnitDetailDTO> listAllWithMembers() {
-        Map<Integer, String> userNames = userDisplayNames();
-        Map<Integer, List<ImsIdentityPort.UserSummary>> byUnit = identityPort.listActiveUsers().stream()
+        var users = identityPort.listActiveUsers();
+        var userNames = users.stream().collect(Collectors.toMap(
+                ImsIdentityPort.UserSummary::id, ImsIdentityPort.UserSummary::displayLabel));
+        Map<Integer, List<ImsIdentityPort.UserSummary>> byUnit = users.stream()
                 .filter(u -> u.orgUnitId() != null)
                 .collect(Collectors.groupingBy(ImsIdentityPort.UserSummary::orgUnitId));
         return unitRepository.findAllByOrderByPathAsc().stream()
@@ -85,21 +88,23 @@ public class OrgUnitService {
     }
 
     public List<OrgUnitDTO> listActive() {
-        Map<Integer, String> userNames = userDisplayNames();
-        return unitRepository.findByActiveTrueOrderByPathAsc().stream()
+        var units = unitRepository.findByActiveTrueOrderByPathAsc();
+        var userNames = supervisors(units);
+        return units.stream()
                 .map(u -> toDto(u, userNames)).toList();
     }
 
     public Map<Integer, OrgUnitDTO> mapAll() {
-        Map<Integer, String> userNames = userDisplayNames();
-        return unitRepository.findAllByOrderByPathAsc().stream()
+        var units = unitRepository.findAllByOrderByPathAsc();
+        var userNames = supervisors(units);
+        return units.stream()
                 .collect(Collectors.toMap(OrgUnit::getId, u -> toDto(u, userNames)));
     }
 
     public OrgUnitDTO requireById(int id) {
         OrgUnit u = unitRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("org unit not found, id=" + id));
-        return toDto(u, userDisplayNames());
+        return toDto(u, supervisors(List.of(u)));
     }
 
     /**
@@ -182,7 +187,7 @@ public class OrgUnitService {
 
         auditPort.record(EntityEnum.OrgUnit, unit.getId(), ActionEnum.CREATE, principalId,
                 "CREATE ORG UNIT", "Create org unit " + cleanCode + " (" + cleanName + ")");
-        return toDto(unit, userDisplayNames());
+        return toDto(unit, supervisors(List.of(unit)));
     }
 
     @Transactional
@@ -205,7 +210,7 @@ public class OrgUnitService {
         unit.setUpdatedAt(Instant.now(clock));
         auditPort.record(EntityEnum.OrgUnit, unit.getId(), ActionEnum.UPDATE_VALUES, principalId,
                 "UPDATE ORG UNIT", "Update org unit id=" + id + " supervisor=" + supervisorUserId + " active=" + active);
-        return toDto(unit, userDisplayNames());
+        return toDto(unit, supervisors(List.of(unit)));
     }
 
     @Transactional
@@ -249,6 +254,9 @@ public class OrgUnitService {
 
     @Transactional
     public void addGrant(int roleId, int orgUnitId, boolean includeBelow, String verb, int principalId) {
+        if (identityPort.isFixedRole(roleId)) {
+            throw new InvalidDataException("fixed roles cannot receive IMS unit grants");
+        }
         String normalizedVerb = verb == null ? "" : verb.trim().toUpperCase();
         if (!normalizedVerb.equals("READ") && !normalizedVerb.equals("WRITE")) {
             throw new InvalidDataException("grant verb must be READ or WRITE");
@@ -288,8 +296,10 @@ public class OrgUnitService {
         return value.trim();
     }
 
-    private Map<Integer, String> userDisplayNames() {
-        return identityPort.listActiveUsers().stream()
+    private Map<Integer, String> supervisors(List<OrgUnit> units) {
+        var ids = units.stream().map(OrgUnit::getSupervisorUserId).filter(java.util.Objects::nonNull)
+                .collect(Collectors.toSet());
+        return identityPort.findUsersById(ids).values().stream().filter(ImsIdentityPort.UserSummary::enabled)
                 .collect(Collectors.toMap(ImsIdentityPort.UserSummary::id, ImsIdentityPort.UserSummary::displayLabel, (a, b) -> a));
     }
 

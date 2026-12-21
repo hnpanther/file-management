@@ -29,17 +29,19 @@ public class FolderWebhookController {
     private static final String VIEW = "settings/folder-webhooks.html";
     private static final String HOME = "redirect:/settings/folder-webhooks";
 
+    private final WebhookFilters filters;
     private final FolderWebhookService folderWebhookService;
     private final AccessReportService accessReportService;
     private final WebhookProperties webhookProperties;
     private final GlobalGeneralLogging globalGeneralLogging;
     private final UiMessages messages;
 
-    public FolderWebhookController(FolderWebhookService folderWebhookService,
+    public FolderWebhookController(WebhookFilters filters, FolderWebhookService folderWebhookService,
                                    AccessReportService accessReportService,
                                    WebhookProperties webhookProperties,
                                    GlobalGeneralLogging globalGeneralLogging,
                                    UiMessages messages) {
+        this.filters = filters;
         this.folderWebhookService = folderWebhookService;
         this.accessReportService = accessReportService;
         this.webhookProperties = webhookProperties;
@@ -52,6 +54,13 @@ public class FolderWebhookController {
     @GetMapping
     public String list(Model model) {
         globalGeneralLogging.detail("folder webhooks page");
+        model.addAttribute("conditions", WebhookConditions.ANY);
+        var roles = filters.roles();
+        var units = filters.units();
+        model.addAttribute("actorRoles", roles);
+        model.addAttribute("actorUnits", units);
+        model.addAttribute("actorRoleLabels", WebhookFilters.labels(roles));
+        model.addAttribute("actorUnitLabels", WebhookFilters.labels(units));
         model.addAttribute("rules", folderWebhookService.listAllRules());
         model.addAttribute("folders", accessReportService.listFolderOptions().stream()
                 .filter(f -> f.depth() > 0).toList());
@@ -72,6 +81,9 @@ public class FolderWebhookController {
     @PreAuthorize("hasAuthority('SAVE_WEBHOOK') || hasAuthority('ADMIN')")
     @PostMapping
     public String create(@AuthenticationPrincipal UserDetailsImpl principal,
+                         @org.springframework.web.bind.annotation.ModelAttribute WebhookConditions conditions,
+                         @RequestParam(value = "extensions", defaultValue = "") String extensions,
+                         @RequestParam(value = "uploadKind", defaultValue = "ALL") FolderWebhookRule.UploadKind uploadKind,
                          @RequestParam("name") String name,
                          @RequestParam(value = "folderId", required = false) Integer folderId,
                          @RequestParam(value = "includeSubfolders", defaultValue = "false") boolean includeSubfolders,
@@ -85,7 +97,8 @@ public class FolderWebhookController {
         try {
             FolderWebhookService.RuleView created = folderWebhookService.createRule(
                     name, folderId, includeSubfolders, url, signingSecret,
-                    authHeaderName, authHeaderValue, timeoutSeconds, principal.getId());
+                    authHeaderName, authHeaderValue, timeoutSeconds, principal.getId(),
+                    extensions, uploadKind, conditions);
             redirect.addFlashAttribute("saved", messages.get("folderWebhook.created", created.name()));
         } catch (InvalidDataException e) {
             redirect.addFlashAttribute("refused", e.getMessageCode()
@@ -138,6 +151,8 @@ public class FolderWebhookController {
         try {
             folderWebhookService.retryResponse(fileInfoId, responseId, principal.getId());
             redirect.addFlashAttribute("webhookMessage", messages.get("folderWebhook.retried"));
+        } catch (InvalidDataException e) {
+            redirect.addFlashAttribute("webhookError", messages.get("folderWebhook.error.retry"));
         } catch (ResourceNotFoundException e) {
             redirect.addFlashAttribute("webhookError", messages.get("folderWebhook.error.notFound"));
         }

@@ -193,10 +193,13 @@ public class ImsControlledDocumentService {
 
     public List<ControlledDocumentDTO> listVisible(int principalId) {
         Map<Integer, OrgUnitService.OrgUnitDTO> units = orgUnitService.mapAll();
+        var scope = scopeService.readScope(principalId, units.values());
+        var effective = effectiveRevisions();
+        boolean coordinator = isImsDocumentCoordinator(principalId);
         return documentRepository.findAllByOrderByCodeAsc().stream()
-                .filter(d -> scopeService.canRead(principalId, d.getOwnerUnitId(), d.getConfidentiality(),
-                        isParticipant(d, principalId)))
-                .map(d -> toDto(d, units, principalId))
+                .filter(d -> scope.allows(d.getOwnerUnitId(), d.getConfidentiality(),
+                        coordinator || Objects.equals(d.getCreatedByUserId(), principalId)))
+                .map(d -> toDto(d, units, null, effective.get(d.getId())))
                 .toList();
     }
 
@@ -209,13 +212,14 @@ public class ImsControlledDocumentService {
         String cleanType = (documentType != null && !documentType.isBlank()) ? documentType.trim().toUpperCase() : null;
         String cleanQ = (query != null && !query.isBlank()) ? query.trim().toLowerCase() : null;
         Map<Integer, OrgUnitService.OrgUnitDTO> units = orgUnitService.mapAll();
+        var scope = scopeService.readScope(principalId, units.values());
+        var effective = effectiveRevisions();
         return documentRepository.findAllByOrderByCodeAsc().stream()
                 .filter(d -> "ACTIVE".equals(d.getStatus()))
                 .filter(d -> unitFilter == null || Objects.equals(d.getOwnerUnitId(), unitFilter))
                 .filter(d -> cleanType == null || cleanType.equalsIgnoreCase(d.getDocumentType()))
-                .filter(d -> scopeService.canRead(principalId, d.getOwnerUnitId(), d.getConfidentiality(),
-                        false))
-                .map(d -> toDto(d, units, principalId))
+                .filter(d -> scope.allows(d.getOwnerUnitId(), d.getConfidentiality(), false))
+                .map(d -> toDto(d, units, null, effective.get(d.getId())))
                 .filter(dto -> dto.effectiveRevisionLabel() != null)
                 .filter(dto -> cleanQ == null
                         || (dto.code() != null && dto.code().toLowerCase().contains(cleanQ))
@@ -426,7 +430,7 @@ public class ImsControlledDocumentService {
                                         Integer ownerUnitId, Integer folderId, Integer fileInfoId,
                                         Integer initialFileDetailsId, int reviewCycleMonths,
                                         ImsConfidentiality confidentiality, int principalId) {
-        return createInternal(documentType, customCode, title, ownerUnitId, folderId,
+        return createInternal(documentType, customCode, title, ownerUnitId,
                 fileInfoId, initialFileDetailsId, null, null, null,
                 reviewCycleMonths, confidentiality, principalId);
     }
@@ -441,13 +445,13 @@ public class ImsControlledDocumentService {
                                                   Integer ownerUnitId, String fileName, String contentType,
                                                   byte[] fileBytes, int reviewCycleMonths,
                                                   ImsConfidentiality confidentiality, int principalId) {
-        return createInternal(documentType, customCode, title, ownerUnitId, null,
+        return createInternal(documentType, customCode, title, ownerUnitId,
                 null, null, fileName, contentType, fileBytes,
                 reviewCycleMonths, confidentiality, principalId);
     }
 
     private ControlledDocumentDTO createInternal(String documentType, String customCode, String title,
-                                                 Integer ownerUnitId, Integer explicitFolderId,
+                                                 Integer ownerUnitId,
                                                  Integer fileInfoId, Integer initialFileDetailsId,
                                                  String uploadFileName, String uploadContentType, byte[] uploadBytes,
                                                  int reviewCycleMonths, ImsConfidentiality confidentiality,
@@ -470,6 +474,10 @@ public class ImsControlledDocumentService {
         if (ownerUnitId != null) {
             unitScope = orgUnitService.requireById(ownerUnitId).code();
         }
+        if (customCode != null && !customCode.isBlank()
+                && !identityPort.hasAuthority(principalId, "IMS_DOCUMENT_MANAGE")) {
+            throw new AccessDeniedException("Only a document coordinator can override automatic numbering");
+        }
         String code = (customCode != null && !customCode.isBlank())
                 ? customCode.trim().toUpperCase()
                 : numberingService.nextCode(type, unitScope);
@@ -477,7 +485,7 @@ public class ImsControlledDocumentService {
             throw new DuplicateResourceException("controlled document code already exists: " + code);
         }
 
-        int effectiveFolderId = resolveUnitDmsFolderId(ownerUnitId, explicitFolderId, principalId);
+        int effectiveFolderId = resolveUnitDmsFolderId(ownerUnitId, principalId);
 
         Integer effectiveFileInfoId = fileInfoId;
         Integer effectiveDetailsId = initialFileDetailsId;
@@ -557,7 +565,7 @@ public class ImsControlledDocumentService {
         ImsConfidentiality conf = confidentiality != null ? confidentiality : ImsConfidentiality.ORDINARY;
         scopeService.requireWrite(principalId, ownerUnitId, conf, false, "legacy controlled document " + code);
 
-        int effectiveFolderId = resolveUnitDmsFolderId(ownerUnitId, null, principalId);
+        int effectiveFolderId = resolveUnitDmsFolderId(ownerUnitId, principalId);
         String cleanRevLabel = (revisionLabel != null && !revisionLabel.isBlank()) ? revisionLabel.trim() : "Rev-01";
         String safeName = buildUploadFileName(code, cleanRevLabel, fileName);
         ImsDocumentPort.StoredDocument stored = documentPort.storeGeneratedFile(
@@ -640,12 +648,8 @@ public class ImsControlledDocumentService {
 
         Integer effectiveDetailsId = fileDetailsId;
         if (uploadBytes != null && uploadBytes.length > 0) {
-            int folderId = doc.getFolderId() != null
-                    ? doc.getFolderId()
-                    : resolveUnitDmsFolderId(doc.getOwnerUnitId(), null, principalId);
-            if (doc.getFolderId() == null) {
-                doc.setFolderId(folderId);
-            }
+            int folderId = resolveUnitDmsFolderId(doc.getOwnerUnitId(), principalId);
+            doc.setFolderId(folderId);
             String safeName = buildUploadFileName(doc.getCode(), nextLabel, uploadFileName);
             ImsDocumentPort.StoredDocument stored = documentPort.storeNewDraft(
                     folderId, safeName, safeContentType(uploadContentType), uploadBytes,
@@ -742,12 +746,8 @@ public class ImsControlledDocumentService {
                 }
             }
 
-            int folderId = doc.getFolderId() != null
-                    ? doc.getFolderId()
-                    : resolveUnitDmsFolderId(doc.getOwnerUnitId(), null, principalId);
-            if (doc.getFolderId() == null) {
-                doc.setFolderId(folderId);
-            }
+            int folderId = resolveUnitDmsFolderId(doc.getOwnerUnitId(), principalId);
+            doc.setFolderId(folderId);
             String safeName = buildUploadFileName(doc.getCode(), rev.getRevisionLabel(), uploadFileName);
             ImsDocumentPort.StoredDocument stored = documentPort.storeNewDraft(
                     folderId, safeName, safeContentType(uploadContentType), uploadBytes,
@@ -1346,8 +1346,7 @@ public class ImsControlledDocumentService {
                 new DocxTemplateEngine.ApprovalStampRequest(
                         doc.getCode(), doc.getTitle(), rev.getRevisionLabel(), rev.getStatus(), stamps));
 
-        int targetFolderId = doc.getFolderId() != null ? doc.getFolderId()
-                : resolveUnitDmsFolderId(doc.getOwnerUnitId(), null, principalId);
+        int targetFolderId = resolveUnitDmsFolderId(doc.getOwnerUnitId(), principalId);
 
         String signedName = doc.getCode() + "-" + rev.getRevisionLabel() + "-signed.docx";
         boolean keepHidden = !"EFFECTIVE".equals(rev.getStatus());
@@ -1484,11 +1483,7 @@ public class ImsControlledDocumentService {
 
     // ------------------------------------------------------------------ internals
 
-    private int resolveUnitDmsFolderId(Integer ownerUnitId, Integer explicitFolderId, int principalId) {
-        if (explicitFolderId != null) {
-            documentPort.requireWritableFolder(explicitFolderId, principalId);
-            return explicitFolderId;
-        }
+    private int resolveUnitDmsFolderId(Integer ownerUnitId, int principalId) {
         documentPort.requireImsRootFolderId();
         List<String> segments = ownerUnitId != null
                 ? orgUnitService.hierarchyNamesOf(ownerUnitId)
@@ -1758,11 +1753,21 @@ public class ImsControlledDocumentService {
         return step;
     }
 
+    private Map<Integer, ImsDocumentRevision> effectiveRevisions() {
+        return revisionRepository.findByStatus("EFFECTIVE").stream()
+                .collect(Collectors.toMap(ImsDocumentRevision::getDocumentId, rev -> rev));
+    }
+
     private ControlledDocumentDTO toDto(ImsControlledDocument d, Map<Integer, OrgUnitService.OrgUnitDTO> units, int principalId) {
-        OrgUnitService.OrgUnitDTO unit = d.getOwnerUnitId() == null ? null : units.get(d.getOwnerUnitId());
         String folderLabel = d.getFolderId() == null ? null
                 : documentPort.folderLabelIfReadable(d.getFolderId(), principalId).orElse(null);
-        ImsDocumentRevision eff = revisionRepository.findByDocumentIdAndStatus(d.getId(), "EFFECTIVE").orElse(null);
+        return toDto(d, units, folderLabel,
+                revisionRepository.findByDocumentIdAndStatus(d.getId(), "EFFECTIVE").orElse(null));
+    }
+
+    private ControlledDocumentDTO toDto(ImsControlledDocument d, Map<Integer, OrgUnitService.OrgUnitDTO> units,
+                                        String folderLabel, ImsDocumentRevision eff) {
+        OrgUnitService.OrgUnitDTO unit = d.getOwnerUnitId() == null ? null : units.get(d.getOwnerUnitId());
         return new ControlledDocumentDTO(
                 d.getId(), d.getExternalId(), d.getCode(), d.getDocumentType(), d.getTitle(),
                 d.getOwnerUnitId(), unit != null ? unit.name() : null,

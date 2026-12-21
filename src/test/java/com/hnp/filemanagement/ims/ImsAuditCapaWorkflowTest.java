@@ -55,6 +55,7 @@ class ImsAuditCapaWorkflowTest extends DatabaseSupport {
     private User leadAuditor;
     private User executor;
     private User verifier;
+    @Autowired private com.hnp.filemanagement.settings.domain.AppSettingService settings;
     private Folder reportFolder;
 
     @BeforeEach
@@ -65,6 +66,7 @@ class ImsAuditCapaWorkflowTest extends DatabaseSupport {
         executor = saveUser(adminRole, "exec" + TestData.nextSequence());
         verifier = saveUser(adminRole, "verif" + TestData.nextSequence());
 
+        settings.createAndSelectImsRootFolder("AUD_" + TestData.nextSequence(), leadAuditor.getId());
         Folder sub = FolderFixture.chain(folderRepository, tagGroupRepository, leadAuditor).subCategory();
         reportFolder = FolderFixture.tag(folderRepository, sub, leadAuditor, "reports" + TestData.nextSequence());
     }
@@ -110,6 +112,7 @@ class ImsAuditCapaWorkflowTest extends DatabaseSupport {
                 "صدور اولیه", reportFolder.getId(), leadAuditor.getId());
         assertThat(reportRev.revisionNumber()).isEqualTo(1);
         assertThat(reportRev.fileRef()).isNotNull();
+        assertThat(reportRev.fileRef().folderPath()).contains("Audit-Reports");
         assertThat(reportRev.fileRef().accessible()).isTrue();
         assertThat(reportRev.fileRef().fileName()).endsWith(".docx");
 

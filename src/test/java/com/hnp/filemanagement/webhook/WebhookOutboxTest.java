@@ -205,22 +205,22 @@ class WebhookOutboxTest extends DatabaseSupport {
         flushAndClear();
 
         assertThat(deliveriesOf(all)).extracting(row -> row.get("event")).containsExactly(
-                "FILE_CREATED", "REVISION_CREATED", "REVISION_CREATED", "METADATA_CHANGED", "REVISION_DELETED",
+                "FILE_CREATED", "REVISION_CREATED", "REVISION_CREATED", "METADATA_CHANGED", "DESCRIPTION_CHANGED", "REVISION_DELETED",
                 "RESTORED", "FILE_DELETED", "RESTORED", "FILE_DELETED", "PURGED");
 
         // An event about the whole file names every format of it, each at its latest version.
-        JsonNode deleted = JSON.readTree((String) deliveriesOf(all).get(6).get("payload"));
+        JsonNode deleted = JSON.readTree((String) deliveriesOf(all).get(7).get("payload"));
         assertThat(deleted.get("Records")).hasSize(2);
         assertThat(deleted.get("Records").get(0).get("eventName").asString()).isEqualTo("s3:ObjectRemoved:Delete");
         assertThat(keysOf(deleted)).containsExactlyInAnyOrder(
                 chain.subCategory().getName() + "/" + chain.tag().getName() + "/life.pdf",
                 chain.subCategory().getName() + "/" + chain.tag().getName() + "/life.txt");
         // A purge is said where the file was deleted from, not the bin.
-        JsonNode purged = JSON.readTree((String) deliveriesOf(all).get(9).get("payload"));
+        JsonNode purged = JSON.readTree((String) deliveriesOf(all).get(10).get("payload"));
         assertThat(purged.get("Records").get(0).get("eventName").asString()).isEqualTo("fm:ObjectPurged");
         assertThat(purged.get("fm").get("folder").get("id").asInt()).isEqualTo(chain.tagId());
         // A revision's event names that revision alone.
-        JsonNode revisionDeleted = JSON.readTree((String) deliveriesOf(all).get(4).get("payload"));
+        JsonNode revisionDeleted = JSON.readTree((String) deliveriesOf(all).get(5).get("payload"));
         assertThat(revisionDeleted.get("Records")).hasSize(1);
         assertThat(revisionDeleted.get("fm").get("file").get("objects").get(0).get("version").asInt()).isEqualTo(2);
     }
@@ -383,6 +383,32 @@ class WebhookOutboxTest extends DatabaseSupport {
         trashPurge.purge(revisionEntry, adminId);
         flushAndClear();
         assertThat(deliveriesOf(sub)).hasSize(4);
+    }
+
+    @Autowired private com.hnp.filemanagement.ims.core.domain.OrgUnitService units;
+
+    @Test
+    @DisplayName("Events use the acting user's current role and unit and an inclusive per-format size")
+    void conditionalUploadAndDelete() {
+        var unit = units.create("FIN" + TestData.nextSequence(), "Finance", null, adminId);
+        units.assignUserToUnit(adminId, unit.id(), adminId);
+        int role = roleRepository.findByRoleNameIgnoreCase("ADMIN").orElseThrow().getId();
+        long bytes = TestData.bytesFor("budget.xlsx").length;
+        int id = webhookService.create(new WebhookService.Definition("filtered" + TestData.nextSequence(),
+                "http://127.0.0.1:9/hook", WebhookScope.SUBTREE, chain.categoryId(), null,
+                EnumSet.of(WebhookEvent.FILE_CREATED, WebhookEvent.FILE_DELETED), ".XLSX", "", WebhookActors.ALL,
+                "", "NONE", null, null, null, null, null, new WebhookConditions(bytes, bytes, role, unit.id())), adminId).id();
+        flushAndClear();
+        ruleCache.refresh();
+        upload(chain.tagId(), "larger-budget.xlsx", null);
+        upload(chain.tagId(), "letter.docx", null);
+        FileDetailsDTO budget = upload(chain.tagId(), "budget.xlsx", null);
+        fileService.deleteCompleteFileById(budget.getFileInfoId(), adminId);
+        units.assignUserToUnit(adminId, null, adminId);
+        flushAndClear();
+        upload(chain.tagId(), "absent.xlsx", null);
+        assertThat(deliveriesOf(id)).extracting(row -> row.get("event"))
+                .containsExactly("FILE_CREATED", "FILE_DELETED");
     }
 
     // ------------------------------------------------------------------ pieces

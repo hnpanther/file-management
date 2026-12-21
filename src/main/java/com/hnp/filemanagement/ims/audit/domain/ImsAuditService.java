@@ -2,7 +2,6 @@ package com.hnp.filemanagement.ims.audit.domain;
 
 import com.hnp.filemanagement.audit.domain.ActionEnum;
 import com.hnp.filemanagement.audit.domain.EntityEnum;
-import com.hnp.filemanagement.ims.ImsProperties;
 import com.hnp.filemanagement.ims.audit.persistence.ImsAuditProgrammeRepository;
 import com.hnp.filemanagement.ims.audit.persistence.ImsAuditReportRevisionRepository;
 import com.hnp.filemanagement.ims.audit.persistence.ImsAuditSessionRepository;
@@ -100,7 +99,6 @@ public class ImsAuditService {
     private final ImsIdentityPort identityPort;
     private final ImsAuditPort auditPort;
     private final NotificationService notificationService;
-    private final ImsProperties properties;
     private final JalaliDate jalaliDate;
     private final Clock clock;
 
@@ -119,7 +117,6 @@ public class ImsAuditService {
                            ImsIdentityPort identityPort,
                            ImsAuditPort auditPort,
                            NotificationService notificationService,
-                           ImsProperties properties,
                            JalaliDate jalaliDate,
                            Clock clock) {
         this.programmeRepository = programmeRepository;
@@ -137,7 +134,6 @@ public class ImsAuditService {
         this.identityPort = identityPort;
         this.auditPort = auditPort;
         this.notificationService = notificationService;
-        this.properties = properties;
         this.jalaliDate = jalaliDate;
         this.clock = clock;
     }
@@ -561,9 +557,7 @@ public class ImsAuditService {
                 "clause", f.clauseLabel() == null ? "-" : f.clauseLabel(),
                 "status", f.status(), "description", f.description())).toList());
 
-        Integer folderId = targetFolderId != null ? targetFolderId
-                : (properties.reportFolderId() != null ? properties.reportFolderId()
-                : resolveAuditUnitFolder(s.getAuditedUnitId(), "Audit-Reports", principalId));
+        Integer folderId = resolveAuditUnitFolder(s.getAuditedUnitId(), "Audit-Reports", principalId);
         Integer storedFileInfoId = null;
         Integer storedFileDetailsId = null;
         if (folderId != null) {
@@ -630,15 +624,13 @@ public class ImsAuditService {
     }
 
     private Integer resolveAuditUnitFolder(Integer auditedUnitId, String leafFolder, int principalId) {
-        if (documentPort.configuredImsRootFolderId().isEmpty()) {
-            return null;
-        }
+        documentPort.requireImsRootFolderId();
         List<String> segments = new ArrayList<>();
         if (auditedUnitId != null) {
             segments.addAll(orgUnitService.hierarchyNamesOf(auditedUnitId));
         }
         segments.add(leafFolder);
-        return documentPort.ensureImsHierarchy(segments, principalId).orElse(null);
+        return documentPort.ensureImsHierarchy(segments, principalId).orElseThrow();
     }
 
     /** Generates an on-the-fly RTL Persian Word ({@code .docx}) report for direct download. */

@@ -214,7 +214,6 @@ public class ImsAuditController {
         model.addAttribute("events", eventService.historyOf(ImsAuditService.SUBJECT_SESSION, session.id()));
         model.addAttribute("clauses", standardService.listClauses(session.standardEditionId()));
         model.addAttribute("readableFiles", documentPort.listReadableFiles("", principal.getId(), 50));
-        model.addAttribute("writableFolders", documentPort.listWritableFolders(principal.getId()));
         model.addAttribute("users", identityPort.listActiveUsers());
         return "ims/audit-session-detail.html";
     }
@@ -353,14 +352,13 @@ public class ImsAuditController {
     public String issueReport(@PathVariable("sessionExternalId") String sessionExternalId,
                               @RequestParam(name = "formCode", required = false) String formCode,
                               @RequestParam(name = "reason", required = false) String reason,
-                              @RequestParam(name = "targetFolderId", required = false) Integer targetFolderId,
                               @AuthenticationPrincipal UserDetailsImpl principal,
                               RedirectAttributes flash) {
         featureGuard.requireEnabled();
         globalGeneralLogging.detail("issue frozen audit report for session=" + sessionExternalId);
         try {
             ImsAuditService.ReportRevisionDTO rev = auditService.issueReportRevision(
-                    sessionExternalId, formCode, reason, targetFolderId, principal.getId());
+                    sessionExternalId, formCode, reason, null, principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.audit.reportIssued", rev.revisionNumber()));
         } catch (RuntimeException e) {
             flash.addFlashAttribute("imsError", messages.error(e));
