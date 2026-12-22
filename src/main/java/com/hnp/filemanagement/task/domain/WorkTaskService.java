@@ -12,6 +12,7 @@ import com.hnp.filemanagement.notification.domain.NotificationService;
 import com.hnp.filemanagement.shared.exception.BusinessException;
 import com.hnp.filemanagement.shared.exception.InvalidDataException;
 import com.hnp.filemanagement.shared.exception.ResourceNotFoundException;
+import com.hnp.filemanagement.shared.web.UiMessages;
 import com.hnp.filemanagement.task.persistence.WorkTaskDelegationRepository;
 import com.hnp.filemanagement.task.persistence.WorkTaskExtensionRepository;
 import com.hnp.filemanagement.task.persistence.WorkTaskRepository;
@@ -21,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -45,6 +47,7 @@ public class WorkTaskService {
     private final NotificationService notificationService;
     private final ActionHistoryService actionHistoryService;
     private final UserRepository userRepository;
+    private final UiMessages messages;
     private final Clock clock;
 
     public WorkTaskService(WorkTaskRepository taskRepository,
@@ -53,6 +56,7 @@ public class WorkTaskService {
                            NotificationService notificationService,
                            ActionHistoryService actionHistoryService,
                            UserRepository userRepository,
+                           UiMessages messages,
                            Clock clock) {
         this.taskRepository = taskRepository;
         this.extensionRepository = extensionRepository;
@@ -60,6 +64,7 @@ public class WorkTaskService {
         this.notificationService = notificationService;
         this.actionHistoryService = actionHistoryService;
         this.userRepository = userRepository;
+        this.messages = messages;
         this.clock = clock;
     }
 
@@ -206,6 +211,31 @@ public class WorkTaskService {
         return extensionRepository.findByTaskIdOrderByCreatedAtDesc(taskId);
     }
 
+    /** A deadline extension waiting for whoever oversees the task. */
+    public record PendingExtension(int id, WorkTaskDTO task, Instant requestedDueAt, String reason,
+                                   int requestedByUserId, String requestedByName, Instant createdAt) {}
+
+    public List<PendingExtension> pendingExtensions() {
+        List<WorkTaskExtension> waiting = extensionRepository.findAwaitingDecision();
+        if (waiting.isEmpty()) {
+            return List.of();
+        }
+        Map<Integer, WorkTaskDTO> tasks = toDtos(taskRepository.findAllById(
+                waiting.stream().map(WorkTaskExtension::getTaskId).collect(Collectors.toSet()))).stream()
+                .collect(Collectors.toMap(WorkTaskDTO::id, t -> t));
+        Map<Integer, String> names = namesOf(
+                waiting.stream().map(WorkTaskExtension::getRequestedByUserId).collect(Collectors.toSet()));
+        return waiting.stream().map(e -> new PendingExtension(e.getId(), tasks.get(e.getTaskId()),
+                e.getRequestedDueAt(), e.getReason(), e.getRequestedByUserId(),
+                names.get(e.getRequestedByUserId()), e.getCreatedAt())).toList();
+    }
+
+    /** Whether the task is this person's to do: assigned to them, or delegated. */
+    public boolean executes(WorkTaskDTO task, int userId) {
+        return Integer.valueOf(userId).equals(task.assigneeUserId())
+                || delegationRepository.existsByTaskIdAndToUserIdAndActiveTrue(task.id(), userId);
+    }
+
     public List<WorkTaskDelegation> delegationsOf(int taskId) {
         return delegationRepository.findByTaskIdOrderByCreatedAtDesc(taskId);
     }
@@ -305,6 +335,9 @@ public class WorkTaskService {
                 approved ? "VERIFY WORK TASK" : "RETURN WORK TASK",
                 (approved ? "Verify" : "Return") + " task id=" + task.getId());
 
+        if (approved) {
+            settlePendingExtensions(task, false, principalId, now);
+        }
         if (task.getAssigneeUserId() != null && !task.getAssigneeUserId().equals(principalId)) {
             notificationService.notifyUser(task.getAssigneeUserId(),
                     approved ? NotificationKind.TASK_VERIFIED : NotificationKind.TASK_RETURNED,
@@ -318,11 +351,13 @@ public class WorkTaskService {
     /**
      * Records a deadline extension request. When {@code autoApprove} is true (manager/admin), updates
      * {@code currentDueAt} immediately while leaving {@code originalDueAt} untouched - the caller has then checked
-     * that this person oversees the task. A request is made by who does the task: its assignee or a delegate.
+     * that this person oversees the task. A request is made by who does the task: its assignee or a delegate; it
+     * waits as {@code PENDING} for one of {@code deciders}, who are told of it. Either way it takes the place of a
+     * request still waiting.
      */
     @Transactional
     public WorkTaskDTO requestExtension(String externalId, Instant newDueAt, String reason,
-                                        boolean autoApprove, int principalId) {
+                                        boolean autoApprove, Collection<Integer> deciders, int principalId) {
         if (newDueAt == null || reason == null || reason.isBlank()) {
             throw new InvalidDataException("new due date and reason are required", "ims.error.requiredField");
         }
@@ -334,6 +369,7 @@ public class WorkTaskService {
             requireMayExecute(task, principalId, false);
         }
         Instant now = Instant.now(clock);
+        settlePendingExtensions(task, autoApprove, principalId, now);
         WorkTaskExtension ext = new WorkTaskExtension();
         ext.setTaskId(task.getId());
         ext.setPreviousDueAt(task.getCurrentDueAt());
@@ -355,12 +391,80 @@ public class WorkTaskService {
         actionHistoryService.saveActionHistory(EntityEnum.WorkTask, task.getId(), ActionEnum.UPDATE_VALUES, principalId,
                 "EXTEND WORK TASK", "Extend task id=" + task.getId() + " to " + newDueAt);
 
-        if (!autoApprove && task.getVerifierUserId() != null) {
-            notificationService.notifyUser(task.getVerifierUserId(), NotificationKind.TASK_EXTENSION_REQUESTED,
-                    "درخواست تمدید مهلت: " + task.getTitle(), reason.trim(),
-                    task.getSubjectType(), task.getSubjectId(), "/ims/inbox", null);
+        if (!autoApprove) {
+            for (int decider : deciders) {
+                notificationService.notifyUser(decider, NotificationKind.TASK_EXTENSION_REQUESTED,
+                        messages.get("ims.notify.extensionRequested.title", task.getTitle()), reason.trim(),
+                        task.getSubjectType(), task.getSubjectId(), "/ims/inbox#extension-requests",
+                        extensionKey(ext) + decider);
+            }
         }
         return toDto(task, loadUserNames(List.of(task)), now);
+    }
+
+    /**
+     * Approves or rejects a waiting request. The caller has checked that this person oversees the task; whoever asked
+     * does not answer themself.
+     */
+    @Transactional
+    public WorkTaskDTO decideExtension(String externalId, int extensionId, boolean approved, String note, int principalId) {
+        WorkTask task = requireStandaloneTask(externalId);
+        WorkTaskExtension ext = extensionRepository.findForDecision(extensionId, task.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("extension request not found, id=" + extensionId));
+        if (!"PENDING".equals(ext.getStatus()) || task.getStatus().isTerminal()) {
+            throw new InvalidDataException("extension request is settled, id=" + extensionId, "ims.task.error.extensionSettled");
+        }
+        if (ext.getRequestedByUserId().equals(principalId)) {
+            throw new AccessDeniedException("user id=" + principalId + " asked for extension id=" + extensionId);
+        }
+        String cleanNote = note != null && !note.isBlank() ? note.trim() : null;
+        if (!approved && cleanNote == null) {
+            throw new InvalidDataException("a reason is required to reject an extension", "ims.error.reasonRequired");
+        }
+        Instant now = Instant.now(clock);
+        settle(ext, approved ? "APPROVED" : "REJECTED", cleanNote, principalId, now);
+        if (approved) {
+            task.setCurrentDueAt(ext.getRequestedDueAt());
+            task.setUpdatedAt(now);
+        }
+        actionHistoryService.saveActionHistory(EntityEnum.WorkTask, task.getId(), ActionEnum.UPDATE_VALUES, principalId,
+                approved ? "APPROVE TASK EXTENSION" : "REJECT TASK EXTENSION",
+                (approved ? "Approve" : "Reject") + " extension id=" + extensionId + " of task id=" + task.getId()
+                        + " to " + ext.getRequestedDueAt());
+        retireExtensionRequest(task, ext);
+        notificationService.notifyUser(ext.getRequestedByUserId(), NotificationKind.TASK_EXTENSION_DECIDED,
+                messages.get(approved ? "ims.notify.extensionApproved.title" : "ims.notify.extensionRejected.title", task.getTitle()),
+                cleanNote, task.getSubjectType(), task.getSubjectId(), taskLink(task), null);
+        return toDto(task, loadUserNames(List.of(task)), now);
+    }
+
+    /** What still waits is answered by what happened instead; {@code moved} is the overseer setting the deadline themself. */
+    private void settlePendingExtensions(WorkTask task, boolean moved, int principalId, Instant now) {
+        for (WorkTaskExtension ext : extensionRepository.findPendingOfTask(task.getId())) {
+            settle(ext, "SUPERSEDED", null, principalId, now);
+            retireExtensionRequest(task, ext);
+            if (moved && !ext.getRequestedByUserId().equals(principalId)) {
+                notificationService.notifyUser(ext.getRequestedByUserId(), NotificationKind.TASK_EXTENSION_DECIDED,
+                        messages.get("ims.notify.extensionMoved.title", task.getTitle()), null,
+                        task.getSubjectType(), task.getSubjectId(), taskLink(task), null);
+            }
+        }
+    }
+
+    private static void settle(WorkTaskExtension ext, String status, String note, int principalId, Instant now) {
+        ext.setStatus(status);
+        ext.setDecisionNote(note);
+        ext.setDecidedByUserId(principalId);
+        ext.setDecidedAt(now);
+    }
+
+    private void retireExtensionRequest(WorkTask task, WorkTaskExtension ext) {
+        notificationService.retireRequestsStartingWith(task.getSubjectType(), task.getSubjectId(),
+                NotificationKind.TASK_EXTENSION_REQUESTED, extensionKey(ext));
+    }
+
+    private static String extensionKey(WorkTaskExtension ext) {
+        return "task-extension:" + ext.getId() + ":";
     }
 
     @Transactional
@@ -514,6 +618,10 @@ public class WorkTaskService {
             if (t.getSubmittedByUserId() != null) ids.add(t.getSubmittedByUserId());
             if (t.getVerifiedByUserId() != null) ids.add(t.getVerifiedByUserId());
         }
+        return namesOf(ids);
+    }
+
+    private Map<Integer, String> namesOf(Set<Integer> ids) {
         if (ids.isEmpty()) {
             return Map.of();
         }

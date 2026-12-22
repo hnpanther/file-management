@@ -17,6 +17,9 @@ public interface NotificationRepository extends JpaRepository<Notification, Inte
 
     List<Notification> findByDedupeKeyIn(java.util.Collection<String> keys);
 
+    List<Notification> findBySubjectTypeAndSubjectIdAndKindAndDedupeKeyStartingWith(String subjectType, int subjectId,
+            com.hnp.filemanagement.notification.domain.NotificationKind kind, String keyPrefix);
+
     @Query("""
             select n from Notification n where n.subjectType = :subjectType and n.subjectId = :subjectId
               and n.kind = :kind and n.dedupeKey is null and n.linkUrl is not null

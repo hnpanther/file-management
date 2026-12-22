@@ -5,6 +5,7 @@ import com.hnp.filemanagement.ims.ImsFeatureGuard;
 import com.hnp.filemanagement.ims.ImsProperties;
 import com.hnp.filemanagement.ims.core.domain.ImsConfidentiality;
 import com.hnp.filemanagement.ims.core.domain.ImsScopeService;
+import com.hnp.filemanagement.ims.core.domain.ImsTaskOversight;
 import com.hnp.filemanagement.ims.port.ImsIdentityPort;
 import com.hnp.filemanagement.shared.web.GlobalGeneralLogging;
 import com.hnp.filemanagement.shared.exception.BusinessException;
@@ -12,6 +13,7 @@ import com.hnp.filemanagement.shared.exception.InvalidDataException;
 import com.hnp.filemanagement.shared.web.UiMessages;
 import com.hnp.filemanagement.task.domain.WorkTaskDTO;
 import com.hnp.filemanagement.task.domain.WorkTaskService;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
@@ -25,6 +27,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
+import java.util.List;
 
 /**
  * Task execution, verification (with ISO verifier independence), deadline extensions, and
@@ -38,6 +41,7 @@ public class ImsTaskController {
     private final WorkTaskService workTaskService;
     private final ImsIdentityPort identityPort;
     private final ImsScopeService scopeService;
+    private final ImsTaskOversight oversight;
     private final ImsProperties properties;
     private final Clock clock;
     private final GlobalGeneralLogging globalGeneralLogging;
@@ -47,6 +51,7 @@ public class ImsTaskController {
                              WorkTaskService workTaskService,
                              ImsIdentityPort identityPort,
                              ImsScopeService scopeService,
+                             ImsTaskOversight oversight,
                              ImsProperties properties,
                              Clock clock,
                              GlobalGeneralLogging globalGeneralLogging,
@@ -55,6 +60,7 @@ public class ImsTaskController {
         this.workTaskService = workTaskService;
         this.identityPort = identityPort;
         this.scopeService = scopeService;
+        this.oversight = oversight;
         this.properties = properties;
         this.clock = clock;
         this.globalGeneralLogging = globalGeneralLogging;
@@ -136,8 +142,10 @@ public class ImsTaskController {
         globalGeneralLogging.detail("extend work task externalId=" + externalId);
         try {
             Instant due = LocalDate.parse(newDueDate).atTime(23, 59).atZone(clock.getZone()).toInstant();
-            boolean autoApprove = oversees(workTaskService.getByExternalId(externalId), principal.getId());
-            workTaskService.requestExtension(externalId, due, reason, autoApprove, principal.getId());
+            WorkTaskDTO task = workTaskService.getByExternalId(externalId);
+            boolean autoApprove = oversight.oversees(task, principal.getId());
+            workTaskService.requestExtension(externalId, due, reason, autoApprove,
+                    autoApprove ? List.of() : oversight.decidersOf(task), principal.getId());
             flash.addFlashAttribute("imsSuccess", autoApprove
                     ? messages.get("ims.flash.task.extended")
                     : messages.get("ims.flash.task.extensionRequested"));
@@ -147,17 +155,29 @@ public class ImsTaskController {
         return safeRedirect(returnTo);
     }
 
-    /** Who may move a deadline by themselves: never the one it binds, unless an administrator. */
-    private boolean oversees(WorkTaskDTO task, int userId) {
-        if (identityPort.isAdmin(userId)) {
-            return true;
+    @PreAuthorize("hasAuthority('IMS_CAPA_VERIFY') || hasAuthority('ADMIN')")
+    @PostMapping("/{externalId}/extensions/{extensionId}/decide")
+    public String decideExtension(@PathVariable("externalId") String externalId,
+                                  @PathVariable("extensionId") int extensionId,
+                                  @RequestParam(name = "approved") boolean approved,
+                                  @RequestParam(name = "note", required = false) String note,
+                                  @RequestParam(name = "returnTo", required = false) String returnTo,
+                                  @AuthenticationPrincipal UserDetailsImpl principal,
+                                  RedirectAttributes flash) {
+        featureGuard.requireEnabled();
+        globalGeneralLogging.detail("decide extension id=" + extensionId + " of work task externalId=" + externalId
+                + " approved=" + approved);
+        if (!oversight.oversees(workTaskService.getByExternalId(externalId), principal.getId())) {
+            throw new AccessDeniedException("user id=" + principal.getId() + " does not oversee this task");
         }
-        if (Integer.valueOf(userId).equals(task.assigneeUserId())
-                || !identityPort.hasAuthority(userId, "IMS_CAPA_VERIFY")) {
-            return false;
+        try {
+            workTaskService.decideExtension(externalId, extensionId, approved, note, principal.getId());
+            flash.addFlashAttribute("imsSuccess", messages.get(approved
+                    ? "ims.flash.task.extensionApproved" : "ims.flash.task.extensionRejected"));
+        } catch (InvalidDataException | BusinessException e) {
+            flash.addFlashAttribute("imsError", messages.error(e));
         }
-        return Integer.valueOf(userId).equals(task.verifierUserId())
-                || scopeService.canWrite(userId, task.orgUnitId(), ImsConfidentiality.ORDINARY, false);
+        return safeRedirect(returnTo);
     }
 
     @PreAuthorize("hasAuthority('IMS_TASK_ACTION') || hasAuthority('ADMIN')")

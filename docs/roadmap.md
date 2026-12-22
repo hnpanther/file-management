@@ -56,6 +56,10 @@ lexicon gate) is wanted.
 brings bounded-memory transfers to WebDAV and IMS, then considers resumable uploads for the web and API.
 [13.22](#1322-upload-size-limits-by-channel) adds optional per-channel limits under the server ceiling.
 
+**Assessed on 2026-12-22**, no code and no release assigned: what the content search still misses and in which order to
+add it ([11.7](#what-the-search-still-misses--117-reviewed-2026-12-22-not-started)), and whether to grow towards
+managing content ([Phase 15](#phase-15--towards-managing-content-not-only-files--an-idea-assessed-2026-12-22-not-decided-not-started)).
+
 **Planned on 2026-12-17**, two requests written up, no code: **the IMS specification** - audit and corrective
 action first, linked to the documents stored here, then the rest of an integrated management system - as Phase 8
 widened, with a gap analysis from the code and an order ([8.11 - 8.23](#811-the-ims-specification-of-2026-12-17));
@@ -63,11 +67,16 @@ and **spreadsheets handed to n8n** - an upload that starts a workflow and gets i
 configuration on 2.19.0's webhooks
 ([13.20](#1320-spreadsheets-handed-to-n8n-an-upload-starts-a-workflow-its-result-comes-back--planned-2026-12-17)).
 
+**Asked on 2026-12-22 for the future**, no code: signing in with a one-time code and / or through OIDC
+([13.23](#1323-other-ways-to-sign-in-otp-and-oidc--asked-2026-12-22-not-started)), and the CSP header on every page
+([13.24](#1324-the-csp-header-on-every-page--asked-2026-12-22-to-be-looked-into-not-started)).
+
 Written on 2026-12-22, for the release after 2.19.0: **`/api/**` takes an API key only** - every client that signs in
 with a password needs its key first ([deployment.md](deployment.md#upgrading-from-2190-to-the-next-release--the-api-takes-a-key-only));
 superseded and withdrawn IMS files labelled «منسوخ» wherever they are found; the searches and the IMS lists newest
 first, with an order to choose; and the IMS document cycle gone through step by step ([ims.md](ims.md#access-inbox-and-recovery)):
-no review left in nobody's inbox, no live request left with who can no longer answer it.
+no review left in nobody's inbox, no live request left with who can no longer answer it, a request to extend a deadline
+approved or rejected (issue 132), and a draft handed to another author when its own has left (issue 137).
 
 2.19.0 is written: **webhooks** (13.18, `V3.21`) - a subscription on a folder (and what is below it, the folder
 alone, or a class) is sent each change to its files - an upload, a version, a delete into the bin, a restore, a purge,
@@ -4127,6 +4136,7 @@ number of statements whatever the reader's grants (`ListQueryCountTest`).
 | 11.4 | **The text layer's quality gate, by lexicon** ("A text layer that cannot be trusted") - what the function-word checks of 11.2 cannot see, a page partly scrambled: `content_lexicon` grown from the trustworthy documents read by 11.2 and 11.3, each PDF page scored against it, a document with a failed page read again with `EXTRACT_AND_OCR`, both readings indexed for a failed page. Its own release because it needs a lexicon, and the lexicon needs documents read: built on what 11.2 and 11.3 have read. (OCR itself moved into 11.2 on 2026-10-08.) | `content_lexicon` | 11.2, 11.3 |
 | 11.5 | **Drawings and diagrams**: first a sample of real drawings - which fonts their Persian is in (the SHX question); then DXF read directly, DWG through the converter, a mapping for each Persian SHX font found; Visio (`vsdx`, `vsd`) checked on real files | none | 11.2 |
 | 11.6 | **Only if needed**: OpenSearch behind `ContentSearch` - stems, typo tolerance, better ranking | none | 11.2 |
+| 11.7 | **Finding what is there** (reviewed 2026-12-22, not started): words anywhere in the file and its name in one box; the half-space, plural endings, `ۀ`/`ة`; "did you mean"; no ranking where the order is a date - all in PostgreSQL ("What the search still misses") | part 2: the folded text written again; part 3: a table of words | 11.2 |
 
 11.1 and 11.2 ship together - the first useful release: the settings, the tables, the workers in both
 lanes, text documents and OCR, the search with its pages on the web and on API v1, behind the
@@ -4191,6 +4201,55 @@ font - each with the words it must yield; Tika as a container, as SeaweedFS is; 
 Tika stopped, slow, and given a corrupt file; a cap that marks a row partial; folder access on
 results and snippets; `SearchIndexTest` cases for the GIN index; `ListQueryCountTest` for a results
 page.
+
+### What the search still misses — 11.7, reviewed 2026-12-22, **not started**
+
+Asked by the owner: is the content search sound, and is it enough for a production archive of about 100 GB of files
+(a database of perhaps 2-3 GB)? **It is sound and fast enough; what it lacks is in what it finds, not in its speed.**
+
+**Speed.** `ContentSearchScaleTest` and `ContentLoadTest` on 2026-12-22, 10,000 files and 100,000 pages: a rare word
+39 ms, a word on 1% of the pages 62 ms, a word on every page 315 ms, a phrase on every page 410 ms; eight people at
+once, median 120 ms, p95 763 ms. The gigabytes of files do not matter to a search, the pages of text do, and a search
+ranks at most 20,000 of them (`MOST_PAGES_RANKED`). **Not measured**: several hundred thousand pages, which is what
+2-3 GB may hold (a guess - count `file_content_page` in production), and a cold cache - after a restart, ranking 20,000
+pages reads each one's `search_vector` from the disk, which on a slow disk may take seconds. Measure both before 11.7.
+
+**What is not found although it is there.** The first four were tried on PostgreSQL 18 with the query `ContentQuery`
+builds; the last three are read from the code:
+
+| Gap | Example | Why |
+|---|---|---|
+| All the words must be on **one page** | `قرارداد` on page 1 and `حفاری` on page 2: the file is not found | the query is matched against a row of `file_content_page`, a page or a part of one |
+| A space and a half-space differ | `کتاب ها` does not find `کتاب‌ها`, nor the other way | the half-space is dropped by the folding, the space splits the word |
+| A plural does not find its singular | `قراردادها` does not find `قرارداد` (the other way does, by prefix) | no stemming |
+| A typing or OCR error | `قراداد` finds nothing | exact words and prefixes only |
+| The file's name is a field of its own | the main box searches the contents only | `q` and `name` are separate conditions, joined by AND |
+| `ۀ` and `ة` are not `ه` | `نامۀ` and `نامه` | `U+06C0` decomposes to `U+06D5`, not to `ه`, and `ة` is not mapped - in `ContentFolding` and in `SearchKey`, so in the names' search too |
+| A very common word, **oldest first** (or by size or name) | the oldest of the newest 20,000 pages, not the oldest there is | the bound is taken from the newest; the page says the answer is limited, not that its order is |
+
+**Not read at all**, whatever the search does: handwriting, the text of DWG drawings (11.5), files over
+`extraction.max-file-mb` (200), and text past `max-text-mb` (10, marked partial). `/settings/content-extraction` says
+what failed.
+
+**The steps, in this order** - each ships on its own:
+
+1. **One box, the whole file.** The words asked of the file's name and its contents together, a match on the name ranked
+   first; every word required somewhere in the revision, not on one page, a page holding them all ranked above. A quoted
+   phrase stays within a page. The name and advanced fields stay as they are.
+2. **Persian forms.** In the query: two neighbouring words also asked as one, a word also without its plural ending
+   (`ها`, `های`, `هایی`) and as the word and its ending apart. In the folding: `ۀ` and `ة` to `ه`, in `ContentFolding`
+   and `SearchKey` alike (`ContentFoldingTest` holds the two together). That changes stored keys: `search_text` is
+   written again from `text` in batches - no file is read or OCR'd again - and the names' keys with it.
+3. **"Did you mean".** When little is found, the nearest words of the archive by trigram (`pg_trgm`), offered and never
+   searched unasked; from a table of the words read, which 11.4's `content_lexicon` would be. A word is offered only
+   from files the reader may open: a suggestion must not tell of a document they cannot see.
+4. **No ranking where nobody asked for it.** The page's order is newest first since 2026-12-22, yet `ts_rank` is worked
+   out for every matching page. Without it a search by date need not read the vectors - which also answers most of the
+   cold-cache question - and "oldest first" can take its pages from the oldest.
+
+**OpenSearch (11.6) is still not wanted**: a server and an index to keep in step, for what steps 1-3 give nearly all of.
+Ask again if they are not enough, or if the archive grows past a few million pages. Each step gets its cases in
+`ContentSearchTest` and `ContentSearchScaleTest`, and keeps the reader's scope in the query, before any bound.
 
 ### Open questions
 
@@ -4896,6 +4955,8 @@ needs underneath it, and are cheaper built first than inside it.
 | 13.18 | **Webhooks**: a call to n8n or the ERP when a file is uploaded, deleted, restored or moved beneath a folder, as S3's event notifications (below) - **written in 2.19.0** | asked for: n8n lists folders over and over to find what changed | `webhook`, `webhook_delivery` (`V3.21`) | 4-6 days |
 | 13.19 | **The folders as a drive in Windows Explorer** (WebDAV): browse, open, save as a new version, drag in and out, delete to the bin - as the person, with their access (below) - **written** | asked for; nothing to install on a computer | `V3.27` (`DAV` channel), `webdav/` filter + scratch store | 6-9 days |
 | 13.20 | **Generic folder-to-webhook file push & per-file JSON response**: any file type (Excel, PDF, Word, etc.) uploaded into a watched folder is asynchronously posted as `multipart/form-data` to the configured webhook URL and the returned JSON response is saved directly on the file — **written** (`V3.30`, `/settings/folder-webhooks`, JSON viewer & Retry on file detail page) | asked for (2026-12-17); generalized to all file types with arbitrary JSON response storage | `folder_webhook_rule`, `file_webhook_response` (`V3.30`) | a day, then 3-4 + 2-3 days |
+| 13.23 | **Other ways to sign in, chosen by configuration**: a one-time code (OTP) and/or the organisation's own sign-in (OIDC) (below) - asked 2026-12-22, **not started** | today a password is the only proof, the local one or Active Directory's | to be decided with it (below) | after its questions are answered |
+| 13.24 | **The CSP header on every page** (below) - asked 2026-12-22, **to be looked into, not started** | only the inline file previews send one; a page has nothing behind its escaping if a script gets in | none | the review 1 day; the pages after it |
 
 **The proposed order**: 13.1 (the most risk removed for the least work), 13.2 with the rest of Phase 4,
 then 13.3 and 13.4 (Phase 8 stands on them), 13.9 and 13.6 (both the queue-and-worker shape the
@@ -5685,6 +5746,44 @@ Existing installations retain their current limits until an override is configur
 Test each channel at the limit and one byte above it, including omitted lengths, multipart completion,
 new revisions, stricter API keys and installations with no overrides.
 
+### 13.23 Other ways to sign in: OTP and OIDC — asked 2026-12-22, **not started**
+
+To be possible in the future, either or both, switched on by configuration; with neither, sign-in stays as it is.
+
+* **OTP**: a code asked after the password. An authenticator application's code (TOTP) is
+  [13.10](#phase-13--before-ims-what-a-store-of-documents-is-expected-to-have-assessed-2026-10-15) and needs nothing from
+  outside; a code by SMS or e-mail needs a sender the organisation runs, a limit on how often one is sent, and is weaker.
+  Codes are used once, a wrong one counts towards the lock-out, and there are recovery codes and an administrator's reset.
+* **OIDC**: the person signs in at the organisation's identity provider (Keycloak, AD FS, Entra ID) and comes back signed
+  in, through Spring Security's `oauth2Login` - the authorization code flow with PKCE. The provider then asks for its own
+  second factor, so 13.10 is not needed for those accounts.
+
+What either must keep: a sign-in, a refusal and a sign-out are `sign_in_event`s; the lock-out, the end of a session and
+the forced sign-out still work; `Admin` can still sign in here with a password when the provider is down; `/api/**` is
+untouched, it takes an API key only. The drive (WebDAV) signs in with HTTP Basic, which can carry neither a code nor a
+redirect: it needs an answer of its own before a second factor is made compulsory.
+
+To decide first: which provider, if any; which claim names an account here (an unchangeable id, not the e-mail); whether
+an unknown person is given an account or refused; whether the provider's groups give roles, or roles stay managed here;
+who must use a second factor; and what becomes of the direct Active Directory sign-in.
+
+### 13.24 The CSP header on every page — asked 2026-12-22, **to be looked into, not started**
+
+`Content-Security-Policy` tells the browser which scripts, styles and frames a page may load. Spring Security sends the
+other protective headers already (`X-Frame-Options`, `nosniff`, HSTS over https; `Referrer-Policy` is set in
+`SecurityConfig`); only the inline file previews send a CSP (`default-src 'none'`).
+
+What stands in the way, counted on 2026-12-22: scripts written in the page in 12 templates, 34 `onclick` / `onchange` /
+`onsubmit` attributes in 14, and Alpine.js in 21, whose ordinary build evaluates its expressions and so needs
+`'unsafe-eval'` (its CSP build does not, but takes simpler expressions). Nothing is loaded from another site.
+
+1. Send `Content-Security-Policy-Report-Only` and record what it would have blocked, for some weeks of ordinary use. The
+   report endpoint is open to anybody: its size and rate are limited, and an address in a report may hold a share token.
+2. What costs nothing, enforced at once: `object-src 'none'`, `base-uri 'self'`, `frame-ancestors` as `X-Frame-Options`
+   is today, `form-action 'self'` (with OIDC of 13.23, a sign-out that redirects to the provider is tested against it).
+3. The scripts out of the pages, or a nonce on each; the `on...` attributes turned into listeners; then Alpine's CSP build.
+4. `script-src 'self'` enforced, with the PDF and image previews, the explorer and the IMS forms tried in a browser.
+
 ---
 
 ## Phase 14 — Folder classes: a type on each folder, and access by type (2.17.0, agreed 2026-10-17)
@@ -5784,6 +5883,39 @@ list, which is what produced the cycle in the first place:
 **Not in 2.17.0**, each a step of its own when asked: a page of everything of one class ("all contracts"),
 the class as a condition of the advanced search, a queue of folders left without a class, class grants for
 API keys, the access report (13.7). The tag mirror (`tag`, `file_tag`) is untouched.
+
+---
+
+## Phase 15 — Towards managing content, not only files — **an idea, assessed 2026-12-22; not decided, not started**
+
+Asked by the owner: should this become a content management system, by what path, and for what?
+
+**The answer: an internal portal and enterprise content management, yes; a website builder, no.** What is hard in the
+first is already here - versions, folder and class access, approval (Phase 8), search in the contents, metadata, the
+recycle bin, an audit trail, an API, webhooks. Themes, plugins and page layout are a product of their own that ready-made
+tools do better, and none of it helps the people who use this one.
+
+| Step | What | What it is for | Builds on |
+|---|---|---|---|
+| 15.1 | **A page as a kind of document**: text written in an editor here, kept as a file's revision - its folder, versions, access, search and approval are a file's | a knowledge base, guides, frequently asked questions, a procedure read on the screen | files, Phase 11 |
+| 15.2 | **Publishing**: from a date, until a date, "I have read this" recorded for each person, the list of who has not | announcements, circulars, IMS documents made known to those they bind | notifications, Phase 8 |
+| 15.3 | **Kinds of content with fields of their own**, and a form to fill them | contracts, minutes, projects | metadata (12.2, 12.3), folder classes (Phase 14), the forms of Phase 8 |
+| 15.4 | **A read-only API of what is published** | the company's website, APEX, a mobile application - each drawing it in its own way | API v1, keys |
+
+**What must hold.**
+
+* **Text a person writes is cleaned on the server** against a list of allowed tags before it is stored, and again when
+  shown: a page with a script in it runs as whoever opens it. Today a document's text is never written as HTML
+  (`th:text`), and 15.1 would be the first exception.
+* **What is public is served apart from the internal application** - 15.4 answers published content only, to a key kept
+  to it - so that a mistake in a folder grant cannot publish a document.
+* A page is a file: no second store, no second model of access, no second history.
+
+**Not to build**: themes, plugins, a drag-and-drop page builder, several people typing in one document at once (an
+office server beside this one, if that is ever wanted).
+
+**When.** After the present release and the IMS module are settled in use, and after 11.7, which every step here leans
+on. Then 15.1 alone, for one unit, as a trial; the rest only if that unit uses it.
 
 ---
 

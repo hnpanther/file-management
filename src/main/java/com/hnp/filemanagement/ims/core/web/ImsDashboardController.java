@@ -5,6 +5,7 @@ import com.hnp.filemanagement.ims.ImsFeatureGuard;
 import com.hnp.filemanagement.ims.audit.domain.ImsAuditService;
 import com.hnp.filemanagement.ims.capa.domain.ImsCapaService;
 import com.hnp.filemanagement.ims.core.domain.ImsExcelExportService;
+import com.hnp.filemanagement.ims.core.domain.ImsTaskOversight;
 import com.hnp.filemanagement.ims.document.domain.ImsControlledDocumentService;
 import com.hnp.filemanagement.ims.document.domain.ImsFormTemplateService;
 import com.hnp.filemanagement.ims.document.domain.ImsUserSignatureService;
@@ -25,6 +26,7 @@ import org.springframework.web.bind.annotation.ResponseBody;
 
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * IMS workspace overview dashboard and unified task inbox (roadmap 8.15).
@@ -40,6 +42,7 @@ public class ImsDashboardController {
     private final ImsFormTemplateService templateService;
     private final ImsUserSignatureService signatureService;
     private final WorkTaskService workTaskService;
+    private final ImsTaskOversight oversight;
     private final NotificationService notificationService;
     private final ImsIdentityPort identityPort;
     private final ImsExcelExportService excelExportService;
@@ -51,6 +54,7 @@ public class ImsDashboardController {
                                   ImsFormTemplateService templateService,
                                   ImsUserSignatureService signatureService,
                                   WorkTaskService workTaskService,
+                                  ImsTaskOversight oversight,
                                   NotificationService notificationService,
                                   ImsIdentityPort identityPort,
                                   ImsExcelExportService excelExportService) {
@@ -61,6 +65,7 @@ public class ImsDashboardController {
         this.templateService = templateService;
         this.signatureService = signatureService;
         this.workTaskService = workTaskService;
+        this.oversight = oversight;
         this.notificationService = notificationService;
         this.identityPort = identityPort;
         this.excelExportService = excelExportService;
@@ -125,7 +130,11 @@ public class ImsDashboardController {
                 .toList();
         ImsPagination.PageSlice<WorkTaskDTO> taskSlice = ImsPagination.slice(allTasks, page, size);
 
+        List<WorkTaskService.PendingExtension> waiting = workTaskService.pendingExtensions();
         model.addAttribute("tasks", taskSlice.items());
+        model.addAttribute("extensionRequests", oversight.answerableBy(uid, waiting).stream()
+                .filter(e -> ImsPagination.matches(q, e.task().title(), e.reason(), e.requestedByName())).toList());
+        model.addAttribute("extensionOf", byTask(waiting));
         model.addAttribute("pageSlice", taskSlice);
         model.addAttribute("q", q == null ? "" : q);
         model.addAttribute("docInboxItems", docInboxItems);
@@ -136,6 +145,10 @@ public class ImsDashboardController {
         model.addAttribute("users", identityPort.listActiveUsers());
         model.addAttribute("currentUserId", uid);
         return "ims/inbox.html";
+    }
+
+    private static Map<Integer, WorkTaskService.PendingExtension> byTask(List<WorkTaskService.PendingExtension> waiting) {
+        return waiting.stream().collect(Collectors.toMap(e -> e.task().id(), e -> e, (first, later) -> later));
     }
 
     /**

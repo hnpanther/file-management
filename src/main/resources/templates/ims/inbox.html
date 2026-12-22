@@ -97,6 +97,8 @@
         </div>
     </section>
 
+    <th:block th:replace="~{fragments.html :: ims-extension-requests(${extensionRequests}, '/ims/inbox')}"></th:block>
+
     <section class="card">
         <div class="card-body">
             <a th:if="${param.task != null}" th:href="@{/ims/inbox}" class="text-brand-700">بازگشت به همه وظایف</a>
@@ -122,6 +124,8 @@
                                 <span th:if="${t.currentDueAt() != null}">
                                     مهلت فعلی: <span class="technical" dir="ltr" th:text="${@jalali.format(t.currentDueAt())}"></span>
                                 </span>
+                                <span th:if="${extensionOf[t.id()] != null}" class="badge"
+                                      th:text="#{ims.extension.waiting(${@jalali.format(extensionOf[t.id()].requestedDueAt())})}"></span>
                             </div>
                         </div>
                         <div class="flex flex-wrap gap-2">
@@ -150,7 +154,7 @@
                             <div class="w-40">
                                 <th:block th:replace="~{fragments.html :: jalali-date-picker('ext-' + ${t.id()}, 'newDueDate', '')}"></th:block>
                             </div>
-                            <input type="text" name="reason" required class="form-control !w-44 !py-1 text-xs" placeholder="دلیل تمدید">
+                            <input type="text" name="reason" required maxlength="1000" class="form-control !w-44 !py-1 text-xs" placeholder="دلیل تمدید">
                             <button type="submit" class="btn btn-sm btn-outline-secondary">ثبت تمدید</button>
                         </form>
                         <form th:if="${t.status().name() != 'SUBMITTED'}" th:action="@{/ims/tasks/{id}/delegate(id=${t.externalId()})}" method="post" class="flex flex-wrap items-center gap-2">

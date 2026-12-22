@@ -31,6 +31,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -144,7 +145,7 @@ class ImsAuditCapaWorkflowTest extends DatabaseSupport {
         // Deadline extension keeps originalDueAt unchanged while updating currentDueAt
         Instant extendedDue = originalDue.plus(5, ChronoUnit.DAYS);
         WorkTaskDTO extended = workTaskService.requestExtension(task.externalId(), extendedDue,
-                "تأخیر آزمایشگاه همکار", true, leadAuditor.getId());
+                "تأخیر آزمایشگاه همکار", true, List.of(), leadAuditor.getId());
         assertThat(extended.originalDueAt()).isEqualTo(originalDue);
         assertThat(extended.currentDueAt()).isEqualTo(extendedDue);
 

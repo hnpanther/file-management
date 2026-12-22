@@ -439,7 +439,8 @@ public enum PermissionEnum {
     // ImsCapaController @PostMapping("/ims/capa/**")
     IMS_CAPA_MANAGE,
 
-    // ImsCapaController @PostMapping("/ims/capa/tasks/{id}/verify")
+    // ImsTaskController @PostMapping("/ims/tasks/{externalId}/verify"),
+    // @PostMapping("/ims/tasks/{externalId}/extensions/{extensionId}/decide")
     IMS_CAPA_VERIFY,
 
     // ImsCapaController @PostMapping("/ims/capa/{id}/effectiveness")
@@ -448,7 +449,8 @@ public enum PermissionEnum {
     // ImsDocumentController @GetMapping("/ims/documents/**") & ImsFormTemplateController @GetMapping("/ims/templates/**")
     IMS_DOCUMENT_PAGE,
 
-    // ImsDocumentController @PostMapping("/ims/documents", revisions, links)
+    // ImsDocumentController @PostMapping("/ims/documents", revisions, links),
+    // @PostMapping("/ims/documents/{id}/revisions/{revId}/hand-over") - or IMS_DOCUMENT_PUBLISH
     IMS_DOCUMENT_MANAGE,
 
     // ImsDocumentController @PostMapping("/ims/documents/{id}/revisions/{revId}/approve|publish|obsolete")

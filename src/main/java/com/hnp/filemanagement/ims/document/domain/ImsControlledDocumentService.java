@@ -116,7 +116,7 @@ public class ImsControlledDocumentService {
             String approvedByName, Instant approvedAt, String publishedByName, Instant publishedAt,
             ImsDocumentPort.DocumentRef fileRef, ImsDocumentPort.DocumentRef signedFileRef,
             List<ApprovalStepDTO> approvalSteps, boolean hasReturnedSteps, boolean allActiveStepsApproved, boolean author,
-            Instant createdAt
+            Instant createdAt, String authorName, boolean authorActive
     ) {
         /** Keep skipped peers and steps cancelled by the return, excluding deliberate removals. */
         public List<ApprovalStepDTO> previousRoute() {
@@ -370,6 +370,7 @@ public class ImsControlledDocumentService {
 
         Set<Integer> userIds = new HashSet<>();
         for (ImsDocumentRevision r : revs) {
+            userIds.add(r.getCreatedByUserId());
             if (r.getApprovedByUserId() != null) userIds.add(r.getApprovedByUserId());
             if (r.getPublishedByUserId() != null) userIds.add(r.getPublishedByUserId());
         }
@@ -417,7 +418,8 @@ public class ImsControlledDocumentService {
                     r.getEffectiveFrom(), r.getSupersededAt(),
                     nameOf(users, r.getApprovedByUserId()), r.getApprovedAt(),
                     nameOf(users, r.getPublishedByUserId()), r.getPublishedAt(),
-                    fileRef, signedRef, stepDtos, hasReturned, allApproved, Objects.equals(r.getCreatedByUserId(), principalId), r.getCreatedAt()));
+                    fileRef, signedRef, stepDtos, hasReturned, allApproved, Objects.equals(r.getCreatedByUserId(), principalId), r.getCreatedAt(),
+                    nameOf(users, r.getCreatedByUserId()), isActive(users.get(r.getCreatedByUserId()))));
         }
         return result;
     }
@@ -754,7 +756,8 @@ public class ImsControlledDocumentService {
                 rev.getEffectiveFrom(), rev.getSupersededAt(),
                 null, null, null, null,
                 documentPort.resolveControlledForViewer(null, rev.getFileDetailsId(), principalId),
-                null, List.of(), false, false, true, rev.getCreatedAt());
+                null, List.of(), false, false, true, rev.getCreatedAt(),
+                identityPort.requireUser(principalId).displayLabel(), true);
     }
 
     /** Updates the attached DMS file revision and/or summary while a controlled document revision is in {@code DRAFT}. */
@@ -860,6 +863,66 @@ public class ImsControlledDocumentService {
                 principalId, changeSummary, payload);
         auditPort.record(EntityEnum.ImsControlledDocument, doc.getId(), ActionEnum.UPDATE_VALUES, principalId,
                 "UPDATE DRAFT REVISION", "Update draft " + doc.getCode() + " " + rev.getRevisionLabel());
+    }
+
+    /**
+     * Gives a {@code DRAFT} to another author - whoever has left can no longer correct theirs. A coordinator does it;
+     * the new author must be able to finish it: an enabled account, the permission to draft, and access to the document.
+     */
+    @Transactional
+    public void handOverDraft(String docExternalId, String revExternalId, int toUserId, String reason, int principalId) {
+        if (reason == null || reason.isBlank()) {
+            throw new InvalidDataException("reason is required to hand a draft over", "ims.error.reasonRequired");
+        }
+        requireCoordinator(principalId);
+        ImsControlledDocument doc = lockDocument(docExternalId);
+        scopeService.requireRead(principalId, doc.getOwnerUnitId(), doc.getConfidentiality(), true,
+                "controlled document " + doc.getCode());
+        ImsDocumentRevision rev = requireRevision(doc, revExternalId);
+        if (!"DRAFT".equals(rev.getStatus())) {
+            throw new InvalidDataException("only a DRAFT is handed over", "ims.error.handOver.notDraft");
+        }
+        int fromUserId = rev.getCreatedByUserId();
+        if (fromUserId == toUserId) {
+            throw new InvalidDataException("already the author, userId=" + toUserId, "ims.error.handOver.sameAuthor");
+        }
+        ImsIdentityPort.UserSummary to = identityPort.requireUser(toUserId);
+        if (!to.enabled()) {
+            throw new InvalidDataException("inactive account, userId=" + toUserId, "ims.error.handOver.inactive");
+        }
+        if (!identityPort.hasAuthority(toUserId, "IMS_DOCUMENT_SUBMIT_DRAFT")
+                && !identityPort.hasAuthority(toUserId, "IMS_DOCUMENT_MANAGE")) {
+            throw new InvalidDataException("may not draft, userId=" + toUserId, "ims.error.handOver.mayNotDraft");
+        }
+        if (!scopeService.canRead(toUserId, doc.getOwnerUnitId(), doc.getConfidentiality(), isParticipant(doc, toUserId))) {
+            throw new InvalidDataException("no access to the document, userId=" + toUserId, "ims.error.handOver.noAccess");
+        }
+        rev.setCreatedByUserId(toUserId);
+
+        String cleanReason = reason.trim();
+        eventService.record(SUBJECT_TYPE, doc.getId(), "HAND_OVER_DRAFT", "DRAFT", "DRAFT", principalId, cleanReason,
+                Map.of("revision", rev.getRevisionLabel(), "fromUserId", fromUserId, "toUserId", toUserId));
+        auditPort.record(EntityEnum.ImsControlledDocument, doc.getId(), ActionEnum.UPDATE_VALUES, principalId,
+                "HAND OVER DRAFT", "Hand " + doc.getCode() + " " + rev.getRevisionLabel()
+                        + " over from user=" + fromUserId + " to user=" + toUserId);
+
+        String link = "/ims/documents/" + doc.getExternalId();
+        workTaskService.closeOpenTasksBySubjectAndKind(SUBJECT_TYPE, doc.getId(), TASK_KIND_DRAFT_REVISION,
+                false, cleanReason, principalId);
+        notificationService.retireRequestsStartingWith(SUBJECT_TYPE, doc.getId(), NotificationKind.SYSTEM, inactiveAuthorKey(rev));
+        String title = messages.get("ims.notify.draftHandedOver.title", doc.getCode(), rev.getRevisionLabel());
+        workTaskService.createTask(SUBJECT_TYPE, doc.getId(), doc.getOwnerUnitId(), TASK_KIND_DRAFT_REVISION, title,
+                rev.getReturnedReason() != null ? rev.getReturnedReason() : cleanReason,
+                toUserId, null, WorkTaskPriority.HIGH, null, link, false, principalId);
+        if (toUserId != principalId) {
+            notificationService.notifyUser(toUserId, NotificationKind.TASK_ASSIGNED, title, cleanReason,
+                    SUBJECT_TYPE, doc.getId(), link, null);
+        }
+        if (fromUserId != principalId && identityPort.requireUser(fromUserId).enabled()) {
+            notificationService.notifyUser(fromUserId, NotificationKind.SYSTEM,
+                    messages.get("ims.notify.draftTakenOver.title", doc.getCode(), rev.getRevisionLabel(), to.displayLabel()),
+                    cleanReason, SUBJECT_TYPE, doc.getId(), link, null);
+        }
     }
 
     /**
@@ -1363,6 +1426,9 @@ public class ImsControlledDocumentService {
                     "برگشت سند به پیش‌نویس برای ویرایش: " + doc.getCode() + " (" + rev.getRevisionLabel() + ")",
                     reason.trim(), SUBJECT_TYPE, doc.getId(), docLink, null);
         }
+        if (!identityPort.requireUser(rev.getCreatedByUserId()).enabled()) {
+            warnInactiveAuthor(doc, rev);
+        }
     }
 
     /** Takes the steps nobody has decided yet out of the revision's current cycle: their tasks and notifications close. */
@@ -1767,14 +1833,42 @@ public class ImsControlledDocumentService {
         }
     }
 
-    private void warnInactiveApprover(ImsControlledDocument doc, ImsDocumentRevision rev,
-                                      ImsDocumentApprovalStep step, int actorId) {
+    /** The account of a draft's author was disabled: only its author corrects a draft, so the managers hand it over. */
+    @Transactional
+    public void authorDisabled(int userId) {
+        for (ImsDocumentRevision rev : revisionRepository.findByCreatedByUserIdAndStatus(userId, "DRAFT")) {
+            documentRepository.findById(rev.getDocumentId()).filter(doc -> !"OBSOLETE".equals(doc.getStatus()))
+                    .ifPresent(doc -> warnInactiveAuthor(doc, rev));
+        }
+    }
+
+    private void warnInactiveAuthor(ImsControlledDocument doc, ImsDocumentRevision rev) {
+        for (int uid : managersOrAdministrators(rev.getCreatedByUserId())) {
+            notificationService.notifyUser(uid, NotificationKind.SYSTEM,
+                    messages.get("ims.notify.inactiveAuthor.title", doc.getCode(), rev.getRevisionLabel()),
+                    messages.get("ims.notify.inactiveAuthor.body"),
+                    SUBJECT_TYPE, doc.getId(), "/ims/documents/" + doc.getExternalId(),
+                    inactiveAuthorKey(rev) + rev.getCreatedByUserId() + ":" + uid);
+        }
+    }
+
+    private static String inactiveAuthorKey(ImsDocumentRevision rev) {
+        return "doc-author-inactive:" + rev.getExternalId() + ":";
+    }
+
+    /** Whoever puts right what somebody who has left leaves standing, themself excepted. */
+    private Set<Integer> managersOrAdministrators(int exceptUserId) {
         Set<Integer> recipients = new HashSet<>(findAllImsDocumentManagers());
         if (recipients.isEmpty()) {
             recipients.addAll(identityPort.findActiveAdministratorIds());
         }
-        recipients.remove(step.getApproverUserId());
-        for (int uid : recipients) {
+        recipients.remove(exceptUserId);
+        return recipients;
+    }
+
+    private void warnInactiveApprover(ImsControlledDocument doc, ImsDocumentRevision rev,
+                                      ImsDocumentApprovalStep step, int actorId) {
+        for (int uid : managersOrAdministrators(step.getApproverUserId())) {
             notificationService.notifyUser(uid, NotificationKind.SYSTEM,
                     messages.get("ims.notify.inactiveApprover.title", doc.getCode(), rev.getRevisionLabel()),
                     messages.get("ims.notify.inactiveApprover.body", step.getRoleLabel()),
@@ -2018,6 +2112,10 @@ public class ImsControlledDocumentService {
                 eff != null && eff.getFileDetailsId() != null,
                 eff != null && eff.getSignedFileDetailsId() != null,
                 d.getCreatedAt());
+    }
+
+    private static boolean isActive(ImsIdentityPort.UserSummary user) {
+        return user != null && user.enabled();
     }
 
     private static String nameOf(Map<Integer, ImsIdentityPort.UserSummary> users, Integer id) {

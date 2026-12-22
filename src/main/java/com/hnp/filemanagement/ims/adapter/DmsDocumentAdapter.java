@@ -302,7 +302,7 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
     @Transactional
     public void retireDraft(int folderId, String baseName, int fileDetailsId, int principalId) {
         fileInfoRepository.findByFolderIdAndFileNameWithDetails(folderId, baseName)
-                .filter(file -> file.isSearchHidden() && file.getCreatedBy().getId().equals(principalId))
+                .filter(FileInfo::isSearchHidden)
                 .filter(file -> file.getFileDetailsList().size() == 1
                         && file.getFileDetailsList().getFirst().getId().equals(fileDetailsId))
                 .filter(file -> isInsideImsRoot(file.getFolder()))

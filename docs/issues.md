@@ -2484,6 +2484,11 @@ roadmap's rule on lists, and wants page queries with the search in them, and cou
 `WorkTaskService.requestExtension` records a `PENDING` request, and no page lists such requests, approves or rejects
 one. Today the overseer reads it on the task and extends the deadline themself; the request stays `PENDING`.
 
+**Fixed** (2026-12-22): the inbox and the CAPA case list the requests a person may answer, with approve and reject (a
+rejection says why); `ImsTaskOversight` says who that is, and who is told of a new one. The asker is told the outcome. A
+later request, a deadline moved directly or the task verified settles one still waiting (`SUPERSEDED`).
+`ImsScopeAndLifecycleTest`.
+
 ### 133. Replacing a draft whose old file is used elsewhere is refused as a duplicate name — **S3**
 
 When the old file must be kept (another record refers to it), the replacement is stored beside it, and the same name in
@@ -2515,6 +2520,9 @@ the list. The `folderChooser` component, which the folder webhooks page uses now
 Only its author edits a `DRAFT` revision (`updateDraftRevisionInternal`), an administrator included in "nobody": they may
 send it on, not change it. When the author's account is disabled the draft can only be sent as it is or the whole
 document withdrawn. Until a draft can be handed to somebody else: switch the account on for as long as it takes.
+
+**Fixed** (2026-12-22): a document coordinator hands the draft to another author from the document's page
+(`handOverDraft`), and the managers are notified when a draft's author is disabled. `ImsWorkflowFixesTest`.
 
 ### 138. A name with a NUL character took the other sign-in records of its batch with it — **S3**
 

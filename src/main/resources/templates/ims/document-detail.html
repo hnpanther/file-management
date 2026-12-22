@@ -81,6 +81,10 @@
                                 تاریخ نفوذ: <span class="technical" dir="ltr" th:text="${@jalali.format(r.effectiveFrom())}"></span>
                             </span>
                         </div>
+                        <p class="mt-1 text-xs text-ink-500">
+                            <span th:text="#{ims.document.author(${r.authorName()})}"></span>
+                            <span th:if="${r.status() == 'DRAFT' and !r.authorActive()}" class="badge badge-danger" th:text="#{ims.document.authorInactive}"></span>
+                        </p>
                         <p th:if="${r.changeSummary() != null}" class="mt-1 text-sm text-ink-700" th:text="${r.changeSummary()}"></p>
                         <div class="mt-2 flex flex-wrap gap-4 text-xs">
                             <span>
@@ -164,6 +168,24 @@
                         <input type="text" name="note" class="form-control !max-w-md !py-1.5 text-xs" placeholder="توضیح اختیاری برای مسئول IMS">
                         <button type="submit" class="btn btn-primary btn-sm" th:disabled="${pendingPublication}">ارسال به کارتابل مسئول IMS</button>
                         <span th:if="${pendingPublication}" th:text="#{ims.error.publishFirst}"></span>
+                    </form>
+                </div>
+
+                <!-- A draft is corrected by its author alone: a coordinator gives it to another -->
+                <div th:if="${r.status() == 'DRAFT'}"
+                     sec:authorize="hasAuthority('IMS_DOCUMENT_MANAGE') || hasAuthority('IMS_DOCUMENT_PUBLISH') || hasAuthority('ADMIN')"
+                     class="rounded-[var(--radius-card)] border border-ink-200 bg-ink-50/40 p-3">
+                    <h3 class="mb-1 text-xs font-semibold text-ink-800" th:text="#{ims.document.handOver}"></h3>
+                    <p class="mb-2 text-[0.7rem] text-ink-600" th:text="#{ims.document.handOver.hint}"></p>
+                    <form th:action="@{/ims/documents/{d}/revisions/{r}/hand-over(d=${doc.externalId()},r=${r.externalId()})}"
+                          method="post" class="flex flex-wrap items-center gap-2">
+                        <select name="toUserId" required class="form-control !w-44 !py-1.5 text-xs" th:aria-label="#{ims.document.handOver.to}">
+                            <option value="" th:text="#{ims.document.handOver.to}"></option>
+                            <option th:each="u : ${users}" th:value="${u.id()}" th:text="${u.displayLabel()}"></option>
+                        </select>
+                        <input type="text" name="reason" required maxlength="1000" class="form-control !w-44 !py-1.5 text-xs"
+                               th:placeholder="#{ims.document.handOver.reason}" th:aria-label="#{ims.document.handOver.reason}">
+                        <button type="submit" class="btn btn-outline-secondary btn-sm" th:text="#{ims.document.handOver.submit}"></button>
                     </form>
                 </div>
 

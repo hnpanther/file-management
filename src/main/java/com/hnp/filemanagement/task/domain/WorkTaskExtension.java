@@ -31,7 +31,7 @@ public class WorkTaskExtension extends AbstractEntity {
     @Column(name = "reason", nullable = false, length = 1000)
     private String reason;
 
-    /** PENDING, APPROVED, REJECTED */
+    /** PENDING, APPROVED, REJECTED, or SUPERSEDED: a later request, a deadline moved meanwhile or the end of the task settled it. */
     @Column(name = "status", nullable = false, length = 20)
     private String status;
 

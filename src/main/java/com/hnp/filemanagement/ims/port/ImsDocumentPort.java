@@ -91,7 +91,10 @@ public interface ImsDocumentPort {
     StoredDocument storeNewDraft(int folderId, String name, String contentType, byte[] bytes,
                                  String description, int principalId);
 
-    /** Only a private, single-revision draft created by this author may be retired. */
+    /**
+     * Only a private, single-revision draft of this name, used by nothing any more, may be retired - whoever uploaded
+     * it: a draft handed over is its new author's to replace, and the caller has checked that they are.
+     */
     void retireDraft(int folderId, String baseName, int fileDetailsId, int principalId);
 
     /** Lists readable files matching a search term (empty = recent readable files) for link pickers. */

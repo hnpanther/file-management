@@ -99,7 +99,8 @@ creation aborts the write. Existing stored files are left in place.
    `IMS_AUDIT_APPROVE`; a CAPA's effectiveness is assessed only once its work is done.
 7. **Tasks.** The person a task binds can ask for a later deadline and not grant it: an extension applies at once only
    from an administrator, or from a holder of `IMS_CAPA_VERIFY` who is not its assignee and is its verifier or has
-   `WRITE` on its unit. A task that names no verifier is verified under the same unit rule.
+   `WRITE` on its unit. A delegate is bound like the assignee. Those same people answer a request, never their own.
+   A task that names no verifier is verified under the same unit rule.
 8. **Signature images** are shown to their owner and to an administrator only.
 
 ---
@@ -132,7 +133,7 @@ Before creating controlled documents or uploading audit evidence, an administrat
   (`ImsObsoleteRevisions`, issue 134) - with the module switched off as well.
 * The lists of documents and the approved library come newest first (by registration, and by the date in force); the order
   can be chosen, and the pager and the Excel file keep it with the other filters.
-* **Draft File Replacement:** While a revision is in `DRAFT`, only the revision author can update the title, change summary, and/or upload a replacement file. A replacement creates a new file. Only a hidden single-revision file matching the author, managed folder and generated draft name can move to the Recycle Bin. The adapter checks remaining IMS links, including audit evidence and forms. A linked file keeps its own search visibility. An initial revision link requires its parent file ID and read access.
+* **Draft File Replacement:** While a revision is in `DRAFT`, only the revision author can update the title, change summary, and/or upload a replacement file (a coordinator may hand the draft to another author, below). A replacement creates a new file. Only a hidden single-revision file matching the managed folder and generated draft name can move to the Recycle Bin. The adapter checks remaining IMS links, including audit evidence and forms. A linked file keeps its own search visibility. An initial revision link requires its parent file ID and read access.
 
 ---
 
@@ -178,6 +179,18 @@ DRAFT ──▶ PENDING_IMS_CHECK ──▶ IN_REVIEW (Stage 1 ──▶ Stage 2
   managers are notified, once each: replace them, or the review stands still. When an administrator decides in an
   approver's place, the approver's task and notification close. The verifier named for a CAPA action must hold
   `IMS_CAPA_VERIFY` - nobody else could verify it; with none named, whoever gave the work is told that it is done.
+* **A deadline extension is asked for and answered.** The request is listed in the inbox of everybody who may answer it
+  and on its CAPA case. The named verifier is notified; if they may no longer verify, everybody who oversees the task;
+  if there is nobody, the administrators. Approving moves the current deadline and never the original one, a rejection
+  needs a reason, and the asker is notified of either. One request waits at a time: a later one, a deadline the overseer
+  moves themself, or the task being verified settles it as `SUPERSEDED`.
+* **A draft whose author has left is handed over.** Only its author corrects a draft, so a holder of
+  `IMS_DOCUMENT_MANAGE` or `IMS_DOCUMENT_PUBLISH` (or an administrator) gives it to another on the document's page, with a
+  reason. The new author must have an active account, `IMS_DOCUMENT_SUBMIT_DRAFT` or `IMS_DOCUMENT_MANAGE`, and access to
+  the document's unit and confidentiality. The correction task moves with the draft, and the event history keeps who
+  handed it over, when and why. The managers are notified when a draft's author is disabled, or when a revision is
+  returned to one who already is. The document's own author does not change: once theirs has left, an administrator
+  starts the next revision and hands that draft over.
 * The approver needs only the inbox page to decide, and the author of a draft only `IMS_DOCUMENT_SUBMIT_DRAFT` to open it.
 * The configured IMS root and all descendants are read-only through the ordinary DMS, including for administrators. Use the IMS upload and revision workflows. Moving or deleting an ancestor of the protected tree is also blocked.
 * Approved document filters list the member’s unit and units covered by role grants. Registration and audit programme pickers use membership and write grants. The confidentiality check still applies. The document manager’s register is separate from the approved library.

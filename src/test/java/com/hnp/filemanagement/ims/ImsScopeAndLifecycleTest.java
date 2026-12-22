@@ -55,6 +55,9 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.hamcrest.Matchers.containsString;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -75,6 +78,7 @@ class ImsScopeAndLifecycleTest extends DatabaseSupport {
     @Autowired private DocxTemplateEngine docx;
     @Autowired private OrgUnitService units;
     @Autowired private WorkTaskService tasks;
+    @Autowired private com.hnp.filemanagement.notification.domain.NotificationService notifications;
     @Autowired private AppSettingService settings;
     @Autowired private UserRepository userRepository;
     @Autowired private RoleRepository roleRepository;
@@ -172,7 +176,7 @@ class ImsScopeAndLifecycleTest extends DatabaseSupport {
         WorkTaskDTO task = capa.addActionTask(kase.externalId(), "اقدام", null, insider.getId(), null,
                 WorkTaskPriority.MEDIUM, due, admin.getId());
 
-        refused(() -> tasks.requestExtension(task.externalId(), due.plus(9, ChronoUnit.DAYS), "x", false, outsider.getId()));
+        refused(() -> tasks.requestExtension(task.externalId(), due.plus(9, ChronoUnit.DAYS), "x", false, List.of(), outsider.getId()));
         mockMvc.perform(extend(task, outsider)).andExpect(status().isForbidden());
         assertThat(tasks.getByExternalId(task.externalId()).currentDueAt()).isEqualTo(due);
 
@@ -188,6 +192,86 @@ class ImsScopeAndLifecycleTest extends DatabaseSupport {
         mockMvc.perform(post("/ims/tasks/{id}/verify", task.externalId()).param("approved", "true").with(csrf())
                 .with(user(principal(outsider, PermissionEnum.IMS_CAPA_VERIFY))));
         assertThat(tasks.getByExternalId(task.externalId()).status().isTerminal()).isFalse();
+    }
+
+    @Test
+    @DisplayName("Who oversees a task finds the request to extend it, answers it once, and whoever asked is told")
+    void extensionRequestsAreAnswered() throws Exception {
+        Instant due = Instant.now().plus(3, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
+        WorkTaskDTO task = action("اقدام قابل تمدید", outsider.getId(), due);
+        int asker = insider.getId();
+        int verifier = outsider.getId();
+        mockMvc.perform(extend(task, insider)).andExpect(status().is3xxRedirection());
+        int request = tasks.extensionsOf(task.id()).getFirst().getId();
+
+        // The verifier sees it with its buttons, the asker that it waits, and neither they nor another unit may answer it.
+        String decide = "/ims/tasks/" + task.externalId() + "/extensions/" + request + "/decide";
+        assertThat(inbox(outsider)).contains(decide);
+        assertThat(inbox(insider)).doesNotContain(decide).contains("در انتظار تصمیم است");
+        assertThat(unread(verifier, "TASK_EXTENSION_REQUESTED")).isEqualTo(1);
+        mockMvc.perform(decide(task, request, true, null, insider)).andExpect(status().isForbidden());
+        refused(() -> tasks.decideExtension(task.externalId(), request, true, null, asker));
+        mockMvc.perform(get("/ims/capa/{id}", caseOf(task)).with(user(principal(admin, PermissionEnum.ADMIN))))
+                .andExpect(status().isOk()).andExpect(content().string(containsString(decide)));
+
+        // A refusal says why.
+        mockMvc.perform(decide(task, request, false, " ", outsider)).andExpect(flash().attributeExists("imsError"));
+        mockMvc.perform(decide(task, request, false, "منابع کافی است", outsider)).andExpect(flash().attributeExists("imsSuccess"));
+        assertThat(tasks.getByExternalId(task.externalId()).currentDueAt()).isEqualTo(due);
+        assertThat(tasks.extensionsOf(task.id())).singleElement().satisfies(e -> {
+            assertThat(e.getStatus()).isEqualTo("REJECTED");
+            assertThat(e.getDecidedByUserId()).isEqualTo(verifier);
+            assertThat(e.getDecisionNote()).isEqualTo("منابع کافی است");
+        });
+        assertThat(unread(verifier, "TASK_EXTENSION_REQUESTED")).isZero();
+        assertThat(unread(asker, "TASK_EXTENSION_DECIDED")).isEqualTo(1);
+        mockMvc.perform(decide(task, request, true, null, outsider)).andExpect(flash().attributeExists("imsError"));
+        assertThat(tasks.getByExternalId(task.externalId()).currentDueAt()).isEqualTo(due);
+
+        // Asked again, twice: the second takes the first one's place, and approving it moves the deadline.
+        Instant wanted = due.plus(5, ChronoUnit.DAYS);
+        tasks.requestExtension(task.externalId(), wanted.plus(9, ChronoUnit.DAYS), "a", false, List.of(verifier), asker);
+        tasks.requestExtension(task.externalId(), wanted, "b", false, List.of(verifier), asker);
+        assertThat(unread(verifier, "TASK_EXTENSION_REQUESTED")).isEqualTo(1);
+        var waiting = tasks.pendingExtensions().stream().filter(e -> e.task().id() == task.id()).toList();
+        assertThat(waiting).singleElement().extracting("requestedDueAt").isEqualTo(wanted);
+        mockMvc.perform(decide(task, waiting.getFirst().id(), true, null, outsider)).andExpect(flash().attributeExists("imsSuccess"));
+        assertThat(tasks.getByExternalId(task.externalId())).satisfies(t -> {
+            assertThat(t.currentDueAt()).isEqualTo(wanted);
+            assertThat(t.originalDueAt()).isEqualTo(due);
+        });
+    }
+
+    @Test
+    @DisplayName("With no verifier the request goes to the administrators; the deadline moved or the task done settles it")
+    void extensionRequestsDoNotOutliveTheirReason() throws Exception {
+        Instant due = Instant.now().plus(3, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
+        WorkTaskDTO task = action("بدون صحه‌سنج", null, due);
+        int asker = insider.getId();
+        mockMvc.perform(extend(task, insider)).andExpect(status().is3xxRedirection());
+        assertThat(unread(admin.getId(), "TASK_EXTENSION_REQUESTED")).isEqualTo(1);
+        // Another unit's verifier is neither told nor shown it.
+        assertThat(unread(outsider.getId(), "TASK_EXTENSION_REQUESTED")).isZero();
+        int request = tasks.extensionsOf(task.id()).getFirst().getId();
+        assertThat(inbox(outsider)).doesNotContain("/extensions/" + request + "/decide");
+        mockMvc.perform(decide(task, request, true, null, outsider)).andExpect(status().isForbidden());
+
+        mockMvc.perform(extend(task, admin)).andExpect(status().is3xxRedirection());
+        assertThat(tasks.extensionsOf(task.id())).extracting("status").containsExactlyInAnyOrder("SUPERSEDED", "APPROVED");
+        assertThat(unread(asker, "TASK_EXTENSION_DECIDED")).isEqualTo(1);
+        assertThat(unread(admin.getId(), "TASK_EXTENSION_REQUESTED")).isZero();
+
+        // A delegate does the task too: their own request is not theirs to answer, verifying permission or not.
+        tasks.delegateTask(task.externalId(), outsider.getId(), null, asker, false);
+        units.addGrant(roleRepository.findByRoleNameIgnoreCase(outsider.getRoles().iterator().next().getRoleName())
+                .orElseThrow().getId(), unit.id(), false, "WRITE", admin.getId());
+        mockMvc.perform(extend(task, outsider)).andExpect(status().is3xxRedirection());
+        assertThat(tasks.pendingExtensions()).filteredOn(e -> e.task().id() == task.id()).hasSize(1);
+
+        tasks.submitTask(task.externalId(), "انجام شد", null, asker, false);
+        tasks.verifyTask(task.externalId(), true, null, true, null, admin.getId(), true);
+        assertThat(tasks.pendingExtensions()).filteredOn(e -> e.task().id() == task.id()).isEmpty();
+        assertThat(tasks.extensionsOf(task.id())).extracting("status").doesNotContain("PENDING");
     }
 
     @Test
@@ -318,6 +402,35 @@ class ImsScopeAndLifecycleTest extends DatabaseSupport {
     private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder extend(WorkTaskDTO task, User who) {
         return post("/ims/tasks/{id}/extend", task.externalId()).param("newDueDate", "2030-01-01").param("reason", "نیاز به زمان")
                 .with(csrf()).with(user(principal(who, PermissionEnum.IMS_TASK_ACTION)));
+    }
+
+    private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder decide(
+            WorkTaskDTO task, int request, boolean approved, String note, User who) {
+        var post = post("/ims/tasks/{id}/extensions/{e}/decide", task.externalId(), request)
+                .param("approved", String.valueOf(approved)).with(csrf())
+                .with(user(principal(who, PermissionEnum.IMS_CAPA_VERIFY)));
+        return note == null ? post : post.param("note", note);
+    }
+
+    private WorkTaskDTO action(String title, Integer verifier, Instant due) {
+        var kase = capa.createManual("NONCONFORMITY", "MIN", "LOW", title, "شرح", null, unit.id(),
+                admin.getId(), null, null, false, ImsConfidentiality.ORDINARY, admin.getId());
+        return capa.addActionTask(kase.externalId(), title, null, insider.getId(), verifier,
+                WorkTaskPriority.MEDIUM, due, admin.getId());
+    }
+
+    private String caseOf(WorkTaskDTO task) {
+        entityManager.flush();
+        return jdbc.queryForObject("SELECT external_id FROM ims_action_case WHERE id = ?", String.class, task.subjectId());
+    }
+
+    private String inbox(User who) throws Exception {
+        return mockMvc.perform(get("/ims/inbox").with(user(principal(who, PermissionEnum.IMS_INBOX_PAGE,
+                PermissionEnum.IMS_CAPA_VERIFY)))).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    }
+
+    private long unread(int userId, String kind) {
+        return notifications.listForUser(userId, true, 100).stream().filter(n -> n.kind().toString().equals(kind)).count();
     }
 
     private void submit(ImsFormTemplateService.TemplateDTO template, List<Map<String, String>> rows) {

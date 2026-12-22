@@ -443,6 +443,42 @@
     <a th:if="${q != null and !q.isBlank()}" th:href="${actionUrl}" class="btn btn-sm btn-outline-secondary">پاک‌کردن فیلتر</a>
 </form>
 
+<!-- Deadline extensions this person may answer (the inbox, a CAPA case) -->
+<section th:fragment="ims-extension-requests(requests, returnTo)" th:if="${!#lists.isEmpty(requests)}"
+         id="extension-requests" class="card mb-5">
+    <div class="card-body">
+        <h2 class="mb-3 text-base font-semibold" th:text="#{ims.extension.heading}"></h2>
+        <div class="overflow-x-auto">
+            <table class="table table-sm">
+                <thead><tr>
+                    <th th:text="#{ims.extension.task}"></th><th th:text="#{ims.extension.requester}"></th>
+                    <th th:text="#{ims.extension.currentDue}"></th><th th:text="#{ims.extension.requestedDue}"></th>
+                    <th th:text="#{ims.extension.reason}"></th><th th:text="#{ims.extension.decision}"></th>
+                </tr></thead>
+                <tbody>
+                <tr th:each="e : ${requests}">
+                    <td th:text="${e.task().title()}"></td>
+                    <td th:text="${e.requestedByName()}"></td>
+                    <td class="technical text-xs" dir="ltr" th:text="${e.task().currentDueAt() != null ? @jalali.format(e.task().currentDueAt()) : '-'}"></td>
+                    <td class="technical text-xs" dir="ltr" th:text="${@jalali.format(e.requestedDueAt())}"></td>
+                    <td th:text="${e.reason()}"></td>
+                    <td>
+                        <form th:action="@{/ims/tasks/{t}/extensions/{e}/decide(t=${e.task().externalId()},e=${e.id()})}"
+                              method="post" class="flex flex-wrap items-center gap-1">
+                            <input type="hidden" name="returnTo" th:value="${returnTo}">
+                            <input type="text" name="note" maxlength="1000" class="form-control !w-44 !py-1 text-xs"
+                                   th:placeholder="#{ims.extension.note}" th:aria-label="#{ims.extension.note}">
+                            <button type="submit" name="approved" value="true" class="btn btn-sm btn-primary" th:text="#{ims.extension.approve}"></button>
+                            <button type="submit" name="approved" value="false" class="btn btn-sm btn-danger-outline" th:text="#{ims.extension.reject}"></button>
+                        </form>
+                    </td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</section>
+
 <!-- Reusable pagination bar for IMS lists; a list with filters gives its own as the model's pageQuery -->
 <nav th:fragment="ims-pagination(baseUrl, q, pageSlice)"
      th:if="${pageSlice != null and pageSlice.totalItems() > 0}"

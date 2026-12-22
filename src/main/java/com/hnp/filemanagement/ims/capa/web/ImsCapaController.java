@@ -7,6 +7,7 @@ import com.hnp.filemanagement.ims.core.domain.ImsConfidentiality;
 import com.hnp.filemanagement.ims.core.domain.ImsDocumentLinkService;
 import com.hnp.filemanagement.ims.core.domain.ImsExcelExportService;
 import com.hnp.filemanagement.ims.core.domain.ImsRecordEventService;
+import com.hnp.filemanagement.ims.core.domain.ImsTaskOversight;
 import com.hnp.filemanagement.ims.core.domain.OrgUnitService;
 import com.hnp.filemanagement.ims.core.web.ImsPagination;
 import com.hnp.filemanagement.ims.port.ImsDocumentPort;
@@ -42,6 +43,7 @@ public class ImsCapaController {
     private final ImsFeatureGuard featureGuard;
     private final ImsCapaService capaService;
     private final WorkTaskService workTaskService;
+    private final ImsTaskOversight oversight;
     private final OrgUnitService orgUnitService;
     private final ImsDocumentLinkService linkService;
     private final ImsRecordEventService eventService;
@@ -55,6 +57,7 @@ public class ImsCapaController {
     public ImsCapaController(ImsFeatureGuard featureGuard,
                              ImsCapaService capaService,
                              WorkTaskService workTaskService,
+                             ImsTaskOversight oversight,
                              OrgUnitService orgUnitService,
                              ImsDocumentLinkService linkService,
                              ImsRecordEventService eventService,
@@ -67,6 +70,7 @@ public class ImsCapaController {
         this.featureGuard = featureGuard;
         this.capaService = capaService;
         this.workTaskService = workTaskService;
+        this.oversight = oversight;
         this.orgUnitService = orgUnitService;
         this.linkService = linkService;
         this.eventService = eventService;
@@ -149,6 +153,10 @@ public class ImsCapaController {
         model.addAttribute("actionCase", actionCase);
         model.addAttribute("rootCauses", capaService.listRootCauses(externalId, principal.getId()));
         model.addAttribute("tasks", workTaskService.listForSubject(ImsCapaService.SUBJECT_TYPE, actionCase.id()));
+        var waiting = workTaskService.pendingExtensions().stream()
+                .filter(e -> ImsCapaService.SUBJECT_TYPE.equals(e.task().subjectType()) && e.task().subjectId() == actionCase.id())
+                .toList();
+        model.addAttribute("extensionRequests", oversight.answerableBy(principal.getId(), waiting));
         model.addAttribute("assessments", capaService.listAssessments(externalId, principal.getId()));
         model.addAttribute("links", linkService.listForSubject(ImsCapaService.SUBJECT_TYPE, actionCase.id(), principal.getId()));
         model.addAttribute("events", eventService.historyOf(ImsCapaService.SUBJECT_TYPE, actionCase.id()));

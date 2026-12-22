@@ -294,6 +294,25 @@ public class ImsDocumentController {
         return "redirect:/ims/documents/" + externalId;
     }
 
+    @PreAuthorize("hasAuthority('IMS_DOCUMENT_MANAGE') || hasAuthority('IMS_DOCUMENT_PUBLISH') || hasAuthority('ADMIN')")
+    @PostMapping("/{externalId}/revisions/{revExternalId}/hand-over")
+    public String handOverDraft(@PathVariable("externalId") String externalId,
+                                @PathVariable("revExternalId") String revExternalId,
+                                @RequestParam("toUserId") int toUserId,
+                                @RequestParam("reason") String reason,
+                                @AuthenticationPrincipal UserDetailsImpl principal,
+                                RedirectAttributes flash) {
+        featureGuard.requireEnabled();
+        globalGeneralLogging.detail("hand draft over externalId=" + revExternalId + " toUserId=" + toUserId);
+        try {
+            documentService.handOverDraft(externalId, revExternalId, toUserId, reason, principal.getId());
+            flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.document.handedOver"));
+        } catch (RuntimeException e) {
+            flash.addFlashAttribute("imsError", messages.error(e));
+        }
+        return "redirect:/ims/documents/" + externalId;
+    }
+
     @PreAuthorize("hasAuthority('IMS_DOCUMENT_SUBMIT_DRAFT') || hasAuthority('IMS_DOCUMENT_MANAGE') || hasAuthority('IMS_DOCUMENT_PUBLISH') || hasAuthority('ADMIN')")
     @PostMapping("/{externalId}/revisions/{revExternalId}/send-to-ims")
     public String sendDraftToImsCheck(@PathVariable("externalId") String externalId,

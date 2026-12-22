@@ -192,6 +192,12 @@ public class NotificationService {
         if (!recipients.isEmpty()) retire(repository.pooledRequests(subjectType, subjectId, kind, recipients));
     }
 
+    /** One request told to several people, each under its key and their id: whoever answers it, it closes for all. */
+    @Transactional
+    public void retireRequestsStartingWith(String subjectType, int subjectId, NotificationKind kind, String keyPrefix) {
+        retire(repository.findBySubjectTypeAndSubjectIdAndKindAndDedupeKeyStartingWith(subjectType, subjectId, kind, keyPrefix));
+    }
+
     private void retire(List<Notification> notifications) {
         Instant now = Instant.now(clock);
         for (var notification : notifications) {

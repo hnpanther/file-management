@@ -81,6 +81,8 @@
         </section>
     </div>
 
+    <th:block th:replace="~{fragments.html :: ims-extension-requests(${extensionRequests}, ${'/ims/capa/' + actionCase.externalId()})}"></th:block>
+
     <section class="card mb-5">
         <div class="card-body">
             <h2 class="mb-3 text-base font-semibold">وظایف اقدام اصلاحی و صحه‌سنجی مستقل</h2>

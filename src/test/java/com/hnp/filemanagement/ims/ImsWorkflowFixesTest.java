@@ -777,6 +777,90 @@ class ImsWorkflowFixesTest extends DatabaseSupport {
     }
 
     @Test
+    @DisplayName("A draft whose author has left is handed to another, who corrects it, replaces its file and sends it on")
+    void draftIsHandedOver() throws Exception {
+        var sent = draft("Handed over");
+        documentService.sendDraftToImsCheck(sent.doc(), sent.rev(), null, regularAuthor.getId());
+        documentService.returnRevisionToDraft(sent.doc(), sent.rev(), "fix the table", imsManager1.getId());
+        User successor = author(unit.id());
+        long before = inactiveNotices(imsManager2.getId());
+        userService.changeEnabled(regularAuthor.getId(), 0, admin.getId());
+        entityManager.flush();
+        assertThat(inactiveNotices(imsManager2.getId())).isEqualTo(before + 1);
+        assertThatThrownBy(() -> documentService.updateDraftRevision(sent.doc(), sent.rev(), null, "x", successor.getId()))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+
+        String uri = "/ims/documents/" + sent.doc() + "/revisions/" + sent.rev() + "/hand-over";
+        var manager = user(principalOf(imsManager1, PermissionEnum.IMS_DOCUMENT_PAGE, PermissionEnum.IMS_DOCUMENT_MANAGE));
+        mockMvc.perform(get("/ims/documents/{id}", sent.doc()).with(manager)).andExpect(status().isOk())
+                .andExpect(content().string(containsString(uri)))
+                .andExpect(content().string(containsString("حساب نویسنده غیرفعال است")));
+        mockMvc.perform(post(uri).with(csrf()).with(user(principalOf(successor, PermissionEnum.IMS_DOCUMENT_SUBMIT_DRAFT)))
+                .param("toUserId", String.valueOf(successor.getId())).param("reason", "mine")).andExpect(status().isForbidden());
+        mockMvc.perform(post(uri).with(csrf()).with(manager).param("toUserId", String.valueOf(successor.getId()))
+                .param("reason", "the author left")).andExpect(flash().attributeExists("imsSuccess"));
+        entityManager.flush();
+        entityManager.clear();
+
+        // The task and what was to be corrected went with it, and the managers' warning is settled.
+        assertThat(documentService.listDocumentInboxItemsForUser(regularAuthor.getId())).isEmpty();
+        assertThat(documentService.listDocumentInboxItemsForUser(successor.getId())).singleElement()
+                .satisfies(item -> assertThat(item.description()).isEqualTo("fix the table"));
+        assertThat(notificationService.listForUser(imsManager2.getId(), false, 50))
+                .filteredOn(n -> n.kind().toString().equals("SYSTEM")).allSatisfy(n -> assertThat(n.linkUrl()).isNull());
+        mockMvc.perform(get("/ims/documents/{id}", sent.doc())
+                        .with(user(principalOf(successor, PermissionEnum.IMS_DOCUMENT_SUBMIT_DRAFT))))
+                .andExpect(content().string(containsString("update-draft"))).andExpect(content().string(not(containsString(uri))));
+
+        // The file the one before uploaded is the new author's to replace: it goes to the bin, not left beside the new one.
+        int old = documentService.listRevisions(sent.doc(), successor.getId()).getFirst().fileRef().fileInfoId();
+        documentService.updateDraftRevisionWithUpload(sent.doc(), sent.rev(), null, "two.docx",
+                DocxTemplateEngine.DOCX_CONTENT_TYPE, docx("v2"), "corrected", successor.getId());
+        entityManager.flush();
+        assertThat(documentService.listRevisions(sent.doc(), successor.getId()).getFirst().fileRef().fileInfoId()).isNotEqualTo(old);
+        assertThat(jdbc.queryForObject("SELECT f.path FROM file_info i JOIN folder f ON f.id = i.folder_id WHERE i.id = ?",
+                String.class, old)).startsWith("/0/");
+        documentService.sendDraftToImsCheck(sent.doc(), sent.rev(), null, successor.getId());
+        assertThat(documentService.listDocumentInboxItemsForUser(successor.getId())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("A draft is handed only to somebody who can finish it, only while it is a draft, and only by a coordinator")
+    void draftIsNotHandedToJustAnybody() {
+        var sent = draft("Refused");
+        int manager = imsManager1.getId();
+        User successor = author(unit.id());
+        refusedWith("ims.error.reasonRequired", () -> hand(sent, successor, " ", manager));
+        refusedWith("ims.error.handOver.sameAuthor", () -> hand(sent, regularAuthor, "r", manager));
+        // Holds the permission, in no unit of the document's.
+        refusedWith("ims.error.handOver.noAccess", () -> hand(sent, approver1A, "r", manager));
+        User reader = TestData.user();
+        reader.setRoles(Set.of(createRoleWithPermissions("IMS_READER_" + TestData.nextSequence(),
+                EnumSet.of(PermissionEnum.IMS_DOCUMENT_PAGE))));
+        reader.setOrgUnitId(unit.id());
+        userRepository.saveAndFlush(reader);
+        refusedWith("ims.error.handOver.mayNotDraft", () -> hand(sent, reader, "r", manager));
+        User gone = author(unit.id());
+        userService.changeEnabled(gone.getId(), 0, admin.getId());
+        entityManager.flush();
+        refusedWith("ims.error.handOver.inactive", () -> hand(sent, gone, "r", manager));
+        assertThatThrownBy(() -> hand(sent, successor, "r", regularAuthor.getId()))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+
+        documentService.sendDraftToImsCheck(sent.doc(), sent.rev(), null, regularAuthor.getId());
+        refusedWith("ims.error.handOver.notDraft", () -> hand(sent, successor, "r", manager));
+
+        // Returned to an author whose account was disabled meanwhile: the managers are told then.
+        userService.changeEnabled(regularAuthor.getId(), 0, admin.getId());
+        entityManager.flush();
+        long before = inactiveNotices(imsManager2.getId());
+        documentService.returnRevisionToDraft(sent.doc(), sent.rev(), "again", manager);
+        assertThat(inactiveNotices(imsManager2.getId())).isEqualTo(before + 1);
+        hand(sent, successor, "r", manager);
+        assertThat(documentService.listRevisions(sent.doc(), successor.getId()).getFirst().author()).isTrue();
+    }
+
+    @Test
     @DisplayName("With no IMS manager at all, the administrators are told of a draft that waits")
     void nobodyToCheck() {
         for (User manager : List.of(imsManager1, imsManager2)) {
@@ -983,6 +1067,17 @@ class ImsWorkflowFixesTest extends DatabaseSupport {
                 DocxTemplateEngine.DOCX_CONTENT_TYPE, docx("v1"), 12, ImsConfidentiality.ORDINARY, regularAuthor.getId());
         return new Sent(doc.externalId(),
                 documentService.listRevisions(doc.externalId(), regularAuthor.getId()).getFirst().externalId());
+    }
+
+    private void hand(Sent sent, User to, String reason, int by) {
+        documentService.handOverDraft(sent.doc(), sent.rev(), to.getId(), reason, by);
+    }
+
+    private User author(int unitId) {
+        User person = TestData.user();
+        person.setRoles(Set.of(roleRepository.findById(regularAuthor.getRoles().iterator().next().getId()).orElseThrow()));
+        person.setOrgUnitId(unitId);
+        return userRepository.saveAndFlush(person);
     }
 
     private Sent inReview(String title, List<ImsControlledDocumentService.ApproverSpec> route) {

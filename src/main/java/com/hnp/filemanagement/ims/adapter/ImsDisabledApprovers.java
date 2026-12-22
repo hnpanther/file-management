@@ -6,7 +6,7 @@ import com.hnp.filemanagement.ims.document.domain.ImsControlledDocumentService;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
-/** Tells the document managers, in the transaction that disables an account, of the decisions it was still to make. */
+/** Tells the document managers, in the transaction that disables an account, of the decisions and the drafts it leaves. */
 @Component
 public class ImsDisabledApprovers {
 
@@ -22,6 +22,7 @@ public class ImsDisabledApprovers {
     public void onDisabled(UserService.AccountDisabled event) {
         if (properties.enabled()) {
             documentService.approverDisabled(event.userId(), event.actorId());
+            documentService.authorDisabled(event.userId());
         }
     }
 }

@@ -79,7 +79,8 @@ public class ImsDocumentRevision extends AbstractEntity {
     @Column(name = "published_at")
     private Instant publishedAt;
 
-    @Column(name = "created_by_user_id", nullable = false, updatable = false)
+    /** The author: who made the draft, or whom it was handed over to since (the events say who, when and why). */
+    @Column(name = "created_by_user_id", nullable = false)
     private Integer createdByUserId;
 
     @Column(name = "created_at", nullable = false, updatable = false)
