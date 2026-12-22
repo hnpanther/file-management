@@ -44,6 +44,11 @@ automated verification at all (issues 36–38). Doing it first is what made the 
 files are in its `Documents`, and n8n writes them there. (2.16.0 from 2026-10-17, 2.15.0 from 2026-10-10;
 MySQL decommissioned 2026-09-30.)
 
+**Priority - the next thing to build** (set by the owner on 2026-12-22, not started): **the IMS lists paged by the
+database** ([8.24](#824-the-ims-lists-paged-by-the-database--priority-set-2026-12-22-not-started),
+[issue 131](issues.md#131-the-ims-lists-read-everything-they-may-show-and-cut-the-page-in-java--s2)). Today a page of 15
+documents reads every document of every unit. Before the old documents are imported in bulk.
+
 **Next: deploy 2.17.0 - folder classes** ([Phase 14](#phase-14--folder-classes-a-type-on-each-folder-and-access-by-type-2170-agreed-2026-10-17),
 [deployment.md](deployment.md#upgrading-from-2161-to-2170--folder-classes)): one migration (`V3.17`) that gives no
 folder a class, so nothing changes at the upgrade; then, on the running service, the classes defined, PartyCompany
@@ -2458,6 +2463,38 @@ exact revision of a document already stored here, reviewed and approved, the rep
 a case opened from the finding, its tasks done, verified and assessed effective, and the case closed - each step by
 the person whose step it is, within their scope, each in the record's history; and the rest of the application
 behaves exactly as before with IMS switched off.
+
+### 8.24 The IMS lists paged by the database — **priority, set 2026-12-22; not started**
+
+[Issue 131](issues.md#131-the-ims-lists-read-everything-they-may-show-and-cut-the-page-in-java--s2). The documents, the
+approved library, the CAPA cases and the audit programmes are read whole, and the reader's scope, the search, the order
+and the page are worked out in Java (`listVisible`, `listApprovedForViewer`, `ImsPagination.slice`). Nothing leaks; the
+cost of one page grows with every record of every unit. The files' lists already do it the other way: the query answers
+one page, the reader's scope in it.
+
+| Step | What | Schema |
+|---|---|---|
+| 1 | **The dashboard counts**: its figures are counted in SQL within the reader's scope, instead of reading every document and case. The smallest step, on a page opened often | none |
+| 2 | **The documents, the approved library and the CAPA cases**: units, confidentiality, status, search, order and page in one query with its count; the revision in force joined, not read for all | none expected |
+| 3 | **A document's own page**: `listRevisions` resolves the files of all its revisions together, not one by one | none |
+| 4 | **The audit programmes**, the same way - few of them, so less pressing | none expected |
+| 5 | **The search by folded keys**: code, title and unit name as the files' search does it (`SearchKey`, a trigram index), so that ی/ي and ک/ك are one letter here too | a migration: the key columns and their indexes |
+
+1 - 3 first, as one change; 4 and 5 after it.
+
+**The reader's scope is the part to be careful with.** It is `ImsScopeService`'s: own unit, the grants with what is below
+them, `IMS_COORDINATE`, the confidentiality clearances, and taking part in the record (a document's author or
+coordinator; a case's owner, or whoever opened it). Written as SQL it must admit exactly the same records: the units are
+matched in the query by path, never as a list of ids that grows (issue 114). The approved library ignores taking part.
+
+**Done when**
+
+* the old way and the new give the same records in the same order, page by page, for random units, grants, clearances
+  and participants (as `FolderClassAccessTest` does for folders);
+* the statements of each page are counted by a test, and do not grow with the records;
+* a `scale` test measures the lists and the dashboard over many documents and cases - the figures of today's way are
+  taken first, for what it gains is a guess until then;
+* the Excel exports go through the same queries: every row, the same scope and filters, and no page.
 
 ---
 

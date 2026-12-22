@@ -2477,7 +2477,8 @@ refused (`KEY_REQUIRED`) with the name it came with. `LoginLockoutTest`, `SignIn
 (`listVisible`, `listApprovedForViewer`) and the dashboard's figures. The documents and the cases
 are read whole from their tables and the reader's scope applied in Java too, so nothing leaks, and the cost grows with
 every record of every unit. `listRevisions` also resolves its files one revision at a time. It breaks the
-roadmap's rule on lists, and wants page queries with the search in them, and counts for the dashboard.
+roadmap's rule on lists, and wants page queries with the search in them, and counts for the dashboard. The next thing to
+build: [roadmap 8.24](roadmap.md#824-the-ims-lists-paged-by-the-database--priority-set-2026-12-22-not-started).
 
 ### 132. A request to extend a deadline waits with nobody able to answer it — **S2**
 
