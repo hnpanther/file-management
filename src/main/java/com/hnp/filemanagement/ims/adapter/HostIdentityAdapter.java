@@ -137,6 +137,11 @@ public class HostIdentityAdapter implements ImsIdentityPort {
     }
 
     @Override
+    public List<Integer> findActiveAdministratorIds() {
+        return userRepository.findEnabledHoldersOfRole(FixedRole.ADMIN.roleName());
+    }
+
+    @Override
     @Transactional
     public void setUserOrgUnit(int userId, Integer orgUnitId) {
         User user = userRepository.findById(userId)

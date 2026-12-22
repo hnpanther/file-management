@@ -57,6 +57,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -96,6 +97,9 @@ class ImsWorkflowFixesTest extends DatabaseSupport {
     @Autowired private RoleRepository roleRepository;
     @Autowired private PermissionRepository permissionRepository;
     @Autowired private EntityManager entityManager;
+    @Autowired private com.hnp.filemanagement.folder.domain.FileTreeService tree;
+    @Autowired private com.hnp.filemanagement.file.domain.ObsoleteRevisions obsoleteRevisions;
+    @Autowired private org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     private User admin;
     private User regularAuthor;
@@ -687,6 +691,330 @@ class ImsWorkflowFixesTest extends DatabaseSupport {
                 .filter(u -> u.id() == unit.id()).findFirst().orElseThrow();
         assertThat(after.supervisorUserId()).isNull();
         assertThat(after.members()).extracting(m -> m.id()).doesNotContain(regularAuthor.getId());
+    }
+
+    @Test
+    @DisplayName("The last approver cannot be removed - the review would be in nobody's inbox - but can be replaced")
+    void lastApproverStays() {
+        var sent = inReview("Last approver", List.of(spec(approver1A, 1), spec(approver1B, 1)));
+        String first = documentService.listPendingApprovalsForUser(approver1A.getId()).getFirst().stepExternalId();
+        String second = documentService.listPendingApprovalsForUser(approver1B.getId()).getFirst().stepExternalId();
+        documentService.removeApproverStep(sent.doc(), sent.rev(), first, "not needed", imsManager1.getId());
+
+        refusedWith("ims.error.lastApprover",
+                () -> documentService.removeApproverStep(sent.doc(), sent.rev(), second, "nor this one", imsManager1.getId()));
+
+        assertThat(documentService.listPendingApprovalsForUser(approver1B.getId())).hasSize(1);
+        documentService.replaceApproverStep(sent.doc(), sent.rev(), second, approver2A.getId(), "on leave", imsManager1.getId());
+        assertThat(workTaskService.countOpenInbox(approver2A.getId())).isOne();
+        assertThat(workTaskService.countOpenInbox(approver1B.getId())).isZero();
+    }
+
+    @Test
+    @DisplayName("An administrator deciding in an approver's place leaves them neither a task nor a live request")
+    void decidedInTheirPlace() {
+        for (boolean approved : new boolean[]{true, false}) {
+            var sent = inReview("In place " + approved, List.of(spec(approver1A, 1)));
+            assertThat(notificationService.unreadCount(approver1A.getId())).isOne();
+            String step = documentService.listPendingApprovalsForUser(approver1A.getId()).getFirst().stepExternalId();
+            documentService.decideApprovalStep(sent.doc(), sent.rev(), step, approved, "decided", admin.getId());
+
+            assertThat(documentService.listPendingApprovalsForUser(approver1A.getId())).isEmpty();
+            assertThat(workTaskService.countOpenInbox(approver1A.getId())).isZero();
+            assertThat(notificationService.unreadCount(approver1A.getId())).isZero();
+        }
+    }
+
+    @Test
+    @DisplayName("Sending a returned draft again closes the author's task and the notification of the return")
+    void returnIsSettledBySendingAgain() {
+        var sent = inReview("Returned", List.of(spec(approver1A, 1)));
+        int author = regularAuthor.getId();
+        documentService.returnRevisionToDraft(sent.doc(), sent.rev(), "add chapter 2", imsManager1.getId());
+        assertThat(workTaskService.countOpenInbox(author)).isOne();
+        assertThat(notificationService.unreadCount(author)).isOne();
+
+        documentService.sendDraftToImsCheck(sent.doc(), sent.rev(), null, author);
+
+        assertThat(workTaskService.countOpenInbox(author)).isZero();
+        assertThat(notificationService.unreadCount(author)).isZero();
+    }
+
+    @Test
+    @DisplayName("An approval withdrawn takes its signed copy with it")
+    void withdrawnApprovalHasNoSignedCopy() {
+        var sent = inReview("Signed", List.of(spec(approver1A, 1)));
+        approveAs(sent, approver1A);
+        documentService.generateSignedDocx(sent.doc(), sent.rev(), imsManager1.getId());
+        assertThat(documentService.listRevisions(sent.doc(), imsManager1.getId()).getFirst().signedFileRef()).isNotNull();
+
+        documentService.returnRevisionToDraft(sent.doc(), sent.rev(), "one more change", imsManager1.getId());
+
+        assertThat(documentService.listRevisions(sent.doc(), imsManager1.getId()).getFirst().signedFileRef()).isNull();
+    }
+
+    @Test
+    @DisplayName("The managers are told when an awaited approver's account is disabled, and when a stage reaches one")
+    void disabledApprover() {
+        var sent = inReview("Disabled", List.of(spec(approver1A, 1), spec(approver2A, 2)));
+        int manager = imsManager2.getId();
+        long before = inactiveNotices(manager);
+
+        // Not awaited yet: the second stage has not begun.
+        userService.changeEnabled(approver2A.getId(), 0, admin.getId());
+        assertThat(inactiveNotices(manager)).isEqualTo(before);
+        entityManager.flush();
+        approveAs(sent, approver1A);
+        assertThat(inactiveNotices(manager)).isEqualTo(before + 1);
+
+        var other = inReview("Disabled later", List.of(spec(approver1B, 1)));
+        userService.changeEnabled(approver1B.getId(), 0, admin.getId());
+        assertThat(inactiveNotices(manager)).isEqualTo(before + 2);
+        assertThat(notificationService.listForUser(manager, true, 50)).anySatisfy(n -> {
+            assertThat(n.kind().toString()).isEqualTo("SYSTEM");
+            assertThat(n.linkUrl()).isEqualTo("/ims/documents/" + other.doc());
+        });
+    }
+
+    @Test
+    @DisplayName("With no IMS manager at all, the administrators are told of a draft that waits")
+    void nobodyToCheck() {
+        for (User manager : List.of(imsManager1, imsManager2)) {
+            userService.changeEnabled(manager.getId(), 0, admin.getId());
+        }
+        // Whoever else a seeded role made a manager would be asked first.
+        for (int id : userRepository.findActiveUserIdsWithPermission(PermissionEnum.IMS_DOCUMENT_MANAGE, "ADMIN")) {
+            userService.changeEnabled(id, 0, admin.getId());
+        }
+        for (int id : userRepository.findActiveUserIdsWithPermission(PermissionEnum.IMS_DOCUMENT_PUBLISH, "ADMIN")) {
+            userService.changeEnabled(id, 0, admin.getId());
+        }
+        entityManager.flush();
+        var draft = draft("Nobody");
+        documentService.sendDraftToImsCheck(draft.doc(), draft.rev(), null, regularAuthor.getId());
+
+        assertThat(notificationService.listForUser(admin.getId(), true, 10)).singleElement()
+                .satisfies(n -> assertThat(n.linkUrl()).isEqualTo("/ims/documents/" + draft.doc()));
+    }
+
+    @Test
+    @DisplayName("A date still to come is refused for what is in force at once, and a withdrawn document is not withdrawn again")
+    void datesAndObsolescence() {
+        var sent = inReview("Dates", List.of(spec(approver1A, 1)));
+        approveAs(sent, approver1A);
+        var today = java.time.LocalDate.now();
+        refusedWith("ims.error.futureEffectiveDate",
+                () -> documentService.publishRevision(sent.doc(), sent.rev(), today.plusDays(2), imsManager1.getId()));
+        documentService.publishRevision(sent.doc(), sent.rev(), today.minusDays(3), imsManager1.getId());
+        refusedWith("ims.error.futureEffectiveDate", () -> legacy("OLD-1", "Rev-01", today.plusDays(2)));
+
+        documentService.markObsolete(sent.doc(), "replaced by another", imsManager1.getId());
+        refusedWith("ims.error.alreadyObsolete",
+                () -> documentService.markObsolete(sent.doc(), "again", imsManager1.getId()));
+    }
+
+    @Test
+    @DisplayName("The revision after a legacy Rev-05 is Rev-06; a label with no one number starts at the beginning")
+    void legacyNumbersGoOn() {
+        for (var expected : Map.of("Rev-05", "Rev-06", "ویرایش ۳", "Rev-04", "1402-05", "Rev-02").entrySet()) {
+            var doc = legacy("LEG-" + TestData.nextSequence(), expected.getKey(), null);
+            assertThat(documentService.addRevision(doc.externalId(), null, "next", admin.getId()).revisionLabel())
+                    .isEqualTo(expected.getValue());
+        }
+    }
+
+    @Test
+    @DisplayName("Who may only submit drafts opens the page of their own; who may only read the inbox decides from it")
+    void narrowRolesFinishTheirPart() throws Exception {
+        var sent = inReview("Narrow", List.of(spec(approver1A, 1)));
+        mockMvc.perform(get("/ims/documents/{id}", sent.doc())
+                        .with(user(principalOf(regularAuthor, PermissionEnum.IMS_DOCUMENT_SUBMIT_DRAFT))))
+                .andExpect(status().isOk());
+        String step = documentService.listPendingApprovalsForUser(approver1A.getId()).getFirst().stepExternalId();
+        String decide = "/ims/documents/" + sent.doc() + "/revisions/" + sent.rev() + "/approvers/" + step + "/decide";
+        // Another reader of an inbox is not the approver.
+        mockMvc.perform(post(decide).with(csrf()).param("approved", "true")
+                .with(user(principalOf(approver1B, PermissionEnum.IMS_INBOX_PAGE))));
+        assertThat(documentService.listPendingApprovalsForUser(approver1A.getId())).hasSize(1);
+        mockMvc.perform(post(decide).with(csrf()).param("approved", "true")
+                        .with(user(principalOf(approver1A, PermissionEnum.IMS_INBOX_PAGE))))
+                .andExpect(status().is3xxRedirection());
+        assertThat(documentService.listRevisions(sent.doc(), imsManager1.getId()).getFirst().status()).isEqualTo("APPROVED");
+    }
+
+    @Test
+    @DisplayName("A task's refusal is a message on the page, its state is in Persian, and no work goes to a disabled account")
+    void taskRefusalsAndLabels() throws Exception {
+        int executor = regularAuthor.getId();
+        var task = workTaskService.createTask("CAPA_CASE", 124, unit.id(), "CAPA_ACTION", "Own action",
+                "Personal task", executor, null, null, null, null, admin.getId());
+        var auth = user(principalOf(regularAuthor, PermissionEnum.IMS_INBOX_PAGE, PermissionEnum.IMS_TASK_ACTION,
+                PermissionEnum.IMS_DASHBOARD_PAGE));
+        String uri = "/ims/tasks/" + task.externalId();
+        mockMvc.perform(get("/ims/inbox").with(auth)).andExpect(content().string(containsString("اولویت متوسط")))
+                .andExpect(content().string(not(containsString(">OPEN<"))));
+        mockMvc.perform(get("/ims").with(auth)).andExpect(status().isOk())
+                .andExpect(content().string(containsString("/ims/inbox?task=" + task.externalId())));
+
+        userService.changeEnabled(approver2B.getId(), 0, admin.getId());
+        entityManager.flush();
+        mockMvc.perform(post(uri + "/delegate").with(csrf()).with(auth).param("toUserId", String.valueOf(approver2B.getId())))
+                .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("imsError"));
+        mockMvc.perform(post(uri + "/extend").with(csrf()).with(auth).param("newDueDate", "soon").param("reason", "x"))
+                .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("imsError"));
+
+        long before = notificationService.unreadCount(admin.getId());
+        mockMvc.perform(post(uri + "/submit").with(csrf()).with(auth)).andExpect(flash().attributeExists("imsSuccess"));
+        // No verifier was named: whoever gave the work hears that it is done.
+        assertThat(notificationService.unreadCount(admin.getId())).isEqualTo(before + 1);
+        for (String again : List.of("/submit", "/start")) {
+            mockMvc.perform(post(uri + again).with(csrf()).with(auth))
+                    .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("imsError"));
+        }
+    }
+
+    @Test
+    @DisplayName("The files of a superseded and of a withdrawn revision are found, and labelled; one in force is not")
+    void obsoleteFilesAreLabelled() throws Exception {
+        String token = "منسوخی" + TestData.nextSequence();
+        var sent = inReview(token, List.of(spec(approver1A, 1)));
+        approveAs(sent, approver1A);
+        documentService.publishRevision(sent.doc(), sent.rev(), null, true, imsManager1.getId());
+        var first = documentService.listRevisions(sent.doc(), imsManager1.getId()).getFirst();
+        String code = documentService.openDocument(sent.doc(), imsManager1.getId()).orElseThrow().code();
+        entityManager.flush();
+        entityManager.clear();
+        assertThat(labels(code)).hasSize(2).containsEntry(first.fileRef().fileInfoId(), false)
+                .containsEntry(first.signedFileRef().fileInfoId(), false);
+
+        // The second revision takes its place: the first one's file and signed copy both fall out of force.
+        var second = documentService.addRevisionWithUpload(sent.doc(), "two.docx", DocxTemplateEngine.DOCX_CONTENT_TYPE,
+                docx("v2"), "second", regularAuthor.getId());
+        entityManager.flush();
+        assertThat(labels(code)).containsEntry(first.fileRef().fileInfoId(), false);
+        var next = new Sent(sent.doc(), second.externalId());
+        documentService.sendDraftToImsCheck(next.doc(), next.rev(), null, regularAuthor.getId());
+        documentService.submitRevisionForReview(next.doc(), next.rev(), List.of(spec(approver1A, 1)), imsManager1.getId());
+        approveAs(next, approver1A);
+        documentService.publishRevision(next.doc(), next.rev(), null, imsManager1.getId());
+        entityManager.flush();
+        entityManager.clear();
+        assertThat(labels(code)).hasSize(3)
+                .containsEntry(first.fileRef().fileInfoId(), true)
+                .containsEntry(first.signedFileRef().fileInfoId(), true)
+                .containsEntry(second.fileRef().fileInfoId(), false);
+
+        documentService.markObsolete(sent.doc(), "withdrawn", imsManager1.getId());
+        entityManager.flush();
+        entityManager.clear();
+        assertThat(labels(code).values()).containsOnly(true);
+
+        var asAdmin = user(principalOf(admin, PermissionEnum.ADMIN));
+        assertThat(files.getPageFileInfo(10, 0, code, admin.getId()).content()).hasSize(3).allMatch(f -> f.isObsolete());
+        assertThat(tree.search(code, admin.getId())).hasSize(3).allMatch(hit -> hit.isObsolete());
+        mockMvc.perform(get("/files/file-info").param("search", code).with(asAdmin)).andExpect(status().isOk())
+                .andExpect(content().string(containsString("history-gone")));
+        mockMvc.perform(get("/files/file-info/{id}", first.fileRef().fileInfoId()).with(asAdmin)).andExpect(status().isOk())
+                .andExpect(content().string(containsString("history-gone")));
+    }
+
+    @Test
+    @DisplayName("A file another revision still uses is not labelled, whatever became of the first")
+    void fileStillInUseIsNotLabelled() {
+        var sent = inReview("Shared", List.of(spec(approver1A, 1)));
+        approveAs(sent, approver1A);
+        documentService.publishRevision(sent.doc(), sent.rev(), null, imsManager1.getId());
+        int details = documentService.listRevisions(sent.doc(), imsManager1.getId()).getFirst().fileRef().fileDetailsId();
+        var other = documentService.addRevision(sent.doc(), details, "same file", admin.getId());
+        assertThat(other.fileRef().fileDetailsId()).isEqualTo(details);
+        entityManager.flush();
+        jdbc.update("UPDATE ims_document_revision SET status = 'SUPERSEDED' WHERE external_id = ?", sent.rev());
+        assertThat(obsoleteRevisions.amongRevisions(List.of(details))).isEmpty();
+        jdbc.update("UPDATE ims_document_revision SET status = 'OBSOLETE' WHERE external_id = ?", other.externalId());
+        assertThat(obsoleteRevisions.amongRevisions(List.of(details))).containsExactly(details);
+    }
+
+    @Test
+    @DisplayName("Documents are listed newest first unless asked otherwise, and the pager keeps what was chosen")
+    void documentOrderAndPager() throws Exception {
+        String token = "ORD" + TestData.nextSequence();
+        var a = draft(token + " ب").doc();
+        var b = draft(token + " پ").doc();
+        var c = draft(token + " آ").doc();
+        assertThat(documentOrder(token, null)).containsExactly(c, b, a);
+        assertThat(documentOrder(token, "oldest")).containsExactly(a, b, c);
+        assertThat(documentOrder(token, "code")).containsExactly(a, b, c);
+        assertThat(documentOrder(token, "title")).containsExactly(c, a, b);
+        assertThat(documentOrder(token, "nonsense")).containsExactly(c, b, a);
+
+        mockMvc.perform(get("/ims/documents").param("q", token).param("status", "DRAFT").param("sort", "oldest")
+                        .param("unitId", String.valueOf(unit.id())).param("size", "1")
+                        .with(user(principalOf(imsManager1, PermissionEnum.IMS_DOCUMENT_PAGE))))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("page=2&amp;size=1&amp;status=DRAFT&amp;unitId=" + unit.id() + "&amp;sort=oldest")));
+    }
+
+    private List<String> documentOrder(String token, String sort) throws Exception {
+        var request = get("/ims/documents").param("q", token)
+                .with(user(principalOf(imsManager1, PermissionEnum.IMS_DOCUMENT_PAGE)));
+        if (sort != null) {
+            request.param("sort", sort);
+        }
+        @SuppressWarnings("unchecked")
+        var shown = (List<ImsControlledDocumentService.ControlledDocumentDTO>) mockMvc.perform(request)
+                .andExpect(status().isOk()).andReturn().getModelAndView().getModel().get("documents");
+        return shown.stream().map(ImsControlledDocumentService.ControlledDocumentDTO::externalId).toList();
+    }
+
+    /** What the explorer's search says of the files of this code: the file's id, and whether it is labelled. */
+    private Map<Integer, Boolean> labels(String code) {
+        return explorer.search(code, null, 0, 50, admin.getId()).hits().stream()
+                .collect(java.util.stream.Collectors.toMap(hit -> hit.file().id(), hit -> hit.file().obsolete()));
+    }
+
+    private record Sent(String doc, String rev) {}
+
+    private byte[] docx(String text) {
+        return docxTemplateEngine.createSimpleRtlDocx("Test", text, Map.of(), null, null);
+    }
+
+    private Sent draft(String title) {
+        var doc = documentService.createWithUpload("WI", null, title, unit.id(), "one.docx",
+                DocxTemplateEngine.DOCX_CONTENT_TYPE, docx("v1"), 12, ImsConfidentiality.ORDINARY, regularAuthor.getId());
+        return new Sent(doc.externalId(),
+                documentService.listRevisions(doc.externalId(), regularAuthor.getId()).getFirst().externalId());
+    }
+
+    private Sent inReview(String title, List<ImsControlledDocumentService.ApproverSpec> route) {
+        Sent sent = draft(title);
+        documentService.sendDraftToImsCheck(sent.doc(), sent.rev(), null, regularAuthor.getId());
+        documentService.submitRevisionForReview(sent.doc(), sent.rev(), route, imsManager1.getId());
+        return sent;
+    }
+
+    private static ImsControlledDocumentService.ApproverSpec spec(User approver, int stage) {
+        return new ImsControlledDocumentService.ApproverSpec(approver.getId(), "stage " + stage, stage, "ALL");
+    }
+
+    private void approveAs(Sent sent, User approver) {
+        String step = documentService.listPendingApprovalsForUser(approver.getId()).stream()
+                .filter(p -> p.revisionExternalId().equals(sent.rev())).findFirst().orElseThrow().stepExternalId();
+        documentService.decideApprovalStep(sent.doc(), sent.rev(), step, true, "ok", approver.getId());
+    }
+
+    private ImsControlledDocumentService.ControlledDocumentDTO legacy(String code, String label, java.time.LocalDate from) {
+        return documentService.registerLegacyEffectiveDocument("WI", code, "Legacy", unit.id(), label, from, 12,
+                ImsConfidentiality.ORDINARY, "old.docx", DocxTemplateEngine.DOCX_CONTENT_TYPE, docx("old"), admin.getId());
+    }
+
+    private long inactiveNotices(int userId) {
+        return notificationService.listForUser(userId, false, 200).stream()
+                .filter(n -> n.kind().toString().equals("SYSTEM")).count();
+    }
+
+    private static void refusedWith(String code, org.assertj.core.api.ThrowableAssert.ThrowingCallable call) {
+        assertThatThrownBy(call).isInstanceOfSatisfying(InvalidDataException.class,
+                e -> assertThat(e.getMessageCode()).contains(code));
     }
 
     private Role createRoleWithPermissions(String name, Set<PermissionEnum> perms) {

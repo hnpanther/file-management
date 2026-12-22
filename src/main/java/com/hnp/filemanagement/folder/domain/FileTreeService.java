@@ -3,6 +3,7 @@ package com.hnp.filemanagement.folder.domain;
 import com.hnp.filemanagement.folder.domain.TreeNodeDTO.NodeType;
 import com.hnp.filemanagement.file.domain.FileDetails;
 import com.hnp.filemanagement.file.domain.FileInfo;
+import com.hnp.filemanagement.file.domain.ObsoleteRevisions;
 import com.hnp.filemanagement.shared.exception.InvalidDataException;
 import com.hnp.filemanagement.file.persistence.FileInfoRepository;
 import com.hnp.filemanagement.shared.util.SearchKey;
@@ -19,6 +20,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -44,15 +46,18 @@ public class FileTreeService {
     private final FolderAccessService folderAccessService;
     private final FolderService folderService;
     private final FolderLevelService folderLevelService;
+    private final ObsoleteRevisions obsoleteRevisions;
 
     public FileTreeService(FileInfoRepository fileInfoRepository,
                            FolderAccessService folderAccessService,
                            FolderService folderService,
-                           FolderLevelService folderLevelService) {
+                           FolderLevelService folderLevelService,
+                           ObsoleteRevisions obsoleteRevisions) {
         this.fileInfoRepository = fileInfoRepository;
         this.folderAccessService = folderAccessService;
         this.folderService = folderService;
         this.folderLevelService = folderLevelService;
+        this.obsoleteRevisions = obsoleteRevisions;
     }
 
     /** Top level of the tree for one person: the top-level folders they may either read or walk through. */
@@ -186,16 +191,19 @@ public class FileTreeService {
                 .toList();
         Map<Integer, List<Folder>> ancestry = folderService.ancestryOf(
                 hits.stream().map(FileInfo::getFolder).toList());
+        Set<Integer> obsolete = obsoleteRevisions.amongFiles(hits.stream().map(FileInfo::getId).toList());
         return hits.stream()
-                .map(fileInfo -> toSearchHit(fileInfo, ancestry.get(fileInfo.getFolder().getId())))
+                .map(fileInfo -> toSearchHit(fileInfo, ancestry.get(fileInfo.getFolder().getId()),
+                        obsolete.contains(fileInfo.getId())))
                 .toList();
     }
 
-    private TreeSearchHitDTO toSearchHit(FileInfo fileInfo, List<Folder> ancestry) {
+    private TreeSearchHitDTO toSearchHit(FileInfo fileInfo, List<Folder> ancestry, boolean obsolete) {
         TreeSearchHitDTO hit = new TreeSearchHitDTO();
         hit.setFileId(fileInfo.getId());
         hit.setFileName(fileInfo.getFileName());
         hit.setFileTitle(fileInfo.getDescription());
+        hit.setObsolete(obsolete);
         hit.setFolderIds(ancestry.stream().map(Folder::getId).toList());
         hit.setFolderTitles(ancestry.stream()
                 .map(f -> f.getDisplayName() == null || f.getDisplayName().isBlank() ? f.getName() : f.getDisplayName())

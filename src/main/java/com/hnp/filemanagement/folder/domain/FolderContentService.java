@@ -6,6 +6,8 @@ import com.hnp.filemanagement.folder.domain.FolderContentDTO.FolderRef;
 import com.hnp.filemanagement.folder.domain.FolderContentDTO.PageInfo;
 import com.hnp.filemanagement.file.domain.FileDetails;
 import com.hnp.filemanagement.file.domain.FileInfo;
+import com.hnp.filemanagement.file.domain.FileOrder;
+import com.hnp.filemanagement.file.domain.ObsoleteRevisions;
 import com.hnp.filemanagement.shared.exception.InvalidDataException;
 import com.hnp.filemanagement.folder.persistence.ChildCount;
 import com.hnp.filemanagement.file.persistence.FileDetailsRepository;
@@ -77,6 +79,7 @@ public class FolderContentService {
     private final FolderLevelService folderLevelService;
     private final FolderSearchRepository folderSearchRepository;
     private final FolderContentReadingRepository contentReadingRepository;
+    private final ObsoleteRevisions obsoleteRevisions;
 
     public FolderContentService(FolderRepository folderRepository,
                                 FileInfoRepository fileInfoRepository,
@@ -86,7 +89,8 @@ public class FolderContentService {
                                 FolderQuotaService folderQuotaService,
                                 FolderLevelService folderLevelService,
                                 FolderSearchRepository folderSearchRepository,
-                                FolderContentReadingRepository contentReadingRepository) {
+                                FolderContentReadingRepository contentReadingRepository,
+                                ObsoleteRevisions obsoleteRevisions) {
         this.folderRepository = folderRepository;
         this.fileInfoRepository = fileInfoRepository;
         this.fileDetailsRepository = fileDetailsRepository;
@@ -96,6 +100,7 @@ public class FolderContentService {
         this.folderLevelService = folderLevelService;
         this.folderSearchRepository = folderSearchRepository;
         this.contentReadingRepository = contentReadingRepository;
+        this.obsoleteRevisions = obsoleteRevisions;
     }
 
     /**
@@ -230,9 +235,15 @@ public class FolderContentService {
      * @throws InvalidDataException  if the scope id names no folder
      */
     public FolderSearchDTO search(String query, Integer folderId, int page, int size, int principalId) {
+        return search(query, folderId, FileOrder.NEWEST, page, size, principalId);
+    }
+
+    /** {@link #search(String, Integer, int, int, int)}, in the order the reader chose. */
+    public FolderSearchDTO search(String query, Integer folderId, FileOrder order, int page, int size, int principalId) {
         FolderAccess access = folderAccessService.accessFor(principalId);
         Folder scope = folderId == null ? null : resolve(folderId, access);
-        PageRequest pageRequest = pageRequest(page, size, DEFAULT_SEARCH_PAGE_SIZE);
+        PageRequest pageRequest = PageRequest.of(PageRequests.number(page),
+                PageRequests.size(size, DEFAULT_SEARCH_PAGE_SIZE), order.sort());
 
         String term = SearchTerms.blankToNull(query);
         if (term == null) {
@@ -348,17 +359,16 @@ public class FolderContentService {
     private Page<FileInfo> matches(Integer id, String key, String pathPrefix, FolderReadScope readScope,
                                    PageRequest pageRequest) {
         String term = nothingIfEmpty(key);
-        // The queries define the exact order (exact-id match first, then fileName ASC, id ASC - issue 129).
-        PageRequest unsorted = PageRequest.of(pageRequest.getPageNumber(), pageRequest.getPageSize());
+        // The queries put an exact id first (issue 129); the page request's order follows.
         if (readScope.unrestricted()) {
-            return fileInfoRepository.searchFilesUnder(id, term, pathPrefix, unsorted);
+            return fileInfoRepository.searchFilesUnder(id, term, pathPrefix, pageRequest);
         }
         if (readScope.nothing()) {
             // The answer is already known.
-            return Page.empty(unsorted);
+            return Page.empty(pageRequest);
         }
         return fileInfoRepository.searchFilesUnderReadable(id, term, pathPrefix, readScope.userId(),
-                readScope.apiKeyId(), unsorted);
+                readScope.apiKeyId(), pageRequest);
     }
 
     /**
@@ -383,12 +393,13 @@ public class FolderContentService {
         }
         Map<Integer, List<FolderRef>> breadcrumbs = breadcrumbsFor(foldersById.values());
         Map<Integer, List<FileDetails>> latestByFile = latestVersionsOf(files);
+        Set<Integer> obsolete = obsoleteAmong(latestByFile);
 
         List<FolderSearchDTO.Hit> hits = new ArrayList<>();
         for (FileInfo file : files) {
             Folder folder = file.getFolder();
             hits.add(new FolderSearchDTO.Hit(
-                    toEntry(file, latestByFile.getOrDefault(file.getId(), List.of())),
+                    toEntry(file, latestByFile.getOrDefault(file.getId(), List.of()), obsolete),
                     refOf(folder),
                     breadcrumbs.getOrDefault(folder.getId(), List.of())));
         }
@@ -556,9 +567,10 @@ public class FolderContentService {
             return List.of();
         }
         Map<Integer, List<FileDetails>> latestByFile = latestVersionsOf(files);
+        Set<Integer> obsolete = obsoleteAmong(latestByFile);
 
         return files.stream()
-                .map(file -> toEntry(file, latestByFile.getOrDefault(file.getId(), List.of())))
+                .map(file -> toEntry(file, latestByFile.getOrDefault(file.getId(), List.of()), obsolete))
                 .toList();
     }
 
@@ -569,7 +581,13 @@ public class FolderContentService {
                 .collect(Collectors.groupingBy(details -> details.getFileInfo().getId()));
     }
 
-    private static FileEntry toEntry(FileInfo file, List<FileDetails> latestVersion) {
+    /** Of the revisions on the page, those no longer in force - one query, whatever the page holds (issue 134). */
+    private Set<Integer> obsoleteAmong(Map<Integer, List<FileDetails>> latestByFile) {
+        return obsoleteRevisions.amongRevisions(latestByFile.values().stream()
+                .flatMap(List::stream).map(FileDetails::getId).toList());
+    }
+
+    private static FileEntry toEntry(FileInfo file, List<FileDetails> latestVersion, Set<Integer> obsolete) {
         List<String> formats = latestVersion.stream()
                 .map(FileDetails::getFileExtension)
                 .distinct()
@@ -596,7 +614,8 @@ public class FolderContentService {
                 size,
                 file.getCreatedAt(),
                 latest == null ? null : latest.getId(),
-                latest == null ? null : latest.getFileExtension());
+                latest == null ? null : latest.getFileExtension(),
+                latestVersion.stream().map(FileDetails::getId).anyMatch(obsolete::contains));
     }
 
     /** Which of a version's formats was uploaded last: creation time, then id for a tie. */

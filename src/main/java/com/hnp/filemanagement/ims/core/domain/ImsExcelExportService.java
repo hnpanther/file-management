@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.ims.core.domain;
 
+import com.hnp.filemanagement.ims.document.domain.ImsDocumentOrder;
 import com.hnp.filemanagement.ims.audit.domain.ImsAuditService;
 import com.hnp.filemanagement.ims.capa.domain.ImsCapaService;
 import com.hnp.filemanagement.ims.core.web.ImsPagination;
@@ -59,11 +60,13 @@ public class ImsExcelExportService {
         this.jalaliDate = jalaliDate;
     }
 
-    public byte[] exportControlledDocuments(int principalId, String q, String status, Integer unitId) {
+    public byte[] exportControlledDocuments(int principalId, String q, String status, Integer unitId,
+                                            ImsDocumentOrder order) {
         List<ImsControlledDocumentService.ControlledDocumentDTO> items = documentService.listVisible(principalId).stream()
                 .filter(d -> status == null || status.isBlank() || status.equalsIgnoreCase(d.status()))
                 .filter(d -> unitId == null || unitId.equals(d.ownerUnitId()))
                 .filter(d -> ImsPagination.matches(q, d.code(), d.title(), d.ownerUnitName(), d.documentType(), d.status()))
+                .sorted(order.byRegistration())
                 .toList();
 
         List<String> headers = List.of("کد یکتا", "نوع سند", "عنوان سند", "واحد مالک",
@@ -79,7 +82,7 @@ public class ImsExcelExportService {
     }
 
     public byte[] exportApprovedDocuments(int principalId, Integer unitId, boolean allUnits,
-                                          String documentType, String q) {
+                                          String documentType, String q, ImsDocumentOrder order) {
         Integer userUnitId = identityPort.findUser(principalId).map(ImsIdentityPort.UserSummary::orgUnitId).orElse(null);
         boolean isAdminOrManager = identityPort.isAdmin(principalId)
                 || identityPort.hasAuthority(principalId, "IMS_DOCUMENT_MANAGE")
@@ -89,7 +92,8 @@ public class ImsExcelExportService {
             effectiveUnitFilter = userUnitId;
         }
         List<ImsControlledDocumentService.ControlledDocumentDTO> items =
-                documentService.listApprovedForViewer(principalId, effectiveUnitFilter, documentType, q);
+                documentService.listApprovedForViewer(principalId, effectiveUnitFilter, documentType, q).stream()
+                        .sorted(order.byEffect()).toList();
 
         List<String> headers = List.of("کد یکتا", "نوع سند", "عنوان سند", "واحد مالک",
                 "نسخه نافذ", "تاریخ نفوذ", "بازنگری بعدی", "دارای نسخه امضاشده");

@@ -81,6 +81,9 @@ public class UserService {
     private final UserHomeService userHomeService;
     public record RolesChanged(int userId, int actorId) {}
 
+    /** An account that could act was disabled: whoever waits for this person has to know. */
+    public record AccountDisabled(int userId, int actorId) {}
+
     private final ApplicationEventPublisher events;
     private final ActiveUserSessions activeUserSessions;
     private final PasswordPolicyService passwordPolicyService;
@@ -320,7 +323,11 @@ public class UserService {
         if (enabled == 0 && roleService.isAdministrator(userId)) {
             requireAnotherAdministrator(user);
         }
+        boolean disabledNow = enabled == 0 && Integer.valueOf(1).equals(user.getEnabled());
         user.setEnabled(enabled);
+        if (disabledNow) {
+            events.publishEvent(new AccountDisabled(userId, principalId));
+        }
 
         int endedSessions = enabled == 0 ? activeUserSessions.endSessionsOf(userId, user.getUsername()) : 0;
 

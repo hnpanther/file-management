@@ -212,8 +212,8 @@ class ListQueryCountTest extends DatabaseSupport {
         }
 
         int adminId = admin.getId();
-        // Fixed statements: file+folder+creator, role/access check, revisions page, count (no N+1 per revision).
-        FileService.FileRevisionsPage page0 = statements(4, () -> fileService.getFileInfoPage(created.getFileInfoId(), 0, adminId));
+        // Fixed statements: file+folder+creator, role/access check, revisions page, count which are no longer in force (no N+1 per revision).
+        FileService.FileRevisionsPage page0 = statements(5, () -> fileService.getFileInfoPage(created.getFileInfoId(), 0, adminId));
         assertThat(page0.revisions().content()).hasSize(20);
         assertThat(page0.revisions().totalElements()).isEqualTo(22);
         assertThat(page0.currentRevision().getVersion()).isEqualTo(22);

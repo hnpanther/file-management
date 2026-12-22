@@ -128,6 +128,10 @@ Before creating controlled documents or uploading audit evidence, an administrat
 * When a new controlled document or revision file is uploaded in `DRAFT` status, `DmsDocumentAdapter` sets `file_info.search_hidden = true`.
 * Both DMS file search (`FileInfoRepository.search*`) and PostgreSQL full-text content search (`PostgresContentSearch`) filter `search_hidden = FALSE`, so draft / unapproved IMS documents never leak into general DMS search results.
 * When a revision is published to `EFFECTIVE`, `ImsControlledDocumentService.publishRevision` flips `search_hidden = false` on both the published file and its signed Word copy, making them immediately discoverable in DMS search and `/ims/approved-documents`.
+* A file whose revisions are all `SUPERSEDED` or `OBSOLETE`, its signed copy too, is still found and carries «منسوخ» there
+  (`ImsObsoleteRevisions`, issue 134) - with the module switched off as well.
+* The lists of documents and the approved library come newest first (by registration, and by the date in force); the order
+  can be chosen, and the pager and the Excel file keep it with the other filters.
 * **Draft File Replacement:** While a revision is in `DRAFT`, only the revision author can update the title, change summary, and/or upload a replacement file. A replacement creates a new file. Only a hidden single-revision file matching the author, managed folder and generated draft name can move to the Recycle Bin. The adapter checks remaining IMS links, including audit evidence and forms. A linked file keeps its own search visibility. An initial revision link requires its parent file ID and read access.
 
 ---
@@ -158,15 +162,23 @@ DRAFT ──▶ PENDING_IMS_CHECK ──▶ IN_REVIEW (Stage 1 ──▶ Stage 2
      stage supporting multiple approvers and per-stage `ALL` / `ANY` rule) — closing the pooled `DOCUMENT_IMS_CHECK`
      tasks for all IMS Managers and activating Stage 1 approvers.
    * Direct approval during `PENDING_IMS_CHECK` is refused. A coordinator must assign at least one reviewer
-     before launching a cycle. Removing all reviewers does not allow a coordinator to approve an empty cycle.
-     The existing administrative exception for an empty `IN_REVIEW` cycle is restricted to `ADMIN`.
+     before launching a cycle, and the last reviewer cannot be removed: the review would be in nobody's inbox.
+     Replace them, or return the revision to `DRAFT`. Only `ADMIN` may launch a cycle with no reviewer and approve it.
 4. Once all approval stages complete, the revision moves to `APPROVED` (not yet `EFFECTIVE`), and **every active IMS
    non-admin publisher** (`IMS_DOCUMENT_PUBLISH`) receives a `DOCUMENT_FINALIZE` task in their Task Inbox plus
    a notification. When any IMS Manager finalizes (`publishRevision` → `EFFECTIVE`), all pooled `DOCUMENT_FINALIZE`
    tasks close automatically and the document becomes searchable and active.
+5. The date it takes effect is today or earlier: a published revision is in force at once, and supersedes the one before
+   it at once, so a date still to come is refused. Publish it on that day.
 
 ### Access, inbox and recovery
 
+* **Nobody waits unheard.** With no active IMS manager (or no publisher), the administrators are notified of the draft (or
+  of the approved revision). When an awaited approver's account is disabled, or a stage reaches one who already is, the
+  managers are notified, once each: replace them, or the review stands still. When an administrator decides in an
+  approver's place, the approver's task and notification close. The verifier named for a CAPA action must hold
+  `IMS_CAPA_VERIFY` - nobody else could verify it; with none named, whoever gave the work is told that it is done.
+* The approver needs only the inbox page to decide, and the author of a draft only `IMS_DOCUMENT_SUBMIT_DRAFT` to open it.
 * The configured IMS root and all descendants are read-only through the ordinary DMS, including for administrators. Use the IMS upload and revision workflows. Moving or deleting an ancestor of the protected tree is also blocked.
 * Approved document filters list the member’s unit and units covered by role grants. Registration and audit programme pickers use membership and write grants. The confidentiality check still applies. The document manager’s register is separate from the approved library.
 * An assigned approver can open the assigned revision from the inbox without a unit grant. Reassignment, skipping or returning to draft ends this exception. The inbox shows up to 100 personal review, return, handoff and publication actions. Links require current access. Standalone task submissions and verifications have a separate history.
@@ -194,7 +206,7 @@ When the IMS Manager submits a `DRAFT` revision to `IN_REVIEW`, they choose:
 3. **Mid-Cycle Governance (Employee Departure / Return / Re-work):**
    * **Searchable Approver Picker (`GET /ims/users/search?q=...`):** Approvers can be searched live by **personnel code** (`personelCode`), **full name**, or **username**.
    * **Replace Approver:** Any `PENDING`, `WAITING`, or `RETURNED` step can be replaced mid-cycle with a mandatory reason; the original row stays in history as `REPLACED`, its task is cancelled, and a replacement step is created in the same stage with the same `stageRule` and active/waiting state.
-   * **Remove Approver:** Any `PENDING`, `WAITING`, or `RETURNED` step can be removed with a mandatory reason; removing the final blocker automatically evaluates and advances the stage.
+   * **Remove Approver:** Any `PENDING`, `WAITING`, or `RETURNED` step can be removed with a mandatory reason; removing the final blocker automatically evaluates and advances the stage. The last one in the cycle can only be replaced.
    * **Add Approver:** Additional approvers can be added to any stage mid-cycle.
    * **Return Feedback & Re-submission:** An approver can return a revision with mandatory comments; the IMS Manager can return the revision to `DRAFT` (cancelling open `PENDING`/`WAITING` steps), allow edits/file replacement, and re-submit into `reviewCycle + 1`.
 4. **Word (`.docx`) Electronic Signature Stamping (Apache POI):**

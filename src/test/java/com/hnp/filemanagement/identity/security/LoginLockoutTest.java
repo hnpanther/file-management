@@ -26,6 +26,7 @@ import static org.springframework.security.test.web.servlet.response.SecurityMoc
 import static org.springframework.security.test.web.servlet.response.SecurityMockMvcResultMatchers.unauthenticated;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -112,20 +113,30 @@ class LoginLockoutTest extends DatabaseSupport {
     }
 
     @Test
-    @DisplayName("HTTP Basic on the API counts with the form: failures on either lock both, and the API answers 401")
-    void theApiSharesTheCount() throws Exception {
-        mockMvc.perform(get("/api/v1/files/health-test").with(httpBasic(username, PASSWORD)))
-                // Signed in: refused only for want of API_HEALTH_TEST - a 403, not a 401.
+    @DisplayName("the network drive's password counts with the form: failures on either lock both")
+    void theDriveSharesTheCount() throws Exception {
+        mockMvc.perform(get("/dav/").with(httpBasic(username, PASSWORD)))
+                // Signed in: refused only for want of WEBDAV_ACCESS - a 403, not a 401.
                 .andExpect(status().isForbidden());
 
         mockMvc.perform(formLogin("/login").user(username).password("wrong")).andExpect(redirectedUrl("/login?error"));
         for (int i = 0; i < 2; i++) {
-            mockMvc.perform(get("/api/v1/files/health-test").with(httpBasic(username, "wrong")))
-                    .andExpect(status().isUnauthorized());
+            mockMvc.perform(get("/dav/").with(httpBasic(username, "wrong"))).andExpect(status().isUnauthorized());
         }
-        mockMvc.perform(get("/api/v1/files/health-test").with(httpBasic(username, PASSWORD)))
-                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/dav/").with(httpBasic(username, PASSWORD))).andExpect(status().isUnauthorized());
         mockMvc.perform(formLogin("/login").user(username).password(PASSWORD)).andExpect(redirectedUrl("/login?locked"));
+    }
+
+    @Test
+    @DisplayName("the API takes no password: a right one is a 401, and wrong ones there lock nobody out of the form")
+    void theApiTakesNoPassword() throws Exception {
+        mockMvc.perform(get("/api/v1/files/health-test").with(httpBasic(username, PASSWORD)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string("WWW-Authenticate", "Bearer realm=\"file-management\""));
+        for (int i = 0; i < 5; i++) {
+            mockMvc.perform(get("/api/v2/any").with(httpBasic(username, "wrong"))).andExpect(status().isUnauthorized());
+        }
+        mockMvc.perform(formLogin("/login").user(username).password(PASSWORD)).andExpect(redirectedUrl("/"));
     }
 
     @Test

@@ -62,7 +62,11 @@
                         <template x-for="hit in searchResults" :key="hit.fileId">
                             <li class="border-b border-ink-100 px-3 py-2 last:border-0 hover:bg-ink-50">
                                 <button type="button" class="w-full text-start" @click="revealHit(hit)">
-                                    <span class="technical block" x-text="hit.fileName"></span>
+                                    <span class="block">
+                                        <span class="technical" x-text="hit.fileName"></span>
+                                        <span class="badge history-gone" x-show="hit.obsolete" x-cloak
+                                              th:title="#{file.obsolete.hint}" th:text="#{file.obsolete}">منسوخ</span>
+                                    </span>
                                     <span class="block text-xs text-ink-400"
                                           x-text="hit.folderTitles.join(' ◂ ')"></span>
                                 </button>

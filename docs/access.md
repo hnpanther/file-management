@@ -51,7 +51,6 @@ A few further gates sit beside these two and narrow, never widen:
 | **A person** | the sign-in form (local password or Active Directory) | their roles | their own grants, their roles' folder grants, their roles' class grants |
 | **An administrator** (holds the role `ADMIN`) | the same | `ADMIN` holds every permission, and the `ADMIN` authority passes every `@PreAuthorize` | **none needed**: unrestricted - no grant is read |
 | **An API key** (`fmk_…` Bearer for v1/v2, or an S3 key) | its secret | its own (the v1 file authorities, `API_KEY`) | **the key's own folder grants only** - never its creator's, never a class grant, never the administrator bypass |
-| **The v1 machine account** (the PL/SQL clients' shared user) | HTTP Basic | its roles, like a person | its roles' grants, like a person |
 | **Nobody** (not signed in) | - | - | only the public files page (if the setting allows) and a share link's own revision |
 
 A request made with an API key **runs as the key's creator** for the record - `action_history`, the file history,

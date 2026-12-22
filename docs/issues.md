@@ -2467,6 +2467,10 @@ These were found and left.
 knows the temporary one. Left because it is the owner's decision: an integration that signs in with such an account
 stops at once.
 
+**Fixed** (2026-12-22), and further than the title: `/api/**` takes an API key and no password at all, so there is no
+password there to be temporary, guessed or shared. S3 took keys only from the start. A password offered is recorded as
+refused (`KEY_REQUIRED`) with the name it came with. `LoginLockoutTest`, `SignInHistoryTest`, `RestContractTest`.
+
 ### 131. The IMS lists read everything they may show and cut the page in Java — **S2**
 
 `ImsPagination.slice` pages a list already in memory: the documents, audits, CAPA cases, the approved library
@@ -2491,6 +2495,10 @@ Draft IMS files are hidden from the general search; a file whose revision is `SU
 it, so a reader of the folder can open an old procedure and take it for the one in force. To hide or to label them is
 the owner's decision.
 
+**Fixed** (2026-12-22): labelled, and still found - «منسوخ» in the explorer, the tree, the file list, the public files,
+the content search and on the file's page. `ObsoleteRevisions` is the files' question, `ImsObsoleteRevisions` its
+answer: one query per page. A file another revision still uses is not labelled. `ImsWorkflowFixesTest`.
+
 ### 135. Persian sentences in Java again — **S3**
 
 [Issue 26](#26-persian-ui-strings-hardcoded-in-java--s3) moved them to `messages.properties`; later work wrote new ones: about 280
@@ -2501,3 +2509,15 @@ Some are refusals, some are text stored with a record (a notification's title, a
 
 `AccessReportService.listFolderOptions` stops at 500 rows and does not say so; past that a folder cannot be chosen from
 the list. The `folderChooser` component, which the folder webhooks page uses now, reads one level at a time.
+
+### 137. A draft whose author has left can be corrected by nobody — **S3**
+
+Only its author edits a `DRAFT` revision (`updateDraftRevisionInternal`), an administrator included in "nobody": they may
+send it on, not change it. When the author's account is disabled the draft can only be sent as it is or the whole
+document withdrawn. Until a draft can be handed to somebody else: switch the account on for as long as it takes.
+
+### 138. A name with a NUL character took the other sign-in records of its batch with it — **S3**
+
+`SignInRecorder` writes in batches, and PostgreSQL refuses a NUL in a text: one request with such a user name, from
+anybody, and the sign-ins recorded beside it were lost. **Fixed** (2026-12-22): it is taken out before the write.
+`SignInHistoryTest`.

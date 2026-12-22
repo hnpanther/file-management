@@ -136,7 +136,7 @@ public enum PermissionGroup {
             SAVE_UPDATED_API_KEY, REVOKE_API_KEY, API_KEY_ACTIVITY_PAGE, VIEW_API_DOCS, RENEW_API_KEY,
             REISSUE_API_KEY),
 
-    /** The v1 API an integration (the PL/SQL clients) signs in to with a password. */
+    /** The v1 API: held by every API key, and of no use to a person - the API takes keys only (issue 130). */
     API_V1(API_HEALTH_TEST, API_SAVE_NEW_FILE, API_DELETE_FILE_DETAILS, API_DOWNLOAD_FILE,
             API_GET_METADATA, API_SET_METADATA, API_SEARCH_METADATA, API_SEARCH_FILE_CONTENTS),
 

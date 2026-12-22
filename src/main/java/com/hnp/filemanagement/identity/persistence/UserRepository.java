@@ -101,6 +101,12 @@ public interface UserRepository extends JpaRepository<User, Integer> {
             """)
     long countEnabledHoldersOfRoleOtherThan(@Param("roleName") String roleName, @Param("userId") int userId);
 
+    @Query("""
+            SELECT DISTINCT u.id FROM User u JOIN u.roles r
+            WHERE UPPER(r.roleName) = UPPER(:roleName) AND u.enabled = 1 ORDER BY u.id
+            """)
+    List<Integer> findEnabledHoldersOfRole(@Param("roleName") String roleName);
+
     List<User> findByEnabledOrderByUsernameAsc(int enabled);
 
     List<User> findByEnabledAndOrgUnitIdOrderByUsernameAsc(int enabled, Integer orgUnitId);

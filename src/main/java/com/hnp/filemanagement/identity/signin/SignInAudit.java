@@ -25,12 +25,12 @@ import java.util.List;
 /**
  * Where the moments of signing in and out become {@link SignInEvent}s (2.17.1): each says who, from where, with
  * which browser, through which channel - and nothing more. The hooks that call it are the places Spring Security
- * decides: {@code LockoutAuthenticationManager} for every refusal (the form's and the v1 API's password alike),
+ * decides: {@code LockoutAuthenticationManager} for every refusal (the form's and the network drive's alike),
  * the form's success handler, the sign-out handler, {@code ActiveUserSessions} for a session ended, and the
  * session's own end, below, for one that timed out.
  *
- * <p>A successful call of the v1 API's password is not an event: every request is one, and what it did is in the
- * download and action records. A key's calls are not either - a key is not signed in with.
+ * <p>A key's successful calls are not events - a key is not signed in with, and what it did is in the download and
+ * action records; a refused one is, and so is a password offered to the API, which takes keys only (issue 130).
  */
 @Component
 public class SignInAudit {
@@ -69,6 +69,12 @@ public class SignInAudit {
     public void keyRefused(HttpServletRequest request, Channel channel, String keyId, Reason reason) {
         recorder.record(Kind.SIGN_IN_FAILED, channel, keyId, request == null ? null : request.getRemoteAddr(),
                 request == null ? null : browserOf(request), reason == null ? Reason.OTHER : reason, null);
+    }
+
+    /** A user name and password offered to {@code /api/**}, which takes an API key only: refused without being checked. */
+    public void passwordNotTaken(HttpServletRequest request, String username) {
+        recorder.record(Kind.SIGN_IN_FAILED, Channel.API, username, request.getRemoteAddr(), browserOf(request),
+                Reason.KEY_REQUIRED, null);
     }
 
     /** A person signed out - asked before the session goes. */

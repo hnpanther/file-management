@@ -49,7 +49,11 @@
                 <dl class="metadata-grid">
                     <div>
                         <dt th:text="#{field.fileTitle}"></dt>
-                        <dd class="technical" dir="auto" th:text="${file.getFileName()}"></dd>
+                        <dd dir="auto">
+                            <span class="technical" th:text="${file.getFileName()}"></span>
+                            <span th:if="${file.isObsolete()}" class="badge history-gone" id="file-obsolete"
+                                  th:title="#{file.obsolete.hint}" th:text="#{file.obsolete}">منسوخ</span>
+                        </dd>
                     </div>
                     <div>
                         <dt th:text="#{field.state}"></dt>
@@ -270,7 +274,11 @@
                     <div class="revision-heading">
                         <span class="format-mark technical" dir="ltr" th:text="${fd.getFileExtension()}"></span>
                         <div class="min-w-0">
-                            <h3 class="technical break-words" dir="auto" th:text="${fd.getFileName()}"></h3>
+                            <h3 class="technical break-words" dir="auto">
+                                <span th:text="${fd.getFileName()}"></span>
+                                <span th:if="${fd.isObsolete()}" class="badge history-gone" th:title="#{file.obsolete.hint}"
+                                      th:text="#{file.obsolete}">منسوخ</span>
+                            </h3>
                             <div class="flex flex-wrap gap-2 mt-1 text-xs text-ink-500">
                                 <span>
                                     <span th:text="#{field.version}"></span>

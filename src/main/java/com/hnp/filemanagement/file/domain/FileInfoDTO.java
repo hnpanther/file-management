@@ -59,6 +59,9 @@ public class FileInfoDTO {
 
     private Integer state;
     private Integer enabled;
+
+    /** Whether the latest version is no longer in force ({@link ObsoleteRevisions}); set for the lists and the file page. */
+    private boolean obsolete;
     private Instant createdAt;
     private String createdBy;
 

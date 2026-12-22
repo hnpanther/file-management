@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.ims.document.web;
 
+import com.hnp.filemanagement.ims.document.domain.ImsDocumentOrder;
 import com.hnp.filemanagement.identity.security.UserDetailsImpl;
 import com.hnp.filemanagement.ims.ImsFeatureGuard;
 import com.hnp.filemanagement.ims.core.domain.ImsExcelExportService;
@@ -48,10 +49,11 @@ public class ImsApprovedDocumentsController {
                                               @RequestParam(name = "allUnits", defaultValue = "false") boolean allUnits,
                                               @RequestParam(name = "documentType", required = false) String documentType,
                                               @RequestParam(name = "q", required = false) String q,
+                                              @RequestParam(name = "sort", required = false) String sort,
                                               @AuthenticationPrincipal UserDetailsImpl principal) {
         featureGuard.requireEnabled();
         return ExcelWorkbookBuilder.toResponse(
-                excelExportService.exportApprovedDocuments(principal.getId(), unitId, allUnits, documentType, q),
+                excelExportService.exportApprovedDocuments(principal.getId(), unitId, allUnits, documentType, q, ImsDocumentOrder.of(sort)),
                 "ims-approved-documents.xlsx");
     }
 
@@ -61,6 +63,7 @@ public class ImsApprovedDocumentsController {
                        @RequestParam(name = "allUnits", defaultValue = "false") boolean allUnits,
                        @RequestParam(name = "documentType", required = false) String documentType,
                        @RequestParam(name = "q", required = false) String q,
+                       @RequestParam(name = "sort", required = false) String sort,
                        @RequestParam(name = "page", defaultValue = "1") int page,
                        @RequestParam(name = "size", defaultValue = "15") int size,
                        @AuthenticationPrincipal UserDetailsImpl principal,
@@ -78,8 +81,10 @@ public class ImsApprovedDocumentsController {
             effectiveUnitFilter = userUnitId;
         }
 
+        ImsDocumentOrder order = ImsDocumentOrder.of(sort);
         List<ImsControlledDocumentService.ControlledDocumentDTO> all =
-                documentService.listApprovedForViewer(uid, effectiveUnitFilter, documentType, q);
+                documentService.listApprovedForViewer(uid, effectiveUnitFilter, documentType, q).stream()
+                        .sorted(order.byEffect()).toList();
         ImsPagination.PageSlice<ImsControlledDocumentService.ControlledDocumentDTO> slice =
                 ImsPagination.slice(all, page, size);
 
@@ -91,6 +96,9 @@ public class ImsApprovedDocumentsController {
         model.addAttribute("selectedType", documentType == null ? "" : documentType);
         model.addAttribute("q", q == null ? "" : q);
         model.addAttribute("allUnits", allUnits);
+        model.addAttribute("sort", order.key());
+        model.addAttribute("pageQuery", ImsPagination.query("unitId", unitId, "allUnits", allUnits,
+                "documentType", documentType, "sort", order.key()));
         return "ims/approved-documents.html";
     }
 }

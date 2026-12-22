@@ -7,6 +7,8 @@ import com.hnp.filemanagement.ims.core.domain.ImsConfidentiality;
 import com.hnp.filemanagement.ims.core.domain.ImsScopeService;
 import com.hnp.filemanagement.ims.port.ImsIdentityPort;
 import com.hnp.filemanagement.shared.web.GlobalGeneralLogging;
+import com.hnp.filemanagement.shared.exception.BusinessException;
+import com.hnp.filemanagement.shared.exception.InvalidDataException;
 import com.hnp.filemanagement.shared.web.UiMessages;
 import com.hnp.filemanagement.task.domain.WorkTaskDTO;
 import com.hnp.filemanagement.task.domain.WorkTaskService;
@@ -22,6 +24,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 
 /**
  * Task execution, verification (with ISO verifier independence), deadline extensions, and
@@ -66,8 +69,12 @@ public class ImsTaskController {
                         RedirectAttributes flash) {
         featureGuard.requireEnabled();
         globalGeneralLogging.detail("start work task externalId=" + externalId);
-        workTaskService.startTask(externalId, principal.getId(), identityPort.isAdmin(principal.getId()));
-        flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.task.started"));
+        try {
+            workTaskService.startTask(externalId, principal.getId(), identityPort.isAdmin(principal.getId()));
+            flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.task.started"));
+        } catch (InvalidDataException | BusinessException e) {
+            flash.addFlashAttribute("imsError", messages.error(e));
+        }
         return safeRedirect(returnTo);
     }
 
@@ -80,9 +87,13 @@ public class ImsTaskController {
                          RedirectAttributes flash) {
         featureGuard.requireEnabled();
         globalGeneralLogging.detail("submit work task externalId=" + externalId);
-        workTaskService.submitTask(externalId, note, safeReturnUrl(returnTo),
-                principal.getId(), identityPort.isAdmin(principal.getId()));
-        flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.task.submitted"));
+        try {
+            workTaskService.submitTask(externalId, note, safeReturnUrl(returnTo),
+                    principal.getId(), identityPort.isAdmin(principal.getId()));
+            flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.task.submitted"));
+        } catch (InvalidDataException | BusinessException e) {
+            flash.addFlashAttribute("imsError", messages.error(e));
+        }
         return safeRedirect(returnTo);
     }
 
@@ -123,12 +134,16 @@ public class ImsTaskController {
                          RedirectAttributes flash) {
         featureGuard.requireEnabled();
         globalGeneralLogging.detail("extend work task externalId=" + externalId);
-        Instant due = LocalDate.parse(newDueDate).atTime(23, 59).atZone(clock.getZone()).toInstant();
-        boolean autoApprove = oversees(workTaskService.getByExternalId(externalId), principal.getId());
-        workTaskService.requestExtension(externalId, due, reason, autoApprove, principal.getId());
-        flash.addFlashAttribute("imsSuccess", autoApprove
-                ? messages.get("ims.flash.task.extended")
-                : messages.get("ims.flash.task.extensionRequested"));
+        try {
+            Instant due = LocalDate.parse(newDueDate).atTime(23, 59).atZone(clock.getZone()).toInstant();
+            boolean autoApprove = oversees(workTaskService.getByExternalId(externalId), principal.getId());
+            workTaskService.requestExtension(externalId, due, reason, autoApprove, principal.getId());
+            flash.addFlashAttribute("imsSuccess", autoApprove
+                    ? messages.get("ims.flash.task.extended")
+                    : messages.get("ims.flash.task.extensionRequested"));
+        } catch (InvalidDataException | BusinessException | DateTimeParseException e) {
+            flash.addFlashAttribute("imsError", messages.error(e));
+        }
         return safeRedirect(returnTo);
     }
 
@@ -155,9 +170,13 @@ public class ImsTaskController {
                            RedirectAttributes flash) {
         featureGuard.requireEnabled();
         globalGeneralLogging.detail("delegate work task externalId=" + externalId + " toUserId=" + toUserId);
-        workTaskService.delegateTask(externalId, toUserId, reason,
-                principal.getId(), identityPort.isAdmin(principal.getId()));
-        flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.task.delegated"));
+        try {
+            workTaskService.delegateTask(externalId, toUserId, reason,
+                    principal.getId(), identityPort.isAdmin(principal.getId()));
+            flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.task.delegated"));
+        } catch (InvalidDataException | BusinessException e) {
+            flash.addFlashAttribute("imsError", messages.error(e));
+        }
         return safeRedirect(returnTo);
     }
 

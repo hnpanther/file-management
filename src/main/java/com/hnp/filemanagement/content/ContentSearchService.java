@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.content;
 
+import com.hnp.filemanagement.file.domain.ObsoleteRevisions;
 import com.hnp.filemanagement.folder.domain.Folder;
 import com.hnp.filemanagement.folder.domain.FolderAccessService;
 import com.hnp.filemanagement.folder.domain.FolderKind;
@@ -103,10 +104,10 @@ public class ContentSearchService {
 
     /**
      * A revision found: the trail of folders it is in, the pages it matched on and how many more,
-     * and what its metadata holds for the keys asked.
+     * what its metadata holds for the keys asked, and whether it is no longer in force ({@link ObsoleteRevisions}).
      */
     public record Result(ContentSearch.Hit hit, List<String> trail, List<PageMatch> pages, int morePages,
-                         List<MetadataValue> metadata) {
+                         List<MetadataValue> metadata, boolean obsolete) {
     }
 
     /**
@@ -131,10 +132,12 @@ public class ContentSearchService {
     private final Clock clock;
     private final FolderTrails folderTrails;
     private final FolderSearchRepository folderSearch;
+    private final ObsoleteRevisions obsoleteRevisions;
 
     public ContentSearchService(ContentSearch search, FolderAccessService folderAccessService,
                                 FolderRepository folderRepository, FolderTrails folderTrails, FolderSearchRepository folderSearch,
-                                MetadataRules metadataRules, ContentSearchProperties properties, Clock clock) {
+                                MetadataRules metadataRules, ContentSearchProperties properties, Clock clock,
+                                ObsoleteRevisions obsoleteRevisions) {
         this.search = search;
         this.folderAccessService = folderAccessService;
         this.folderRepository = folderRepository;
@@ -143,6 +146,7 @@ public class ContentSearchService {
         this.metadataRules = metadataRules;
         this.properties = properties;
         this.clock = clock;
+        this.obsoleteRevisions = obsoleteRevisions;
     }
 
     /** Whether the search is switched on - the page and the menu ask. */
@@ -185,6 +189,8 @@ public class ContentSearchService {
                 : Map.of();
         FolderTrails.Names names = folderTrails.of(hits.stream().map(ContentSearch.Hit::folderPath).toList());
 
+        Set<Integer> obsolete = obsoleteRevisions.amongRevisions(hits.stream().map(ContentSearch.Hit::fileDetailsId).toList());
+
         List<Result> results = new ArrayList<>(hits.size());
         for (ContentSearch.Hit hit : hits) {
             List<PageMatch> matches = new ArrayList<>();
@@ -197,7 +203,7 @@ public class ContentSearchService {
                 }
             }
             results.add(new Result(hit, names.trail(hit.folderPath()), matches, Math.max(0, hit.pages() - matches.size()),
-                    metadataShown(hit.metadata(), criteria.askedKeys())));
+                    metadataShown(hit.metadata(), criteria.askedKeys()), obsolete.contains(hit.fileDetailsId())));
         }
         boolean limited = hits.stream().anyMatch(ContentSearch.Hit::limited);
         return new Results(results, number, rows, hasNext, limited);

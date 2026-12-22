@@ -87,7 +87,7 @@ com.hnp.filemanagement
 Inside a feature, `domain/` holds the entities, the services, their DTOs and the feature's mapper;
 `persistence/` the repositories; `web/` what serves HTTP - a `*Controller` returns a Thymeleaf view
 name, a `*Resource` is REST for the pages' own AJAX (session, CSRF) and a `*Api` is REST for
-machines (HTTP Basic or an API key, stateless). A change to how revisions work stays in `file/`.
+machines (an API key, stateless). A change to how revisions work stays in `file/`.
 One feature may call another's services; business logic stays in services, never in a
 controller.
 
@@ -681,7 +681,7 @@ There are four parallel HTTP surfaces over the same services:
 |---|---|---|---|---|
 | `*Controller` | `/files`, `/users`, `/roles`, `/api-keys`, `/settings/upload`, `/settings/content-kinds`, `/settings/tag-groups`, `/settings/general`, `/files/explorer`, `/` | Thymeleaf view names | form login, session | the UI |
 | `*Resource` | `/resource/**` | JSON (`ApiResult` or a DTO) | form login, session, CSRF | AJAX called by the pages themselves |
-| `FileApi` | `/api/v1/files` | JSON | HTTP Basic, stateless | external integrations (the shared machine account) |
+| `FileApi` | `/api/v1/files` | JSON | an API key, stateless | external integrations |
 | `ObjectStoreApi` | `/api/v2/{bucket}` | JSON, S3-style | `Authorization: Bearer fmk_…` (an API key), stateless | external integrations, scoped to folders |
 
 The v2 surface is described by an OpenAPI document at `/api-docs/v2-object-store` and a Swagger
@@ -732,8 +732,8 @@ source of truth:
 | — (`InvalidParameter`) | 400 | a path variable or query parameter will not convert |
 | — (`Unexpected`) | 500 | anything else; the message is generic |
 
-Authentication is the one answer that does not come from this advice. `/api/**` is HTTP Basic and a
-missing or wrong credential is a **401** carrying `WWW-Authenticate`, produced by an explicit entry
+Authentication is the one answer that does not come from this advice. `/api/**` takes an API key and a
+missing or wrong one is a **401** carrying `WWW-Authenticate`, produced by an explicit entry
 point on that chain. It used to be `302 Location: /login`: `BasicAuthenticationEntryPoint` reports
 with `sendError`, whose ERROR dispatch re-entered the filter chains as `/error` — which no longer
 matches `/api/**`, so the session chain answered with a redirect. Since `GET /login` returns 200,
@@ -806,7 +806,7 @@ document, so a browser navigation still lands on a page.
 </details>
 
 <details>
-<summary>REST — /api/v1/files (HTTP Basic)</summary>
+<summary>REST — /api/v1/files (an API key)</summary>
 
 | Method | Path | Permission |
 |---|---|---|
@@ -834,8 +834,7 @@ Every v1 download says which revision it served - `X-File-External-Id`, `X-File-
 `HEAD` answers those alone, with the stored size as `Content-Length`, without opening the file
 (Spring would otherwise run the `GET` and read the whole file to discard it). **The client-facing guide is [api-v1.md](api-v1.md).** Both deletes are judged on the file's own folder
 (`requireWriteAccess` on the `FileInfo`), the same way a download and a new version are. The
-whole group accepts either credential: the shared account's Basic password, or a Bearer API key,
-which reaches its own folders only.
+whole group takes a Bearer API key, which reaches its own folders only, and no password.
 
 </details>
 
@@ -882,11 +881,10 @@ the folder from environment variables and never holds a credential in the file.
   permits `/actuator/health`, `/actuator/health/**` and `/actuator/info` and refuses everything else
   under `/actuator` whether or not it is exposed (roadmap 9.5).
 * **`@Order(1)` `apiSecurityFilterChain`** — `securityMatcher("/api/**")`, CSRF off, CORS off,
-  `SessionCreationPolicy.STATELESS`. `ApiKeyAuthenticationFilter` runs before
-  `BasicAuthenticationFilter`: a request carrying `Authorization: Bearer fmk_…` is resolved through
+  `SessionCreationPolicy.STATELESS`. `ApiKeyAuthenticationFilter` is the only way in (issue 130): a request carrying `Authorization: Bearer fmk_…` is resolved through
   `ApiKeyService.authenticate` (hash comparison, enabled, not revoked, not expired) into a principal
-  whose `id` is the key's creator and whose `apiKeyId` is set; one carrying Basic credentials goes
-  to `httpBasic()` as before; one carrying neither, or a refused credential, gets the chain's single
+  whose `id` is the key's creator and whose `apiKeyId` is set; a password is not compared, only recorded
+  as refused (`SignInAudit.passwordNotTaken`); anything but a good key gets the chain's single
   401 entry point. The filter never writes a response of its own.
 * **`@Order(2)` `securityFilterChain`** — everything else. CSRF **on** (all AJAX templates read
   `_csrf` / `_csrf_header` from `<meta>` tags and set the header), form login at `/login`,
@@ -919,8 +917,8 @@ the folder from environment variables and never holds a credential in the file.
 `2` = Active Directory only. `UserDetailsServiceImpl` refuses `loginType != 0 && != 1`; the AD
 provider refuses `loginType != 0 && != 2`.
 
-**Wrong passwords are counted** (2.7.4, issue 105): the manager both chains use is the built one
-wrapped in `LockoutAuthenticationManager`, so the form and HTTP Basic share `LoginAttempts` - after
+**Wrong passwords are counted** (2.7.4, issue 105): the manager the form and the drive use is the built one
+wrapped in `LockoutAuthenticationManager`, so the form and the drive's HTTP Basic share `LoginAttempts` - after
 `filemanagement.auth.lockout.max-failed-attempts` (5) wrong passwords in a row a username is refused
 for `lock-minutes` (15), the right password included, before any provider is asked. Counted by the
 name typed (no account needed, so a lock reveals no names), only for `BadCredentialsException`, in
@@ -1017,8 +1015,8 @@ user see *this* folder". Both must pass.
   lock people out before their roles have grants; a key is created with its grants, so its scope
   applies whether the flag is on or off. Since 1.2.0 a key also holds the three v1 file
   authorities (`API_SAVE_NEW_FILE`, `API_DELETE_FILE_DETAILS`, `API_DOWNLOAD_FILE`), so an
-  integration may use the v1 id routes with a key instead of the shared account's password and
-  reach exactly what it would reach on v2.
+  integration uses the v1 id routes with a key and
+  reaches exactly what it would reach on v2.
 * **Readable and traversable are different.** A grant can sit in the middle of the tree, and the
   holder has no right to the folders above it — but hiding those would leave no route down to what
   they do have. So an ancestor of a grant is shown and can be opened, revealing only the branch that
@@ -1555,7 +1553,7 @@ generates the unique ones, so a test overrides only what it is actually about.
 | `file/domain/FileHistoryServiceTest`, `FileHistoryFolderAccessTest`, `file/web/FileHistoryPageTest` | one event per change, in its transaction, outliving the file; the pages behind their permissions, under folder access, in a fixed number of statements |
 | `file/web/DownloadRecordingTest`, `DownloadRecordingResilienceTest`, `DownloadRecordingDisabledTest`, `DownloadClientAddressTest`, `DownloadAuditTest`, `file/domain/DownloadRecorderTest`, `FileDownloadServiceTest` | every way out records one row with its person, key, link and address; a `HEAD`, a later range and a repeat do not; a database hanging and then down costs twenty downloads nothing; `X-Forwarded-For` through the real server; the pages, folder access, a fixed number of statements, the retention (2.7.0) |
 | `storage/S3StorageWriterTest`, `S3StorageSweeperTest`, `S3ChecksumBackfillTest` | every case of the filesystem's storage tests, again on the s3 backend |
-| `EndpointGuardTest`, `ForeignKeyIndexTest`, `PageQueryCountTest`, `identity/security/LoginLockoutTest`, `SecurityHeadersTest` | every handler guarded but the seven open on purpose; every foreign key indexed; the busy pages a fixed number of statements; wrong passwords locking a name on the form and HTTP Basic alike; the protective headers (2.7.4, issues 105-108) |
+| `EndpointGuardTest`, `ForeignKeyIndexTest`, `PageQueryCountTest`, `identity/security/LoginLockoutTest`, `SecurityHeadersTest` | every handler guarded but the seven open on purpose; every foreign key indexed; the busy pages a fixed number of statements; wrong passwords locking a name on the form and the drive alike, and `/api/**` taking none; the protective headers (2.7.4, issues 105-108) |
 | `storage/CopyableStoreContractTest` (both stores), `storage/copy/StorageCopyTest`, `StorageCopyCommandTest` | a copy that leaves the verified object or nothing; every scenario of the cut-over and the way back on real rows and SeaweedFS - passes, damaged and missing sources, a wrong object, rows deleted meanwhile, the prune's guards, a stop and a resume; the command's refusals (2.8.0) |
 | `identity/security/LoginAttemptsTest`, `identity/web/SignInLockPageTest` | what the lock keeps per name - addresses, refusals, expiry - and the locked sign-ins page: its permissions, ADMIN unlocked by ADMIN only, each unlock recorded, one statement a page (2.7.5) |
 | `identity/web/OnlineUsersPageTest`, `identity/security/SignInOriginTest`, `TrackedSessionRegistryTest`, `identity/domain/BrowserNamesTest` | who is signed in (2.16.0): each session with its origin and browser and never its id; one ended, or all of a person's, the next request sent to `/login?expired` (a script a 401); the session asking kept; an administrator's ended by an administrator only; each end recorded; a real form sign-in on a real port registered with its address and browser |

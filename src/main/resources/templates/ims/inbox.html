@@ -108,8 +108,8 @@
                         <div class="min-w-0 flex-1">
                             <div class="flex flex-wrap items-center gap-2">
                                 <span class="badge" th:classappend="${t.status().name() == 'VERIFIED'} ? 'badge-success' : (${t.overdue()} ? 'badge-danger' : '')"
-                                      th:text="${t.status()}"></span>
-                                <span class="badge" th:text="${t.priority()}"></span>
+                                      th:text="${#messages.msg('ims.taskState.' + t.status().name())}"></span>
+                                <span class="badge" th:text="${#messages.msg('ims.taskPriority.' + t.priority().name())}"></span>
                                 <span th:if="${t.overdue()}" class="badge badge-danger">گذشته از مهلت</span>
                                 <h2 class="text-sm font-semibold text-ink-900">
                                     <a th:href="@{/ims/inbox(task=${t.externalId()})}" th:text="${t.title()}"></a>
@@ -153,7 +153,7 @@
                             <input type="text" name="reason" required class="form-control !w-44 !py-1 text-xs" placeholder="دلیل تمدید">
                             <button type="submit" class="btn btn-sm btn-outline-secondary">ثبت تمدید</button>
                         </form>
-                        <form th:action="@{/ims/tasks/{id}/delegate(id=${t.externalId()})}" method="post" class="flex flex-wrap items-center gap-2">
+                        <form th:if="${t.status().name() != 'SUBMITTED'}" th:action="@{/ims/tasks/{id}/delegate(id=${t.externalId()})}" method="post" class="flex flex-wrap items-center gap-2">
                             <span class="text-xs font-medium text-ink-600">تفویض:</span>
                             <select name="toUserId" class="form-control !w-44 !py-1 text-xs" required>
                                 <option th:each="u : ${users}" th:value="${u.id()}" th:text="${u.displayLabel()}"></option>

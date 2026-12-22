@@ -1,5 +1,7 @@
 package com.hnp.filemanagement.ims.core.web;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 /**
@@ -32,6 +34,21 @@ public final class ImsPagination {
         int to = Math.min(from + size, totalItems);
         List<T> items = (all == null || from >= totalItems) ? List.of() : all.subList(from, to);
         return new PageSlice<>(items, page, size, totalItems, totalPages, page > 1, page < totalPages);
+    }
+
+    /**
+     * The filters a list was asked with, for the links of its pager ({@code &name=value...}, encoded): without
+     * them the next page was the next page of everything. A part that is empty is left out.
+     */
+    public static String query(Object... namesAndValues) {
+        StringBuilder query = new StringBuilder();
+        for (int i = 0; i < namesAndValues.length; i += 2) {
+            String value = namesAndValues[i + 1] == null ? "" : namesAndValues[i + 1].toString();
+            if (!value.isBlank()) {
+                query.append('&').append(namesAndValues[i]).append('=').append(URLEncoder.encode(value, StandardCharsets.UTF_8));
+            }
+        }
+        return query.toString();
     }
 
     public static boolean matches(String query, String... fields) {

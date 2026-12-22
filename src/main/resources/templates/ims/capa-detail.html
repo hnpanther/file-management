@@ -117,14 +117,14 @@
                     <td th:text="${t.assigneeName()}"></td>
                     <td th:text="${t.verifierName()}"></td>
                     <td class="technical text-xs" dir="ltr" th:text="${@jalali.format(t.currentDueAt())}"></td>
-                    <td><span class="badge" th:classappend="${t.status().name() == 'VERIFIED'} ? 'badge-success' : ''" th:text="${t.status()}"></span></td>
+                    <td><span class="badge" th:classappend="${t.status().name() == 'VERIFIED'} ? 'badge-success' : ''" th:text="${#messages.msg('ims.taskState.' + t.status().name())}"></span></td>
                     <td>
-                        <form th:if="${t.status().name() == 'OPEN' or t.status().name() == 'IN_PROGRESS' or t.status().name() == 'RETURNED'}"
+                        <form th:if="${(t.status().name() == 'OPEN' or t.status().name() == 'IN_PROGRESS' or t.status().name() == 'RETURNED') and (viewerAdmin or t.assigneeUserId() == currentUserId)}"
                               th:action="@{/ims/tasks/{id}/submit(id=${t.externalId()})}" method="post" class="inline">
                             <input type="hidden" name="returnTo" th:value="${'/ims/capa/' + actionCase.externalId()}">
                             <button type="submit" class="btn btn-sm btn-outline-secondary">ثبت انجام</button>
                         </form>
-                        <form th:if="${t.status().name() == 'SUBMITTED'}"
+                        <form th:if="${t.status().name() == 'SUBMITTED' and (viewerAdmin or t.verifierUserId() == null or t.verifierUserId() == currentUserId)}"
                               sec:authorize="hasAuthority('IMS_CAPA_VERIFY') || hasAuthority('ADMIN')"
                               th:action="@{/ims/tasks/{id}/verify(id=${t.externalId()})}" method="post" class="inline">
                             <input type="hidden" name="returnTo" th:value="${'/ims/capa/' + actionCase.externalId()}">

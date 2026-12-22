@@ -89,10 +89,12 @@ public class ContentSearchController {
         model.addAttribute("visibility", chosenVisibility);
         model.addAttribute("source", chosenSource);
         model.addAttribute("all", allVersions);
-        model.addAttribute("sort", sort == null ? "relevance" : sort);
+        // The page's own default, the newest first; the v1 API keeps its published one, the best match.
+        String order = sort == null || sort.isBlank() ? "newest" : sort;
+        model.addAttribute("sort", order);
         // Every part asked, for the pager's links - the page number alone added to them. Encoded by hand:
         // a URI template would take a metadata document's braces for variables.
-        StringBuilder link = new StringBuilder("?sort=").append(encoded(sort == null ? "relevance" : sort));
+        StringBuilder link = new StringBuilder("?sort=").append(encoded(order));
         String[][] parts = {{"q", q}, {"name", name}, {"metadata", metadata}, {"folderMetadata", folderMetadata},
                 {"type", kinds}, {"from", from}, {"to", to}, {"folder", folder == null ? null : String.valueOf(folder)},
                 {"all", allVersions ? "1" : null}, {"period", chosenPeriod}, {"uploader", chosenUploader},
@@ -121,7 +123,7 @@ public class ContentSearchController {
                 + (allVersions ? " (every version)" : ""));
         try {
             model.addAttribute("results", contentSearchService.search(new ContentSearchService.SearchRequest(
-                    q, name, folder, metadata, folderMetadata, types, from, to, allVersions, sort,
+                    q, name, folder, metadata, folderMetadata, types, from, to, allVersions, order,
                     chosenPeriod, chosenUploader, minSizeKb, maxSizeKb, chosenVisibility, chosenSource),
                     page, null, userDetails.getId()));
         } catch (InvalidDataException e) {

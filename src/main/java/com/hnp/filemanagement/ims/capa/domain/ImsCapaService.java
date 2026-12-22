@@ -382,6 +382,10 @@ public class ImsCapaService {
         if ("CLOSED".equals(c.getStatus())) {
             throw new BusinessException("cannot add tasks to a closed CAPA case");
         }
+        if (verifierUserId != null && !identityPort.hasAuthority(verifierUserId, "IMS_CAPA_VERIFY")) {
+            // Only the one named may verify: without the permission the task would stop at them.
+            throw new InvalidDataException("the named verifier may not verify", "ims.task.error.verifierNotAllowed");
+        }
         WorkTaskDTO task = workTaskService.createTask(
                 SUBJECT_TYPE, c.getId(), c.getOwnerUnitId(), "CAPA_ACTION",
                 title, description, assigneeUserId, verifierUserId, priority, dueAt,

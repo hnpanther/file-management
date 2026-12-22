@@ -15,7 +15,7 @@
             <p class="page-description">صدور کد یکتا، بارگذاری مستقیم فایل پیش‌نویس در پوشه سلسله‌مراتبی واحد زیر پوشه IMS، چرخه تأیید چندمرحله‌ای، و ثبت مستقیم اسناد کدگذاری‌شدهٔ قبلی.</p>
         </div>
         <div class="flex flex-wrap gap-2">
-            <a th:href="@{/ims/documents/export.xlsx(q=${q},status=${selectedStatus},unitId=${selectedUnitId})}"
+            <a th:href="@{/ims/documents/export.xlsx(q=${q},status=${selectedStatus},unitId=${selectedUnitId},sort=${sort})}"
                class="btn btn-outline-secondary btn-sm">
                 <i class="bi bi-file-earmark-excel" aria-hidden="true"></i>
                 <span th:text="#{excel.export}">خروجی اکسل</span>
@@ -169,9 +169,13 @@
                 </select>
                 <select name="status" class="form-control !w-36 !py-1.5 text-sm">
                     <option value="">همه وضعیت‌ها</option>
-                    <option value="DRAFT" th:selected="${selectedStatus == 'DRAFT'}">DRAFT</option>
-                    <option value="ACTIVE" th:selected="${selectedStatus == 'ACTIVE'}">ACTIVE</option>
-                    <option value="OBSOLETE" th:selected="${selectedStatus == 'OBSOLETE'}">OBSOLETE</option>
+                    <option value="DRAFT" th:selected="${selectedStatus == 'DRAFT'}" th:text="#{ims.state.DRAFT}">DRAFT</option>
+                    <option value="ACTIVE" th:selected="${selectedStatus == 'ACTIVE'}" th:text="#{ims.state.ACTIVE}">ACTIVE</option>
+                    <option value="OBSOLETE" th:selected="${selectedStatus == 'OBSOLETE'}" th:text="#{ims.state.OBSOLETE}">OBSOLETE</option>
+                </select>
+                <select name="sort" data-searchable="false" class="form-control !w-36 !py-1.5 text-sm" th:aria-label="#{file.order}">
+                    <option th:each="o : ${ {'newest', 'oldest', 'code', 'title'} }" th:value="${o}" th:selected="${sort == o}"
+                            th:text="#{'ims.order.' + ${o}}">جدیدترین</option>
                 </select>
                 <button type="submit" class="btn btn-outline-secondary btn-sm">جستجو</button>
                 <a th:if="${(q != null and !q.isBlank()) or selectedUnitId != null or (selectedStatus != null and !selectedStatus.isBlank())}"
@@ -190,7 +194,7 @@
                         <td th:text="${d.ownerUnitName() != null ? d.ownerUnitName() : '-'}"></td>
                         <td class="technical" dir="ltr" th:text="${d.effectiveRevisionLabel() != null ? d.effectiveRevisionLabel() : '-'}"></td>
                         <td class="technical text-xs" dir="ltr" th:text="${d.nextReviewDate() != null ? @jalali.format(d.nextReviewDate()) : '-'}"></td>
-                        <td><span class="badge" th:classappend="${d.status() == 'ACTIVE'} ? 'badge-success' : (${d.status() == 'OBSOLETE'} ? 'badge-danger' : '')" th:text="${d.status()}"></span></td>
+                        <td><span class="badge" th:classappend="${d.status() == 'ACTIVE'} ? 'badge-success' : (${d.status() == 'OBSOLETE'} ? 'badge-danger' : '')" th:text="#{'ims.state.' + ${d.status()}}"></span></td>
                     </tr>
                     </tbody>
                 </table>

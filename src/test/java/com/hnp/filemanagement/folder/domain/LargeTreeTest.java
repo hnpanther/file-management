@@ -189,11 +189,12 @@ class LargeTreeTest extends DatabaseSupport {
         entityManager.flush();
         entityManager.clear();
 
-        assertThat(measure("file list, searched", 5, () -> fileService.getPageFileInfo(20, 0, "deep-report", reader.getId())).getContent())
+        // Each list of files asks once, for its whole page, which are no longer in force (issue 134).
+        assertThat(measure("file list, searched", 6, () -> fileService.getPageFileInfo(20, 0, "deep-report", reader.getId())).getContent())
                 .extracting(dto -> dto.getId()).contains(fileId);
-        assertThat(measure("file list, whole", 5, () -> fileService.getPageFileInfo(20, 0, "", reader.getId())).getContent())
+        assertThat(measure("file list, whole", 6, () -> fileService.getPageFileInfo(20, 0, "", reader.getId())).getContent())
                 .extracting(dto -> dto.getId()).contains(fileId);
-        assertThat(measure("explorer search", 9, () -> folderContentService.search("deep-report", null, 0, 25, reader.getId())).hits())
+        assertThat(measure("explorer search", 10, () -> folderContentService.search("deep-report", null, 0, 25, reader.getId())).hits())
                 .extracting(hit -> hit.file().id()).contains(fileId);
         measure("history", 4, () -> fileHistoryService.search(FileHistoryQuery.everything(), 0, 50, reader.getId()));
         measure("downloads", 4, () -> fileDownloadService.search(FileDownloadQuery.everything(), 0, 50, reader.getId()));

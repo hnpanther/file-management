@@ -63,6 +63,12 @@ and **spreadsheets handed to n8n** - an upload that starts a workflow and gets i
 configuration on 2.19.0's webhooks
 ([13.20](#1320-spreadsheets-handed-to-n8n-an-upload-starts-a-workflow-its-result-comes-back--planned-2026-12-17)).
 
+Written on 2026-12-22, for the release after 2.19.0: **`/api/**` takes an API key only** - every client that signs in
+with a password needs its key first ([deployment.md](deployment.md#upgrading-from-2190-to-the-next-release--the-api-takes-a-key-only));
+superseded and withdrawn IMS files labelled «منسوخ» wherever they are found; the searches and the IMS lists newest
+first, with an order to choose; and the IMS document cycle gone through step by step ([ims.md](ims.md#access-inbox-and-recovery)):
+no review left in nobody's inbox, no live request left with who can no longer answer it.
+
 2.19.0 is written: **webhooks** (13.18, `V3.21`) - a subscription on a folder (and what is below it, the folder
 alone, or a class) is sent each change to its files - an upload, a version, a delete into the bin, a restore, a purge,
 a move, metadata - by any way, as an S3-shaped JSON `POST`, signed, at its own pace, tried again for a day, paused by

@@ -53,7 +53,11 @@
                     <tbody>
                     <tr th:each="file: ${files}">
                         <td th:text="${file.getFileInfoName()}"></td>
-                        <td class="technical" th:text="${file.getFileName()}"></td>
+                        <td class="technical">
+                            <span th:text="${file.getFileName()}"></span>
+                            <span th:if="${file.isObsolete()}" class="badge history-gone" th:title="#{file.obsolete.hint}"
+                                  th:text="#{file.obsolete}">منسوخ</span>
+                        </td>
                         <td th:text="${file.getFolderTitle()}"></td>
                         <td class="text-nowrap" th:text="#{unit.megabytes(${#numbers.formatDecimal(file.getSize() / (1024.0 * 1024.0), 1, 2)})}"></td>
                         <td class="text-nowrap" th:text="${file.getVersion()}"></td>

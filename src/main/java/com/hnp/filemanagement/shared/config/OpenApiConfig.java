@@ -24,18 +24,13 @@ import org.springframework.context.annotation.Configuration;
  * one list would suggest they are versions of the same thing; they are two contracts that happen to
  * share a prefix.
  *
- * <p>Both security schemes are declared so that the "Authorize" button offers whichever the reader
- * actually holds. Neither is applied globally: each group's operations state their own requirement,
- * which is also what the document should say — a reader ought to see per operation what it needs.
+ * <p>One security scheme, an API key: neither API takes anything else (issue 130).
  */
 @Configuration
 public class OpenApiConfig {
 
-    /** Name of the bearer scheme, referenced by {@code @SecurityRequirement} on the v2 operations. */
+    /** Name of the bearer scheme, the one way into v1 and v2. */
     public static final String API_KEY_SCHEME = "apiKey";
-
-    /** Name of the Basic scheme, for the v1 endpoints the shared machine account uses. */
-    public static final String BASIC_SCHEME = "basicAuth";
 
     private final String applicationVersion;
 
@@ -65,11 +60,7 @@ public class OpenApiConfig {
                         .addSecuritySchemes(API_KEY_SCHEME, new SecurityScheme()
                                 .type(SecurityScheme.Type.HTTP)
                                 .scheme("bearer")
-                                .description("An API key: `Authorization: Bearer fmk_{keyId}_{secret}`"))
-                        .addSecuritySchemes(BASIC_SCHEME, new SecurityScheme()
-                                .type(SecurityScheme.Type.HTTP)
-                                .scheme("basic")
-                                .description("The shared machine account, for the v1 endpoints")));
+                                .description("An API key: `Authorization: Bearer fmk_{keyId}_{secret}`")));
     }
 
     /** The object store: buckets, keys, and the five operations on them. */
@@ -83,17 +74,13 @@ public class OpenApiConfig {
                 .build();
     }
 
-    /**
-     * The original file API, kept for the integrations already built on it. Two security items
-     * means "either": the shared account's password, or an API key, which reaches its own folders.
-     */
+    /** The original file API, kept for the integrations already built on it: the same keys, ids in place of names. */
     @Bean
     public GroupedOpenApi legacyFileApiGroup() {
         return GroupedOpenApi.builder()
                 .group("v1-files")
                 .pathsToMatch("/api/v1/**")
                 .addOpenApiCustomizer(api -> api
-                        .addSecurityItem(new SecurityRequirement().addList(BASIC_SCHEME))
                         .addSecurityItem(new SecurityRequirement().addList(API_KEY_SCHEME)))
                 .build();
     }

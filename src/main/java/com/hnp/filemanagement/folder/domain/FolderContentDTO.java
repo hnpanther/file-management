@@ -103,10 +103,11 @@ public record FolderContentDTO(
      *            explorer links it to the download endpoint without a visit to the file page.
      *            Null only for a file with no stored revision, which the model does not allow
      * @param latestFormat that revision's extension, so the button can say what it hands out
+     * @param obsolete     whether that version is no longer in force ({@code ObsoleteRevisions}, issue 134)
      */
     public record FileEntry(int id, String name, String title, int lastVersion,
                             List<String> formats, long size, Instant createdAt,
-                            Integer latestFileDetailsId, String latestFormat) {}
+                            Integer latestFileDetailsId, String latestFormat, boolean obsolete) {}
 
     /** Which page of {@link FolderContentDTO#files} came back. */
     public record PageInfo(int number, int size, int totalPages, long totalElements) {}

@@ -109,7 +109,7 @@ class FolderClassScaleTest extends DatabaseSupport {
         FolderAccess access = measure("access of the contracts department", 3, () -> folderAccessService.accessFor(contractsDept));
         assertThat(access.readablePaths()).hasSize(CONTRACTS);
 
-        var list = measure("file list, the contracts department", 6, () -> fileService.getPageFileInfo(50, 0, null, contractsDept));
+        var list = measure("file list, the contracts department", 7, () -> fileService.getPageFileInfo(50, 0, null, contractsDept));
         assertThat(list.totalElements()).isEqualTo(CONTRACTS);
         String aStatement = jdbc.queryForObject("SELECT fi.file_name FROM file_info fi JOIN folder f ON f.id = fi.folder_id"
                 + " WHERE f.class_id = ? ORDER BY fi.id DESC LIMIT 1", String.class, classes.statements());

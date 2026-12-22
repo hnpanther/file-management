@@ -21,4 +21,7 @@ public class PublicFileDetailsDTO {
     private String version;
 
     private Long size;
+
+    /** Whether the revision is no longer in force ({@link ObsoleteRevisions}). */
+    private boolean obsolete;
 }

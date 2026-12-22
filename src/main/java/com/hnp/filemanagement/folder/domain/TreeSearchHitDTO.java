@@ -21,6 +21,9 @@ public class TreeSearchHitDTO {
     private String fileName;
     private String fileTitle;
 
+    /** Whether its latest version is no longer in force ({@code ObsoleteRevisions}, issue 134). */
+    private boolean obsolete;
+
     /** The folders from the top level down to the file's own, outermost first. */
     private List<Integer> folderIds;
 

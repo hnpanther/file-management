@@ -260,6 +260,12 @@ public class WorkTaskService {
                     "در انتظار صحه‌سنجی: " + task.getTitle(),
                     task.getSubmissionNote(), task.getSubjectType(), task.getSubjectId(),
                     taskLink(task), null);
+        } else if (task.getCreatedByUserId() != null && !task.getCreatedByUserId().equals(principalId)) {
+            // Nobody was named to verify it, so it is in nobody's inbox: whoever gave the work is told it is done.
+            notificationService.notifyUser(task.getCreatedByUserId(), NotificationKind.TASK_SUBMITTED,
+                    "در انتظار صحه‌سنجی: " + task.getTitle(),
+                    task.getSubmissionNote(), task.getSubjectType(), task.getSubjectId(),
+                    "CAPA_ACTION".equals(task.getKind()) ? "/ims/capa" : null, null);
         }
         return toDto(task, loadUserNames(List.of(task)), now);
     }
@@ -368,6 +374,9 @@ public class WorkTaskService {
         if (fromUserId == toUserId) {
             throw new InvalidDataException("cannot delegate task to the same user", "ims.task.error.delegateSameUser");
         }
+        if (userRepository.findById(toUserId).filter(u -> Integer.valueOf(1).equals(u.getEnabled())).isEmpty()) {
+            throw new InvalidDataException("cannot delegate to an inactive account", "ims.task.error.delegateInactive");
+        }
         Instant now = Instant.now(clock);
         WorkTaskDelegation del = new WorkTaskDelegation();
         del.setTaskId(task.getId());
@@ -457,6 +466,8 @@ public class WorkTaskService {
                     NotificationKind.DOCUMENT_RETURNED, recipients);
         } else if ("DOCUMENT_FINALIZE".equals(kind)) {
             notificationService.retirePooledRequests(subjectType, subjectId, NotificationKind.DOCUMENT_APPROVED, recipients);
+        } else if ("DOCUMENT_DRAFT_REVISION".equals(kind)) {
+            notificationService.retirePooledRequests(subjectType, subjectId, NotificationKind.DOCUMENT_RETURNED, recipients);
         }
     }
 

@@ -69,9 +69,10 @@
                 <ul th:unless="${#lists.isEmpty(myOpenTasks)}" class="divide-y divide-ink-100">
                     <li th:each="t : ${myOpenTasks}" class="flex items-center justify-between gap-2 py-2.5">
                         <div class="min-w-0">
-                            <div class="text-sm font-medium text-ink-900 truncate" th:text="${t.title()}"></div>
+                            <a th:href="${t.subjectType() == 'CONTROLLED_DOCUMENT'} ? @{/ims/inbox} : @{/ims/inbox(task=${t.externalId()})}"
+                               class="block truncate text-sm font-medium text-ink-900 hover:text-brand-700" th:text="${t.title()}"></a>
                             <div class="text-xs text-ink-500">
-                                <span th:text="${t.status()}"></span>
+                                <span th:text="${#messages.msg('ims.taskState.' + t.status().name())}"></span>
                                 <span th:if="${t.currentDueAt() != null}" class="technical ms-2" dir="ltr" th:text="${@jalali.format(t.currentDueAt())}"></span>
                             </div>
                         </div>

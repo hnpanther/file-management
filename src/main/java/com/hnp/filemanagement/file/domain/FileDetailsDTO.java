@@ -54,6 +54,9 @@ public class FileDetailsDTO {
 
     private Instant createdAt;
 
+    /** Whether the revision is no longer in force ({@link ObsoleteRevisions}); set for the file page only. */
+    private boolean obsolete;
+
     /**
      * Whether a browser may show this inline - the allow-list {@code ContentTypes} keeps, judged on
      * the stored extension and never on the content type the uploader claimed. Anything else opened

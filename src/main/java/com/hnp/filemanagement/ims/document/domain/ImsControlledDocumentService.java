@@ -20,6 +20,7 @@ import com.hnp.filemanagement.shared.exception.DuplicateResourceException;
 import com.hnp.filemanagement.shared.exception.InvalidDataException;
 import com.hnp.filemanagement.shared.exception.ResourceNotFoundException;
 import com.hnp.filemanagement.shared.util.JalaliDate;
+import com.hnp.filemanagement.shared.web.UiMessages;
 import com.hnp.filemanagement.task.domain.WorkTaskDTO;
 import com.hnp.filemanagement.task.domain.WorkTaskPriority;
 import com.hnp.filemanagement.task.domain.WorkTaskService;
@@ -68,6 +69,8 @@ public class ImsControlledDocumentService {
     public static final Set<String> DOCUMENT_TASK_KINDS = Set.of(
             "DOCUMENT_APPROVAL", TASK_KIND_IMS_CHECK, TASK_KIND_FINALIZE, TASK_KIND_DRAFT_REVISION);
     private static final String RETURNED_TO_AUTHOR = "برگشت سند به پیش‌نویس: ";
+    /** A label with one number at its end; one with several (a date, "2/3") says nothing certain. */
+    private static final java.util.regex.Pattern LABEL_NUMBER = java.util.regex.Pattern.compile("\\P{Nd}*(\\p{Nd}{1,3})");
     private static final Set<String> VALID_TYPES = Set.of("PR", "WI", "BL", "FR", "PL", "ST");
 
     public record DocumentInboxItemDTO(
@@ -143,6 +146,7 @@ public class ImsControlledDocumentService {
     private final WorkTaskService workTaskService;
     private final NotificationService notificationService;
     private final JalaliDate jalaliDate;
+    private final UiMessages messages;
     private final Clock clock;
 
     public ImsControlledDocumentService(ImsControlledDocumentRepository documentRepository,
@@ -160,6 +164,7 @@ public class ImsControlledDocumentService {
                                         WorkTaskService workTaskService,
                                         NotificationService notificationService,
                                         JalaliDate jalaliDate,
+                                        UiMessages messages,
                                         Clock clock) {
         this.documentRepository = documentRepository;
         this.revisionRepository = revisionRepository;
@@ -176,6 +181,7 @@ public class ImsControlledDocumentService {
         this.workTaskService = workTaskService;
         this.notificationService = notificationService;
         this.jalaliDate = jalaliDate;
+        this.messages = messages;
         this.clock = clock;
     }
 
@@ -619,6 +625,7 @@ public class ImsControlledDocumentService {
         orgUnitService.requireById(ownerUnitId);
         ImsConfidentiality conf = confidentiality != null ? confidentiality : ImsConfidentiality.ORDINARY;
         scopeService.requireWrite(principalId, ownerUnitId, conf, false, "legacy controlled document " + code);
+        requireNotInFuture(effectiveFrom);
 
         int effectiveFolderId = resolveUnitDmsFolderId(ownerUnitId, principalId);
         String cleanRevLabel = (revisionLabel != null && !revisionLabel.isBlank()) ? revisionLabel.trim() : "Rev-01";
@@ -651,7 +658,7 @@ public class ImsControlledDocumentService {
         ImsDocumentRevision rev = new ImsDocumentRevision();
         rev.setExternalId(UUID.randomUUID().toString());
         rev.setDocumentId(doc.getId());
-        rev.setRevisionNumber(1);
+        rev.setRevisionNumber(numberIn(cleanRevLabel));
         rev.setRevisionLabel(cleanRevLabel);
         rev.setFileDetailsId(stored.fileDetailsId());
         rev.setReviewCycle(1);
@@ -673,6 +680,19 @@ public class ImsControlledDocumentService {
         auditPort.record(EntityEnum.ImsControlledDocument, doc.getId(), ActionEnum.CREATE, principalId,
                 "REGISTER LEGACY EFFECTIVE DOCUMENT", "Register legacy effective document " + code + " (" + cleanRevLabel + ")");
         return toDto(doc, orgUnitService.mapAll(), principalId);
+    }
+
+    /** The number a legacy label carries ("Rev-05" is 5), so that the next revision is counted on from it; 1 when unclear. */
+    private static int numberIn(String label) {
+        var matcher = LABEL_NUMBER.matcher(label);
+        return matcher.matches() ? Math.max(1, Integer.parseInt(matcher.group(1))) : 1;
+    }
+
+    /** A revision is in force from the moment it is published: a date still to come would only claim otherwise. */
+    private void requireNotInFuture(LocalDate effectiveFrom) {
+        if (effectiveFrom != null && effectiveFrom.isAfter(LocalDate.ofInstant(Instant.now(clock), clock.getZone()))) {
+            throw new InvalidDataException("effective date is in the future", "ims.error.futureEffectiveDate");
+        }
     }
 
     @Transactional
@@ -887,6 +907,21 @@ public class ImsControlledDocumentService {
                 notificationService.notifyUser(uid, NotificationKind.DOCUMENT_REVIEW_REQUESTED,
                         "درخواست بررسی و به گردش انداختن سند: " + doc.getCode() + " (" + rev.getRevisionLabel() + ")",
                         taskDesc, SUBJECT_TYPE, doc.getId(), link, null);
+            }
+        }
+        if (coordinators.isEmpty()) {
+            notifyAdministrators(doc, NotificationKind.DOCUMENT_REVIEW_REQUESTED,
+                    "ims.notify.noManager.title", "ims.notify.noManager.body", rev, principalId);
+        }
+    }
+
+    /** Nobody holds the permission this step waits for: the administrators, who may act on it, are told instead. */
+    private void notifyAdministrators(ImsControlledDocument doc, NotificationKind kind, String titleCode,
+                                      String bodyCode, ImsDocumentRevision rev, int actorId) {
+        for (int uid : identityPort.findActiveAdministratorIds()) {
+            if (uid != actorId) {
+                notificationService.notifyUser(uid, kind, messages.get(titleCode, doc.getCode(), rev.getRevisionLabel()),
+                        messages.get(bodyCode), SUBJECT_TYPE, doc.getId(), "/ims/documents/" + doc.getExternalId(), null);
             }
         }
     }
@@ -1157,6 +1192,14 @@ public class ImsControlledDocumentService {
         if (!"PENDING".equals(step.getStatus()) && !"WAITING".equals(step.getStatus()) && !"RETURNED".equals(step.getStatus())) {
             throw new BusinessException("only PENDING, WAITING, or RETURNED approval steps can be removed");
         }
+        boolean lastOne = approvalStepRepository.findByRevisionIdAndReviewCycleOrderByStepOrderAscIdAsc(
+                        rev.getId(), rev.getReviewCycle()).stream()
+                .noneMatch(other -> !other.getId().equals(step.getId())
+                        && Set.of("PENDING", "WAITING", "RETURNED", "APPROVED").contains(other.getStatus()));
+        if (lastOne) {
+            // The revision would stay in review with nothing in anybody's inbox: replace them, or return it to draft.
+            throw new InvalidDataException("the last approver cannot be removed", "ims.error.lastApprover");
+        }
 
         Instant now = Instant.now(clock);
         boolean resolvingReturn = "RETURNED".equals(step.getStatus());
@@ -1213,6 +1256,10 @@ public class ImsControlledDocumentService {
         Instant now = Instant.now(clock);
         String cleanComment = comment != null && !comment.isBlank() ? comment.trim() : null;
         notificationService.markLinkRead(principalId, "/ims/documents/" + doc.getExternalId());
+        if (!step.getApproverUserId().equals(principalId)) {
+            // An administrator decided in their place: what the approver was asked for is no longer theirs to do.
+            notificationService.retireRequests(List.of("doc-approval:" + step.getExternalId()));
+        }
         step.setStatus(approved ? "APPROVED" : "RETURNED");
         step.setDecisionComment(cleanComment);
         step.setDecidedAt(now);
@@ -1291,6 +1338,9 @@ public class ImsControlledDocumentService {
         rev.setReturnedReason(reason.trim());
         rev.setApprovedAt(null);
         rev.setApprovedByUserId(null);
+        // A copy signed for the approval just withdrawn is not this revision's any more.
+        rev.setSignedFileInfoId(null);
+        rev.setSignedFileDetailsId(null);
 
         // Close pooled IMS manager tasks now that the revision was returned to the author.
         workTaskService.closeOpenTasksBySubjectAndKind(SUBJECT_TYPE, doc.getId(), TASK_KIND_IMS_CHECK,
@@ -1498,6 +1548,7 @@ public class ImsControlledDocumentService {
         if (!"APPROVED".equals(rev.getStatus())) {
             throw new BusinessException("only APPROVED revisions can be published as EFFECTIVE");
         }
+        requireNotInFuture(effectiveFrom);
         Instant now = Instant.now(clock);
         LocalDate effDate = effectiveFrom != null ? effectiveFrom : LocalDate.ofInstant(now, clock.getZone());
 
@@ -1550,8 +1601,10 @@ public class ImsControlledDocumentService {
         workTaskService.closeOpenTasksBySubjectAndKind(SUBJECT_TYPE, doc.getId(), TASK_KIND_IMS_CHECK,
                 true, "سند نافذ (EFFECTIVE) شد", principalId);
 
-        if (!doc.getCreatedByUserId().equals(principalId)) {
-            notificationService.notifyUser(doc.getCreatedByUserId(), NotificationKind.DOCUMENT_PUBLISHED,
+        Set<Integer> authors = new HashSet<>(List.of(doc.getCreatedByUserId(), rev.getCreatedByUserId()));
+        authors.remove(principalId);
+        for (int uid : authors) {
+            notificationService.notifyUser(uid, NotificationKind.DOCUMENT_PUBLISHED,
                     "سند نافذ شد: " + doc.getCode() + " (" + rev.getRevisionLabel() + ")",
                     doc.getTitle(), SUBJECT_TYPE, doc.getId(), "/ims/documents/" + doc.getExternalId(), null);
         }
@@ -1564,6 +1617,9 @@ public class ImsControlledDocumentService {
         }
         requirePublisher(principalId);
         ImsControlledDocument doc = lockDocument(docExternalId);
+        if ("OBSOLETE".equals(doc.getStatus())) {
+            throw new InvalidDataException("the document is already obsolete", "ims.error.alreadyObsolete");
+        }
         Instant now = Instant.now(clock);
         for (ImsDocumentRevision rev : revisionRepository.findByDocumentIdOrderByRevisionNumberDesc(doc.getId())) {
             // The one in force and any still on its way: a draft left open could be published and revive the document.
@@ -1593,6 +1649,9 @@ public class ImsControlledDocumentService {
         requireRevisionAuthor(doc, principalId);
         scopeService.requireWrite(principalId, doc.getOwnerUnitId(), doc.getConfidentiality(),
                 doc.getCreatedByUserId().equals(principalId), "controlled document");
+        if ("OBSOLETE".equals(doc.getStatus())) {
+            throw new InvalidDataException("cannot add a revision to an obsolete document", "ims.error.alreadyObsolete");
+        }
         if (doc.getFileInfoId() == null) {
             doc.setFileInfoId(fileInfoId);
         }
@@ -1691,6 +1750,37 @@ public class ImsControlledDocumentService {
                 "مرحله " + step.getStageNumber() + " — " + step.getRoleLabel() + " — " + doc.getTitle(),
                 SUBJECT_TYPE, doc.getId(), linkUrl,
                 "doc-approval:" + step.getExternalId());
+        if (!identityPort.requireUser(step.getApproverUserId()).enabled()) {
+            warnInactiveApprover(doc, rev, step, principalId);
+        }
+    }
+
+    /** The account of somebody whose decision is awaited was disabled: the managers replace them, or the review stands still. */
+    @Transactional
+    public void approverDisabled(int userId, int actorId) {
+        for (ImsDocumentApprovalStep step :
+                approvalStepRepository.findByApproverUserIdAndStatusOrderByCreatedAtDesc(userId, "PENDING")) {
+            revisionRepository.findById(step.getRevisionId())
+                    .filter(rev -> "IN_REVIEW".equals(rev.getStatus()) && rev.getReviewCycle() == step.getReviewCycle())
+                    .ifPresent(rev -> documentRepository.findById(rev.getDocumentId())
+                            .ifPresent(doc -> warnInactiveApprover(doc, rev, step, actorId)));
+        }
+    }
+
+    private void warnInactiveApprover(ImsControlledDocument doc, ImsDocumentRevision rev,
+                                      ImsDocumentApprovalStep step, int actorId) {
+        Set<Integer> recipients = new HashSet<>(findAllImsDocumentManagers());
+        if (recipients.isEmpty()) {
+            recipients.addAll(identityPort.findActiveAdministratorIds());
+        }
+        recipients.remove(step.getApproverUserId());
+        for (int uid : recipients) {
+            notificationService.notifyUser(uid, NotificationKind.SYSTEM,
+                    messages.get("ims.notify.inactiveApprover.title", doc.getCode(), rev.getRevisionLabel()),
+                    messages.get("ims.notify.inactiveApprover.body", step.getRoleLabel()),
+                    SUBJECT_TYPE, doc.getId(), "/ims/documents/" + doc.getExternalId(),
+                    "doc-approver-inactive:" + step.getExternalId() + ":" + uid);
+        }
     }
 
     /**
@@ -1790,6 +1880,10 @@ public class ImsControlledDocumentService {
         notifyManagersAndAuthor(doc, rev, NotificationKind.DOCUMENT_APPROVED,
                 "آماده نهایی‌سازی و انتشار سند: " + doc.getCode() + " (" + rev.getRevisionLabel() + ")",
                 taskDesc, actorId);
+        if (publishers.isEmpty()) {
+            notifyAdministrators(doc, NotificationKind.DOCUMENT_APPROVED,
+                    "ims.notify.noPublisher.title", "ims.notify.noPublisher.body", rev, actorId);
+        }
     }
 
     private void notifyManagersAndAuthor(ImsControlledDocument doc, ImsDocumentRevision rev,

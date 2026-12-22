@@ -246,7 +246,7 @@ public interface FileInfoRepository extends JpaRepository<FileInfo, Integer> {
               AND ((:id IS NOT NULL AND f.id = :id)
                OR REPLACE(f.searchName, ' ', '') LIKE CONCAT('%', :term, '%') ESCAPE '\\'
                OR REPLACE(f.searchDescription, ' ', '') LIKE CONCAT('%', :term, '%') ESCAPE '\\')
-            ORDER BY CASE WHEN :id IS NOT NULL AND f.id = :id THEN 0 ELSE 1 END ASC, f.fileName ASC, f.id ASC
+            ORDER BY CASE WHEN :id IS NOT NULL AND f.id = :id THEN 0 ELSE 1 END ASC, f.createdAt DESC, f.id DESC
             """)
     List<FileInfo> searchForTree(@Param("id") Integer id, @Param("term") String term, Pageable pageable);
 
@@ -374,7 +374,8 @@ public interface FileInfoRepository extends JpaRepository<FileInfo, Integer> {
 
     /**
      * The explorer's search, by id or by a fragment of the name or description, inside one subtree
-     * - the root's own path covers everything. An exact id match always sorts first (issue 129).
+     * - the root's own path covers everything. An exact id match always sorts first (issue 129),
+     * the rest in the page request's order ({@code FileOrder}).
      */
     @Query(value = """
             SELECT f FROM FileInfo f
@@ -384,7 +385,7 @@ public interface FileInfoRepository extends JpaRepository<FileInfo, Integer> {
               AND ((:id IS NOT NULL AND f.id = :id)
                OR REPLACE(f.searchName, ' ', '') LIKE CONCAT('%', :term, '%') ESCAPE '\\'
                OR REPLACE(f.searchDescription, ' ', '') LIKE CONCAT('%', :term, '%') ESCAPE '\\')
-            ORDER BY CASE WHEN :id IS NOT NULL AND f.id = :id THEN 0 ELSE 1 END ASC, f.fileName ASC, f.id ASC
+            ORDER BY CASE WHEN :id IS NOT NULL AND f.id = :id THEN 0 ELSE 1 END ASC
             """,
             countQuery = """
             SELECT COUNT(f) FROM FileInfo f
@@ -409,7 +410,7 @@ public interface FileInfoRepository extends JpaRepository<FileInfo, Integer> {
               AND ((:id IS NOT NULL AND f.id = :id)
                OR REPLACE(f.searchName, ' ', '') LIKE CONCAT('%', :term, '%') ESCAPE '\\'
                OR REPLACE(f.searchDescription, ' ', '') LIKE CONCAT('%', :term, '%') ESCAPE '\\')
-            ORDER BY CASE WHEN :id IS NOT NULL AND f.id = :id THEN 0 ELSE 1 END ASC, f.fileName ASC, f.id ASC
+            ORDER BY CASE WHEN :id IS NOT NULL AND f.id = :id THEN 0 ELSE 1 END ASC
             """,
             countQuery = """
             SELECT COUNT(f) FROM FileInfo f

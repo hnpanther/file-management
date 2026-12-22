@@ -126,8 +126,13 @@ public class SignInRecorder implements SmartLifecycle {
         }
     }
 
+    /** Cut to its column, and without the NUL that PostgreSQL refuses: typed in one name it dropped the whole batch. */
     private static String truncate(String text, int length) {
-        return text == null || text.length() <= length ? text : text.substring(0, length);
+        if (text == null) {
+            return null;
+        }
+        String storable = text.replace("\0", "");
+        return storable.length() <= length ? storable : storable.substring(0, length);
     }
 
     /** Records dropped because the queue was full - for a test. */

@@ -53,5 +53,8 @@ public interface ImsIdentityPort {
     /** Returns enabled non-admin recipients for pooled IMS work. */
     List<Integer> findActiveUserIdsWithAuthority(String authorityName);
 
+    /** The enabled administrators - told of pooled IMS work nobody else may do. */
+    List<Integer> findActiveAdministratorIds();
+
     void setUserOrgUnit(int userId, Integer orgUnitId);
 }

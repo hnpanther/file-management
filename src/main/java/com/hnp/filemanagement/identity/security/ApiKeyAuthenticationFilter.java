@@ -16,6 +16,8 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
 
@@ -28,8 +30,9 @@ import java.util.Optional;
  * error response would be a second place that decides what an unauthenticated API request looks
  * like, and the two would drift.
  *
- * <p><b>An already-authenticated request is left alone</b>, so a caller cannot present Basic
- * credentials and a key together and have the second quietly replace the first.
+ * <p><b>A password is never looked at</b> (issue 130): the API takes a key and nothing else. One
+ * presented (HTTP Basic) is recorded with the refused sign-ins, by its user name, so that an operator
+ * sees which integration has not been given a key.
  *
  * <p>The principal is a {@link UserDetailsImpl} whose {@code id} is the person who created the key.
  * That is what keeps the audit trail whole — {@code action_history.created_by} is a foreign key to
@@ -40,6 +43,7 @@ import java.util.Optional;
 public class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
 
     private static final String SCHEME = "Bearer ";
+    private static final String BASIC_SCHEME = "Basic ";
 
     private final ApiKeyService apiKeyService;
     private final SignInAudit signInAudit;
@@ -66,6 +70,8 @@ public class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
                 } else if (signInAudit != null) {
                     signInAudit.keyRefused(request, SignInEvent.Channel.KEY, result.keyId(), reasonOf(result.refusal()));
                 }
+            } else if (signInAudit != null && presentsPassword(request)) {
+                signInAudit.passwordNotTaken(request, usernameOf(request));
             }
         }
 
@@ -85,6 +91,23 @@ public class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
             case EXPIRED -> SignInEvent.Reason.EXPIRED;
             case UNAVAILABLE -> SignInEvent.Reason.UNAVAILABLE;
         };
+    }
+
+    private static boolean presentsPassword(HttpServletRequest request) {
+        String header = request.getHeader(HttpHeaders.AUTHORIZATION);
+        return header != null && header.regionMatches(true, 0, BASIC_SCHEME, 0, BASIC_SCHEME.length());
+    }
+
+    /** The name in front of the colon, and never what follows it; null when the header holds no name. */
+    private static String usernameOf(HttpServletRequest request) {
+        String encoded = request.getHeader(HttpHeaders.AUTHORIZATION).substring(BASIC_SCHEME.length()).trim();
+        try {
+            String decoded = new String(Base64.getDecoder().decode(encoded), StandardCharsets.UTF_8);
+            int colon = decoded.indexOf(':');
+            return colon <= 0 ? null : decoded.substring(0, colon);
+        } catch (IllegalArgumentException notBase64) {
+            return null;
+        }
     }
 
     private static Optional<String> presentedCredential(HttpServletRequest request) {
@@ -119,8 +142,7 @@ public class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
         // The three v1 file operations as well: since the v1 delete checks folder access (issue
         // 78) and a key's scope applies whatever the enforcement flag says, a key on v1 reaches
         // exactly what it reaches on v2 - its own grants - and an integration may use whichever
-        // shape suits it: v2 keys, or v1 ids (folderId, fileDetailsId) with a key instead of the
-        // shared account's password.
+        // shape suits it: v2 keys, or v1 ids (folderId, fileDetailsId).
         // And the metadata operations of 2.13.0 - reading, setting and searching metadata are file and
         // folder operations under the same grants - and the search in contents of 2.15.0, a read of
         // what the key could download, kept to its folders in the query as a download is.

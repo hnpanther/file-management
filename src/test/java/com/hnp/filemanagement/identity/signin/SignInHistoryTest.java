@@ -126,18 +126,27 @@ class SignInHistoryTest extends DatabaseSupport {
     }
 
     @Test
-    @DisplayName("the v1 API's password: a refusal is recorded as API; a call that signs in is not an event")
+    @DisplayName("a password offered to the API: refused, right or wrong, and recorded by the name with KEY_REQUIRED - never the password")
     void theApi() throws Exception {
         User person = account("Machine");
-        mockMvc.perform(get("/api/v1/files/health-test").with(httpBasic(person.getUsername(), "wrong")).with(from("198.51.100.20")))
+        mockMvc.perform(get("/api/v1/files/health-test").with(httpBasic(person.getUsername(), PASSWORD)).with(from("198.51.100.20")))
                 .andExpect(status().isUnauthorized());
-        mockMvc.perform(get("/api/v1/files/health-test").with(httpBasic(person.getUsername(), PASSWORD)));
 
         assertThat(events(person.getUsername())).singleElement().satisfies(row -> {
             assertThat(row.get("event")).isEqualTo("SIGN_IN_FAILED");
             assertThat(row.get("channel")).isEqualTo("API");
+            assertThat(row.get("reason")).isEqualTo("KEY_REQUIRED");
             assertThat(row.get("address")).isEqualTo("198.51.100.20");
+            assertThat(row.toString()).doesNotContain(PASSWORD);
         });
+
+        // Not Base64, no name, and a name PostgreSQL cannot store: each a 401, none losing the records beside it.
+        for (String header : new String[]{"Basic %%%", "Basic Og==", "Basic"}) {
+            mockMvc.perform(get("/api/v1/files/health-test").header("Authorization", header)).andExpect(status().isUnauthorized());
+        }
+        String name = "nul" + TestData.nextSequence();
+        mockMvc.perform(get("/api/v1/files/health-test").with(httpBasic(name + "\0", "x"))).andExpect(status().isUnauthorized());
+        assertThat(events(name)).hasSize(1);
     }
 
     @Test

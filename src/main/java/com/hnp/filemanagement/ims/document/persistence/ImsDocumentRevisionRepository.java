@@ -1,5 +1,9 @@
 package com.hnp.filemanagement.ims.document.persistence;
 
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import java.util.Collection;
+import java.util.Set;
 import com.hnp.filemanagement.ims.document.domain.ImsDocumentRevision;
 import org.springframework.data.jpa.repository.JpaRepository;
 
@@ -14,4 +18,34 @@ public interface ImsDocumentRevisionRepository extends JpaRepository<ImsDocument
     boolean existsByFileDetailsId(int fileDetailsId);
     boolean existsBySignedFileInfoId(int signedFileInfoId);
     boolean existsBySignedFileDetailsId(int signedFileDetailsId);
+
+    /**
+     * Of these stored revisions, those every document revision using them - as its file or its signed copy -
+     * has left behind ({@code SUPERSEDED}, {@code OBSOLETE}). Both ways through their partial indexes.
+     */
+    @Query(value = """
+            SELECT d.id FROM file_details d
+            CROSS JOIN LATERAL (
+                SELECT r.status FROM ims_document_revision r WHERE r.file_details_id = d.id
+                UNION ALL
+                SELECT r.status FROM ims_document_revision r WHERE r.signed_file_details_id = d.id) used
+            WHERE d.id IN (:ids)
+            GROUP BY d.id
+            HAVING bool_and(used.status IN ('SUPERSEDED', 'OBSOLETE'))
+            """, nativeQuery = true)
+    Set<Integer> findObsoleteFileDetailsIds(@Param("ids") Collection<Integer> ids);
+
+    /** {@link #findObsoleteFileDetailsIds} for files: those whose latest version is among them. */
+    @Query(value = """
+            SELECT d.file_info_id FROM file_info f
+            JOIN file_details d ON d.file_info_id = f.id AND d.version = f.last_version
+            CROSS JOIN LATERAL (
+                SELECT r.status FROM ims_document_revision r WHERE r.file_details_id = d.id
+                UNION ALL
+                SELECT r.status FROM ims_document_revision r WHERE r.signed_file_details_id = d.id) used
+            WHERE f.id IN (:ids)
+            GROUP BY d.file_info_id
+            HAVING bool_and(used.status IN ('SUPERSEDED', 'OBSOLETE'))
+            """, nativeQuery = true)
+    Set<Integer> findFileIdsWhoseLatestVersionIsObsolete(@Param("ids") Collection<Integer> ids);
 }

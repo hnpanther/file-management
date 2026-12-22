@@ -50,6 +50,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
+import java.util.ArrayList;
+import java.util.Set;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -154,6 +156,7 @@ public class FileService {
     private final FileLockService fileLockService;
     private final com.hnp.filemanagement.webhook.FolderWebhookService folderWebhookService;
     private final EntityManager entityManager;
+    private final ObsoleteRevisions obsoleteRevisions;
 
     public FileService(FileInfoRepository fileInfoRepository,
                        FileDetailsRepository fileDetailsRepository,
@@ -174,7 +177,8 @@ public class FileService {
                        Trash trash,
                        FileLockService fileLockService,
                        com.hnp.filemanagement.webhook.FolderWebhookService folderWebhookService,
-                       EntityManager entityManager) {
+                       EntityManager entityManager,
+                       ObsoleteRevisions obsoleteRevisions) {
         this.fileInfoRepository = fileInfoRepository;
         this.fileDetailsRepository = fileDetailsRepository;
         this.userRepository = userRepository;
@@ -195,6 +199,7 @@ public class FileService {
         this.fileLockService = fileLockService;
         this.folderWebhookService = folderWebhookService;
         this.entityManager = entityManager;
+        this.obsoleteRevisions = obsoleteRevisions;
     }
 
     // ------------------------------------------------------------------ upload
@@ -949,8 +954,13 @@ public class FileService {
      * caller cannot see.
      */
     public PageResponse<FileInfoDTO> getPageFileInfo(int pageSize, int pageNumber, String search, int principalId) {
+        return getPageFileInfo(pageSize, pageNumber, search, FileOrder.NEWEST, principalId);
+    }
 
-        Pageable pageable = PageRequest.of(pageNumber, pageSize, NEWEST_FIRST);
+    /** {@link #getPageFileInfo(int, int, String, int)}, in the order the reader chose. */
+    public PageResponse<FileInfoDTO> getPageFileInfo(int pageSize, int pageNumber, String search, FileOrder order, int principalId) {
+
+        Pageable pageable = PageRequest.of(pageNumber, pageSize, order.sort());
         // What this person may read, applied inside the query against each file's own folder
         // (roadmap 7.2 step 3), as a condition on their grants - never as the readable folders'
         // ids, which a large grant made a statement PostgreSQL refuses (roadmap 12.4).
@@ -977,8 +987,13 @@ public class FileService {
         // query per row - which is why the rows are converted as a list rather than one by one.
         Map<Integer, List<Folder>> ancestry = folderService.ancestryOf(
                 page.getContent().stream().map(FileInfo::getFolder).toList());
+        Set<Integer> obsolete = obsoleteRevisions.amongFiles(page.getContent().stream().map(FileInfo::getId).toList());
         return PageResponse.of(page, page.getContent().stream()
-                .map(f -> FileMapper.toListDto(f, ancestry.get(f.getFolder().getId())))
+                .map(f -> {
+                    FileInfoDTO dto = FileMapper.toListDto(f, ancestry.get(f.getFolder().getId()));
+                    dto.setObsolete(obsolete.contains(f.getId()));
+                    return dto;
+                })
                 .toList());
     }
 
@@ -992,9 +1007,13 @@ public class FileService {
 
         Map<Integer, List<Folder>> ancestry = folderService.ancestryOf(
                 page.getContent().stream().map(d -> d.getFileInfo().getFolder()).toList());
+        Set<Integer> obsolete = obsoleteRevisions.amongRevisions(page.getContent().stream().map(FileDetails::getId).toList());
         return PageResponse.of(page, page.getContent().stream()
-                .map(d -> FileMapper.toPublicDto(
-                        d, ancestry.get(d.getFileInfo().getFolder().getId())))
+                .map(d -> {
+                    PublicFileDetailsDTO dto = FileMapper.toPublicDto(d, ancestry.get(d.getFileInfo().getFolder().getId()));
+                    dto.setObsolete(obsolete.contains(d.getId()));
+                    return dto;
+                })
                 .toList());
     }
 
@@ -1070,8 +1089,20 @@ public class FileService {
 
         FileInfoDTO dto = FileMapper.toFileOnlyDto(fileInfo, folderService.ancestryOf(fileInfo.getFolder()));
         dto.setFileDetailsDTOS(items);
+        markObsolete(dto, items, currentRevision);
         PageResponse<FileDetailsDTO> revisions = PageResponse.of(page, items);
         return new FileRevisionsPage(dto, currentRevision, revisions, fileLockService.viewOf(fileInfo, principalId));
+    }
+
+    /** Says on the page's revisions, and on the file by its latest one, which are no longer in force (issue 134). */
+    private void markObsolete(FileInfoDTO file, List<FileDetailsDTO> page, FileDetailsDTO latest) {
+        List<FileDetailsDTO> shown = new ArrayList<>(page);
+        if (latest != null) {
+            shown.add(latest);
+        }
+        Set<Integer> obsolete = obsoleteRevisions.amongRevisions(shown.stream().map(FileDetailsDTO::getId).distinct().toList());
+        shown.forEach(revision -> revision.setObsolete(obsolete.contains(revision.getId())));
+        file.setObsolete(latest != null && latest.isObsolete());
     }
 
     /** One file with its versions, for the file page — refused when it is outside the caller's folders. */

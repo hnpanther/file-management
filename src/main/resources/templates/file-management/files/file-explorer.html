@@ -382,6 +382,14 @@
                     </tbody>
                 </table>
 
+                <div class="flex items-center gap-2 px-3 py-2" x-show="!error && searchResults !== null && searchResults.length > 0" x-cloak>
+                    <label class="text-xs text-ink-500" for="explorer-search-sort" th:text="#{file.order}">ترتیب نتایج</label>
+                    <select id="explorer-search-sort" class="form-control !w-auto !py-1 text-xs" x-model="searchSort"
+                            @change="searchQuery = searchedFor; runSearch()">
+                        <option th:each="o : ${ {'newest', 'oldest', 'name'} }" th:value="${o}"
+                                th:text="#{'file.order.' + ${o}}">جدیدترین</option>
+                    </select>
+                </div>
                 <table class="explorer-table" x-show="!error && searchResults !== null && searchResults.length > 0" x-cloak>
                     <thead>
                     <tr>
@@ -400,6 +408,8 @@
                                     <i class="bi bi-file-earmark-text shrink-0 text-ink-400" aria-hidden="true"></i>
                                     <span class="min-w-0">
                                         <span class="technical block truncate" x-text="hit.file.name"></span>
+                                        <span class="badge history-gone" x-show="hit.file.obsolete" x-cloak
+                                              th:title="#{file.obsolete.hint}" th:text="#{file.obsolete}">منسوخ</span>
                                         <span class="block truncate text-xs text-ink-500" x-text="hit.file.title"></span>
                                     </span>
                                 </span>
@@ -498,6 +508,8 @@
                                     <i class="bi bi-file-earmark-text shrink-0 text-ink-400" aria-hidden="true"></i>
                                     <span class="min-w-0">
                                         <span class="technical block truncate" x-text="entry.name"></span>
+                                        <span class="badge history-gone" x-show="entry.obsolete" x-cloak
+                                              th:title="#{file.obsolete.hint}" th:text="#{file.obsolete}">منسوخ</span>
                                         <span class="block truncate text-xs text-ink-500"
                                               x-show="entry.title !== entry.name" x-text="entry.title"></span>
                                     </span>
@@ -658,6 +670,9 @@
                 <template x-if="selectedFile">
                     <div>
                         <p class="technical mb-1 text-sm font-semibold break-words" x-text="selectedFile.name"></p>
+                        <p class="mb-1" x-show="selectedFile.obsolete" x-cloak>
+                            <span class="badge history-gone" th:title="#{file.obsolete.hint}" th:text="#{file.obsolete}">منسوخ</span>
+                        </p>
                         <p class="mb-4 text-xs text-ink-500" x-text="selectedFile.title"></p>
 
                         <p class="explorer-detail-term" th:text="#{explorer.details.location}">محل نگهداری</p>
@@ -873,6 +888,8 @@
             searchResults: null,      // file hits, or null while not searching
             searchFolders: [],        // folder hits of the same search
             searching: false,
+            searchSort: "newest",     // the order of the file hits
+            searchedFor: "",          // the term on screen, which the box may have moved on from
 
             error: "",
             expired: false,
@@ -1186,6 +1203,8 @@
                 try {
                     const params = new URLSearchParams();
                     params.set("query", term);
+                    params.set("sort", this.searchSort);
+                    this.searchedFor = term;
                     const found = await readJson(EX.searchUrl + "?" + params.toString());
                     this.searchResults = found.hits;
                     this.searchFolders = found.folders || [];

@@ -165,17 +165,16 @@ class ApiKeyPageTest extends DatabaseSupport {
     }
 
     /**
-     * A refused key is answered by the chain's own entry point, exactly as a refused password is —
-     * the filter writes nothing itself. The challenge still names Basic only, which is deliberate:
-     * see {@code SecurityConfig.BASIC_CHALLENGE}.
+     * A refused key is answered by the chain's own entry point, exactly as no credential is - the
+     * filter writes nothing itself.
      */
     @Test
-    @DisplayName("a wrong credential is refused the same way a wrong password is")
-    void aBadCredentialIsRefusedTheSameWayAsABadPassword() throws Exception {
+    @DisplayName("a wrong key is refused the same way no key is: 401 and a Bearer challenge, no redirect")
+    void aBadCredentialIsRefusedTheSameWayAsNone() throws Exception {
         mockMvc.perform(get("/api/v1/files/health-test")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer fmk_deadbeef_nope"))
                 .andExpect(status().isUnauthorized())
-                .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, Matchers.startsWith("Basic")))
+                .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, Matchers.startsWith("Bearer")))
                 .andExpect(header().doesNotExist("Location"));
 
         mockMvc.perform(get("/api/v1/files/health-test"))

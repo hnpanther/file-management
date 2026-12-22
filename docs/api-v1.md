@@ -7,15 +7,14 @@ API for API keys is v2, also there.
 
 ## Signing in
 
-* **HTTP Basic** with the shared machine account, which holds the `API_*` permissions
-  (`API_HEALTH_TEST`, `API_SAVE_NEW_FILE`, `API_DOWNLOAD_FILE`, `API_DELETE_FILE_DETAILS`, and since
-  2.13.0 `API_GET_METADATA`, `API_SET_METADATA`, `API_SEARCH_METADATA` - the `API_V1` group on the
-  role page); or
-* **`Authorization: Bearer fmk_…`**, an API key, which reaches only the folders it was granted.
+**`Authorization: Bearer fmk_…`**, an API key (`/api-keys`), which reaches only the folders it was granted. Nothing
+else signs in, in v1 or v2: since the release after 2.19.0 a user name and a password (HTTP Basic) are `401`, right
+or wrong, and are not even compared. A client that still sends them is on `/settings/sign-ins` with the name it used
+and «API فقط با کلید API در دسترس است». The `API_*` permissions are the keys' own; given to a role they open nothing here.
 
-A request without credentials is `401` with a `WWW-Authenticate` challenge, never a redirect to
+A request without a key is `401` with a `WWW-Authenticate: Bearer` challenge, never a redirect to
 the login page. `GET /api/v1/files/health-test` answers `hello from endpoint` - a liveness probe
-that also proves the credentials and the permission still work.
+that also proves the key still works.
 
 ## Two ids for everything
 
@@ -79,8 +78,7 @@ The paths keep their parameter names, and **`{fileInfoId}` is the file's externa
 | `public-file` | `1` or `true` to list it on the public files page. **Anything else, absent included, keeps it private** (since 1.7.0; before, it was public unless `0`) |
 | `metadata` | optional (2.13.0): what is known about the document that it does not say, as a JSON object - `{"contractNo":"C-5678","party":{"code":"P-1234"}}`. Checked as [Metadata](#metadata-2130) says; a document the rules refuse refuses the upload, and nothing is stored |
 
-**Which kinds and sizes may be uploaded.** With the shared account's password, what its roles allow.
-**With an API key, the system-wide upload policy** (`/settings/upload`) - unless the key has a policy
+**Which kinds and sizes may be uploaded.** The system-wide upload policy (`/settings/upload`) - unless the key has a policy
 of its own (2.16.0, roadmap 12.7: chosen on the key's page, the kinds and a size for each), and then that
 alone. Whoever made the key: not its creator's roles', and an administrator's key is no exception. A
 kind the policy does not allow, or a file above its size, is a `400` whose `detail` names it.
@@ -327,6 +325,7 @@ whatever it is when the request is made.
 
 | Release | |
 |---|---|
+| after 2.19.0 | **an API key only**: HTTP Basic is refused on `/api/**`, v1 and v2. Give the client a key **before** the upgrade - nothing else in its requests changes |
 | 2.16.0 | **an upload policy of a key's own**: a key may be given its own kinds and sizes on its page; a key without one follows the system-wide policy as before. **The advanced search**: `content-search` takes `name`, `folderId`, `metadata`, `folderMetadata`, `type`, `from`, `to` and `sort`, `q` no longer required, and answers `folderTrail` and `metadata`. A client of 2.15.0's search is unaffected |
 | 2.15.0 | **search in contents**: `GET content-search` above - new, needs `API_SEARCH_FILE_CONTENTS`. Nothing else changes |
 | 2.13.0 | **metadata**: an optional `metadata` field on the upload, `metadata` in its answer; the metadata endpoints, conditioned writes and search above; `412` for a failed condition. Nothing else changes - a client that sends none is unaffected |

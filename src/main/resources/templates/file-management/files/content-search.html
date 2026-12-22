@@ -38,8 +38,8 @@
                     <div class="history-filter">
                         <label for="content-search-sort" th:text="#{contentSearch.sort}">ترتیب</label>
                         <select id="content-search-sort" class="form-control" name="sort">
-                            <option value="relevance" th:selected="${sort == 'relevance'}" th:text="#{contentSearch.sort.relevance}">مرتبط‌ترین</option>
                             <option value="newest" th:selected="${sort == 'newest'}" th:text="#{contentSearch.sort.newest}">جدیدترین</option>
+                            <option value="relevance" th:selected="${sort == 'relevance'}" th:text="#{contentSearch.sort.relevance}">مرتبط‌ترین</option>
                             <option value="oldest" th:selected="${sort == 'oldest'}" th:text="#{contentSearch.sort.oldest}">قدیمی‌ترین</option>
                             <option value="largest" th:selected="${sort == 'largest'}" th:text="#{contentSearch.sort.largest}">بزرگ‌ترین</option>
                             <option value="smallest" th:selected="${sort == 'smallest'}" th:text="#{contentSearch.sort.smallest}">کوچک‌ترین</option>
@@ -197,6 +197,8 @@
                             <span class="badge" th:text="#{contentSearch.version(${r.hit().version()})}">نسخهٔ ۲</span>
                             <span th:if="${r.hit().version() != r.hit().lastVersion()}" class="badge history-gone"
                                   th:text="#{contentSearch.olderVersion(${r.hit().lastVersion()})}">نسخهٔ قدیمی</span>
+                            <span th:if="${r.obsolete()}" class="badge history-gone" th:title="#{file.obsolete.hint}"
+                                  th:text="#{file.obsolete}">منسوخ</span>
                             <span class="content-result-folder field-hint">
                                 <i class="bi bi-folder" aria-hidden="true"></i>
                                 <span dir="auto" th:text="${#strings.listJoin(r.trail(), ' / ')}">پوشه</span>

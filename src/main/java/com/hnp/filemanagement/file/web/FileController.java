@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.file.web;
 
+import com.hnp.filemanagement.file.domain.FileOrder;
 import com.hnp.filemanagement.content.ContentExtractionService;
 import com.hnp.filemanagement.file.domain.FileDownloadService;
 import com.hnp.filemanagement.file.domain.DownloadChannel;
@@ -397,21 +398,24 @@ public class FileController {
     public String getAllFileInfo(@AuthenticationPrincipal UserDetailsImpl userDetails, Model model,
                                  @RequestParam(name = "page-size", required = false) Integer pageSize,
                                  @RequestParam(name = "page-number", required = false) Integer pageNumber,
-                                 @RequestParam(name = "search", required = false) String search) {
+                                 @RequestParam(name = "search", required = false) String search,
+                                 @RequestParam(name = "sort", required = false) String sort) {
 
         int principalId = userDetails.getId();
+        FileOrder order = FileOrder.of(sort);
         globalGeneralLogging.detail("all file info, pageSize=" + pageSize + ",pageNumber=" + pageNumber + ",search=" + search);
 
         pageSize = PageRequests.size(pageSize, defaultPageSize);
         pageNumber = PageRequests.number(pageNumber);
 
-        PageResponse<FileInfoDTO> files = fileService.getPageFileInfo(pageSize, pageNumber, search, principalId);
+        PageResponse<FileInfoDTO> files = fileService.getPageFileInfo(pageSize, pageNumber, search, order, principalId);
 
         model.addAttribute("files", files.content());
         model.addAttribute("pageSize", pageSize);
         model.addAttribute("pageNumber", pageNumber + 1);
         model.addAttribute("totalPages", files.totalPages());
         model.addAttribute("search", search);
+        model.addAttribute("sort", order.key());
         return "file-management/files/file-info.html";
     }
 

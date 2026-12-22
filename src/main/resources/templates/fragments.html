@@ -443,7 +443,7 @@
     <a th:if="${q != null and !q.isBlank()}" th:href="${actionUrl}" class="btn btn-sm btn-outline-secondary">پاک‌کردن فیلتر</a>
 </form>
 
-<!-- Reusable pagination bar for IMS lists -->
+<!-- Reusable pagination bar for IMS lists; a list with filters gives its own as the model's pageQuery -->
 <nav th:fragment="ims-pagination(baseUrl, q, pageSlice)"
      th:if="${pageSlice != null and pageSlice.totalItems() > 0}"
      class="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-ink-100 pt-3 text-xs text-ink-600"
@@ -455,10 +455,10 @@
     </div>
     <div th:if="${pageSlice.totalPages() > 1}" class="flex items-center gap-1">
         <a th:if="${pageSlice.hasPrev()}"
-           th:href="@{${baseUrl}(q=${q}, page=${pageSlice.page() - 1}, size=${pageSlice.size()})}"
+           th:href="@{${baseUrl}(q=${q}, page=${pageSlice.page() - 1}, size=${pageSlice.size()})} + ${pageQuery ?: ''}"
            class="btn btn-sm btn-outline-secondary">قبلی</a>
         <a th:if="${pageSlice.hasNext()}"
-           th:href="@{${baseUrl}(q=${q}, page=${pageSlice.page() + 1}, size=${pageSlice.size()})}"
+           th:href="@{${baseUrl}(q=${q}, page=${pageSlice.page() + 1}, size=${pageSlice.size()})} + ${pageQuery ?: ''}"
            class="btn btn-sm btn-outline-secondary">بعدی</a>
     </div>
 </nav>

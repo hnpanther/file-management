@@ -14,7 +14,7 @@
             <h1 th:text="#{nav.ims.approvedDocuments}">کتابخانه اسناد مصوب و نافذ IMS</h1>
             <p class="page-description">مشاهده و دریافت جدیدترین نسخه نافذ (EFFECTIVE) روش‌های اجرایی، دستورالعمل‌ها، فرم‌ها و آیین‌نامه‌های واحد سازمانی شما.</p>
         </div>
-        <a th:href="@{/ims/approved-documents/export.xlsx(unitId=${selectedUnitId},allUnits=${allUnits},documentType=${selectedType},q=${q})}"
+        <a th:href="@{/ims/approved-documents/export.xlsx(unitId=${selectedUnitId},allUnits=${allUnits},documentType=${selectedType},q=${q},sort=${sort})}"
            class="btn btn-outline-secondary btn-sm">
             <i class="bi bi-file-earmark-excel" aria-hidden="true"></i>
             <span th:text="#{excel.export}">خروجی اکسل</span>
@@ -24,11 +24,11 @@
     <section class="card mb-4">
         <div class="card-body">
             <form th:action="@{/ims/approved-documents}" method="get" class="grid grid-cols-1 gap-3 md:grid-cols-12 items-end">
-                <div class="md:col-span-4">
+                <div class="md:col-span-3">
                     <label class="text-xs font-medium">جستجو در کد، عنوان یا واحد</label>
                     <input type="search" name="q" th:value="${q}" class="form-control !py-1.5 text-sm" placeholder="مثلاً PR-MNT یا کمپرسور...">
                 </div>
-                <div class="md:col-span-3">
+                <div class="md:col-span-2">
                     <label class="text-xs font-medium">واحد سازمانی</label>
                     <select name="unitId" class="form-control !py-1.5 text-sm">
                         <option value="">— همه واحدهای قابل مشاهده —</option>
@@ -47,6 +47,13 @@
                         <option value="FR" th:selected="${selectedType == 'FR'}">FR — فرم</option>
                         <option value="PL" th:selected="${selectedType == 'PL'}">PL — خط‌مشی</option>
                         <option value="ST" th:selected="${selectedType == 'ST'}">ST — استاندارد</option>
+                    </select>
+                </div>
+                <div class="md:col-span-2">
+                    <label class="text-xs font-medium" th:text="#{file.order}">ترتیب نتایج</label>
+                    <select name="sort" data-searchable="false" class="form-control !py-1.5 text-sm" th:aria-label="#{file.order}">
+                        <option th:each="o : ${ {'newest', 'oldest', 'code', 'title'} }" th:value="${o}" th:selected="${sort == o}"
+                                th:text="#{'ims.order.' + ${o}}">جدیدترین</option>
                     </select>
                 </div>
                 <div class="md:col-span-3 flex gap-2">

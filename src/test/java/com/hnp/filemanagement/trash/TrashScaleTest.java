@@ -210,12 +210,15 @@ class TrashScaleTest extends DatabaseSupport {
                   AND a.depth > 0
                   AND NOT EXISTS (SELECT 1 FROM tag t WHERE t.group_id = ? AND upper(t.name) = upper(a.name))
                 """, group, adminId, big, parent.getPath(), group);
+        // The chain is read off the path's ids: a LIKE of every folder's path against every other's ran for over twenty
+        // minutes when the planner had no statistics yet.
         jdbc.update("""
                 INSERT INTO file_tag (file_info_id, tag_id)
                 SELECT DISTINCT fi.id, t.id
                 FROM file_info fi
                 JOIN folder f ON f.id = fi.folder_id AND f.parent_id = ?
-                JOIN folder a ON a.depth > 0 AND f.path LIKE a.path || '%'
+                CROSS JOIN LATERAL unnest(CAST(string_to_array(btrim(f.path, '/'), '/') AS integer[])) AS up(id)
+                JOIN folder a ON a.id = up.id AND a.depth > 0
                 JOIN tag t ON t.group_id = ? AND upper(t.name) = upper(a.name)
                 """, big, group);
         // The bin: a holder each, under /0/.

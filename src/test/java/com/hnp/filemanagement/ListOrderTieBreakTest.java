@@ -1,7 +1,9 @@
 package com.hnp.filemanagement;
 
 import com.hnp.filemanagement.audit.domain.ActionHistoryService;
+import com.hnp.filemanagement.file.domain.FileOrder;
 import com.hnp.filemanagement.file.domain.FileService;
+import com.hnp.filemanagement.folder.domain.FolderContentService;
 import com.hnp.filemanagement.identity.domain.UserService;
 import com.hnp.filemanagement.audit.domain.ActionHistoryDTO;
 import com.hnp.filemanagement.file.domain.FileDetailsDTO;
@@ -54,6 +56,8 @@ class ListOrderTieBreakTest extends DatabaseSupport {
     @Autowired
     private FileService fileService;
     @Autowired
+    private FolderContentService folderContentService;
+    @Autowired
     private UserService userService;
     @Autowired
     private ActionHistoryService actionHistoryService;
@@ -93,6 +97,41 @@ class ListOrderTieBreakTest extends DatabaseSupport {
                 .content().stream().map(FileInfoDTO::getId).toList());
 
         assertThat(seen).containsExactlyElementsOf(newestFirst(ids));
+    }
+
+    @Test
+    @DisplayName("a search shows the newest first, an exact id before all, and takes the order the reader chose")
+    void searchOrders() {
+        List<Integer> ids = new ArrayList<>();
+        for (String name : List.of("-c.txt", "-a.txt", "-b.txt")) {
+            ids.add(upload(token + name, 0).getFileInfoId());
+        }
+        entityManager.flush();
+        for (int i = 0; i < ids.size(); i++) {
+            jdbcTemplate.update("UPDATE file_info SET created_at = ? WHERE id = ?",
+                    Timestamp.valueOf(LocalDateTime.of(2026, 9, 26 - i, 10, 0, 0)), ids.get(i));
+        }
+        entityManager.clear();
+        List<Integer> byName = List.of(ids.get(1), ids.get(2), ids.get(0));
+
+        assertThat(explored(token, FileOrder.NEWEST)).isEqualTo(ids);
+        assertThat(explored(token, FileOrder.OLDEST)).isEqualTo(ids.reversed());
+        assertThat(explored(token, FileOrder.NAME)).isEqualTo(byName);
+        assertThat(folderContentService.search(token, null, 0, 10, adminId).hits()).extracting(h -> h.file().id())
+                .isEqualTo(ids);
+        assertThat(fileService.getPageFileInfo(10, 0, token, FileOrder.NAME, adminId).content())
+                .extracting(FileInfoDTO::getId).isEqualTo(byName);
+
+        // A file named after the oldest one's id does not come before the file that has it.
+        int newer = upload("n" + ids.getLast() + "n.txt", 0).getFileInfoId();
+        for (FileOrder order : FileOrder.values()) {
+            assertThat(explored(String.valueOf(ids.getLast()), order)).startsWith(ids.getLast()).contains(newer);
+        }
+    }
+
+    private List<Integer> explored(String query, FileOrder order) {
+        return folderContentService.search(query, null, order, 0, 50, adminId).hits().stream()
+                .map(hit -> hit.file().id()).toList();
     }
 
     @Test

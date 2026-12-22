@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.folder.web;
 
+import com.hnp.filemanagement.file.domain.FileOrder;
 import com.hnp.filemanagement.folder.domain.FolderAccessService;
 import com.hnp.filemanagement.identity.security.UserDetailsImpl;
 import com.hnp.filemanagement.folder.domain.FolderContentDTO;
@@ -123,6 +124,7 @@ public class FolderResource {
      *
      * @param folderId confine the search to this folder and everything under it; omit it to search
      *                 everywhere this person may read
+     * @param sort     {@code newest} (the default), {@code oldest} or {@code name}
      */
     //REST_SEARCH_FOLDER_CONTENT
     @PreAuthorize("hasAuthority('REST_SEARCH_FOLDER_CONTENT') || hasAuthority('FILE_EXPLORER_PAGE') || hasAuthority('ADMIN')")
@@ -130,12 +132,13 @@ public class FolderResource {
     public FolderSearchDTO searchFolders(@AuthenticationPrincipal UserDetailsImpl userDetails,
                                          @RequestParam("query") String query,
                                          @RequestParam(value = "folderId", required = false) Integer folderId,
+                                         @RequestParam(value = "sort", required = false) String sort,
                                          @RequestParam(value = "page", defaultValue = "0") int page,
                                          @RequestParam(value = "size", defaultValue = "25") int size) {
 
         globalGeneralLogging.detail("search folders for query=" + query + ", within folderId=" + folderId);
 
-        return folderContentService.search(query, folderId, page, size, userDetails.getId());
+        return folderContentService.search(query, folderId, FileOrder.of(sort), page, size, userDetails.getId());
     }
 
     /** One folder's details, for the pane a selected folder opens - the same permission as a listing. */

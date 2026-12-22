@@ -124,7 +124,7 @@ com.hnp.filemanagement
 Inside a feature, `domain/` holds the entities, the services, their DTOs and the feature's mapper;
 `persistence/` the repositories; `web/` what serves HTTP - a `*Controller` returns a Thymeleaf view
 name, a `*Resource` is REST for the pages' own AJAX (session, CSRF) and a `*Api` is REST for
-machines (HTTP Basic or an API key, stateless). A change to how revisions work stays in `file/`.
+machines (an API key, stateless). A change to how revisions work stays in `file/`.
 One feature may call another's services; business logic stays in services, never in a
 controller.
 

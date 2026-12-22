@@ -154,6 +154,8 @@ public class ImsCapaController {
         model.addAttribute("events", eventService.historyOf(ImsCapaService.SUBJECT_TYPE, actionCase.id()));
         model.addAttribute("users", identityPort.listActiveUsers());
         model.addAttribute("readableFiles", documentPort.listReadableFiles("", principal.getId(), 50));
+        model.addAttribute("currentUserId", principal.getId());
+        model.addAttribute("viewerAdmin", identityPort.isAdmin(principal.getId()));
         return "ims/capa-detail.html";
     }
 

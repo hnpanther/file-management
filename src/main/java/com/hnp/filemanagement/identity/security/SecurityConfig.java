@@ -55,17 +55,14 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
 @EnableMethodSecurity(securedEnabled = true, prePostEnabled = true)
 public class SecurityConfig {
 
-    /**
-     * Sent with every 401 on the API chain, so a client knows which scheme to retry with.
-     *
-     * <p><b>Basic only, although the chain also accepts {@code Bearer} API keys</b> (roadmap 9.2).
-     * Offering both as a comma-separated challenge is legal and was tried, and it is not worth it:
-     * this header is a published contract with machine clients — {@code RestContractTest} pins it
-     * because a previous change to the 401 path silently broke Oracle's {@code UTL_HTTP} — and
-     * multi-challenge headers are exactly what that class of client parses badly. A caller holding a
-     * key gains nothing from being told the scheme exists; it already sends one unprompted.
-     */
+    /** Sent with every 401 of the network drive ({@code /dav}), whose clients sign in with a password. */
     private static final String BASIC_CHALLENGE = "Basic realm=\"file-management\", charset=\"UTF-8\"";
+
+    /**
+     * Sent with every 401 of {@code /api/**}, which takes an API key and nothing else (issue 130). One
+     * scheme, never two in one header: the clients are programs that parse a challenge badly.
+     */
+    private static final String KEY_CHALLENGE = "Bearer realm=\"file-management\"";
 
     private final boolean activeDirectoryEnabled;
 
@@ -375,9 +372,9 @@ public class SecurityConfig {
                 .cors(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth.anyRequest().hasAnyAuthority("WEBDAV_ACCESS", "ADMIN"))
-                .httpBasic(basic -> basic.authenticationEntryPoint(unauthorizedEntryPoint()))
+                .httpBasic(basic -> basic.authenticationEntryPoint(unauthorizedEntryPoint(BASIC_CHALLENGE)))
                 .exceptionHandling(exception -> exception
-                        .authenticationEntryPoint(unauthorizedEntryPoint())
+                        .authenticationEntryPoint(unauthorizedEntryPoint(BASIC_CHALLENGE))
                         .accessDeniedHandler((request, response, accessDeniedException) ->
                                 response.setStatus(HttpStatus.FORBIDDEN.value())))
                 // No session: without this every request of a drive is a BCrypt or a bind to the directory.
@@ -413,10 +410,16 @@ public class SecurityConfig {
                 .build();
     }
 
+    /**
+     * The machines' API ({@code /api/v1}, {@code /api/v2}): an API key, and nothing else (issue 130). A
+     * person's password is not looked at, right or wrong - so neither a temporary password nor one
+     * guessed here opens anything, and a guess cannot lock somebody's sign-in. No session either: a
+     * page's own calls go to the {@code *Resource} handlers.
+     */
     @Bean
     @Order(1)
-    public SecurityFilterChain apiSecurityFilterChain(HttpSecurity httpSecurity, AuthenticationManager authenticationManager,
-                                                      ApiKeyService apiKeyService, SignInAudit signInAudit) throws Exception {
+    public SecurityFilterChain apiSecurityFilterChain(HttpSecurity httpSecurity, ApiKeyService apiKeyService,
+                                                      SignInAudit signInAudit) throws Exception {
         return httpSecurity
                 .securityMatcher("/api/**")
                 .csrf(csrf -> csrf.disable())
@@ -424,23 +427,16 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> {
                     auth.anyRequest().authenticated();
                 })
-                // Before Basic, not after: a request carrying a key never reaches the Basic filter,
-                // and one carrying neither reaches it exactly as it did before. The key filter
-                // refuses nothing itself - it either authenticates or steps aside - so a bad key
-                // and a bad password produce the same 401 from the same entry point below.
+                // The filter refuses nothing itself - it either authenticates or steps aside - so no
+                // credential and a bad one get the same 401, from the entry point below.
                 .addFilterBefore(new ApiKeyAuthenticationFilter(apiKeyService, signInAudit),
                         BasicAuthenticationFilter.class)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                // Both, and they cover different failures. BasicAuthenticationFilter keeps its own
-                // entry point and calls it when a credential is present but wrong;
-                // ExceptionTranslationFilter uses the exceptionHandling one when there is no
-                // credential at all. Setting only the second leaves a wrong password redirecting.
-                .httpBasic(basic -> basic.authenticationEntryPoint(unauthorizedEntryPoint()))
+                .httpBasic(AbstractHttpConfigurer::disable)
                 .exceptionHandling(exception -> exception
-                        .authenticationEntryPoint(unauthorizedEntryPoint())
+                        .authenticationEntryPoint(unauthorizedEntryPoint(KEY_CHALLENGE))
                         .accessDeniedHandler((request, response, accessDeniedException) ->
                                 response.setStatus(HttpStatus.FORBIDDEN.value())))
-                .authenticationManager(authenticationManager)
                 .build();
     }
 
@@ -452,9 +448,9 @@ public class SecurityConfig {
      * for {@code /error}, which does not match {@code /api/**}. The session chain then took over and
      * redirected to the login page.
      */
-    private static AuthenticationEntryPoint unauthorizedEntryPoint() {
+    private static AuthenticationEntryPoint unauthorizedEntryPoint(String challenge) {
         return (request, response, authenticationException) -> {
-            response.setHeader(HttpHeaders.WWW_AUTHENTICATE, BASIC_CHALLENGE);
+            response.setHeader(HttpHeaders.WWW_AUTHENTICATE, challenge);
             response.setStatus(HttpStatus.UNAUTHORIZED.value());
         };
     }

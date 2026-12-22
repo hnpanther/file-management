@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.ims.document.web;
 
+import com.hnp.filemanagement.ims.document.domain.ImsDocumentOrder;
 import com.hnp.filemanagement.identity.security.UserDetailsImpl;
 import com.hnp.filemanagement.ims.ImsFeatureGuard;
 import com.hnp.filemanagement.ims.core.domain.ImsConfidentiality;
@@ -72,10 +73,11 @@ public class ImsDocumentController {
     public ResponseEntity<byte[]> exportExcel(@RequestParam(name = "q", required = false) String q,
                                               @RequestParam(name = "status", required = false) String status,
                                               @RequestParam(name = "unitId", required = false) Integer unitId,
+                                              @RequestParam(name = "sort", required = false) String sort,
                                               @AuthenticationPrincipal UserDetailsImpl principal) {
         featureGuard.requireEnabled();
         return ExcelWorkbookBuilder.toResponse(
-                excelExportService.exportControlledDocuments(principal.getId(), q, status, unitId),
+                excelExportService.exportControlledDocuments(principal.getId(), q, status, unitId, ImsDocumentOrder.of(sort)),
                 "ims-controlled-documents.xlsx");
     }
 
@@ -84,15 +86,18 @@ public class ImsDocumentController {
     public String list(@RequestParam(name = "q", required = false) String q,
                        @RequestParam(name = "status", required = false) String status,
                        @RequestParam(name = "unitId", required = false) Integer unitId,
+                       @RequestParam(name = "sort", required = false) String sort,
                        @RequestParam(name = "page", defaultValue = "1") int page,
                        @RequestParam(name = "size", defaultValue = "15") int size,
                        @AuthenticationPrincipal UserDetailsImpl principal,
                        Model model) {
         featureGuard.requireEnabled();
+        ImsDocumentOrder order = ImsDocumentOrder.of(sort);
         List<ImsControlledDocumentService.ControlledDocumentDTO> all = documentService.listVisible(principal.getId()).stream()
                 .filter(d -> (status == null || status.isBlank() || status.equalsIgnoreCase(d.status())))
                 .filter(d -> (unitId == null || unitId.equals(d.ownerUnitId())))
                 .filter(d -> ImsPagination.matches(q, d.code(), d.title(), d.ownerUnitName(), d.documentType(), d.status()))
+                .sorted(order.byRegistration())
                 .toList();
         ImsPagination.PageSlice<ImsControlledDocumentService.ControlledDocumentDTO> slice =
                 ImsPagination.slice(all, page, size);
@@ -107,6 +112,8 @@ public class ImsDocumentController {
         model.addAttribute("documents", slice.items());
         model.addAttribute("pageSlice", slice);
         model.addAttribute("q", q == null ? "" : q);
+        model.addAttribute("sort", order.key());
+        model.addAttribute("pageQuery", ImsPagination.query("status", status, "unitId", unitId, "sort", order.key()));
         model.addAttribute("selectedStatus", status == null ? "" : status);
         model.addAttribute("selectedUnitId", unitId);
         model.addAttribute("units", units);
@@ -193,7 +200,7 @@ public class ImsDocumentController {
         }
     }
 
-    @PreAuthorize("hasAuthority('IMS_DOCUMENT_PAGE') || hasAuthority('IMS_APPROVED_DOCS_PAGE') || hasAuthority('IMS_INBOX_PAGE') || hasAuthority('ADMIN')")
+    @PreAuthorize("hasAuthority('IMS_DOCUMENT_PAGE') || hasAuthority('IMS_APPROVED_DOCS_PAGE') || hasAuthority('IMS_INBOX_PAGE') || hasAuthority('IMS_DOCUMENT_SUBMIT_DRAFT') || hasAuthority('ADMIN')")
     @GetMapping("/{externalId}")
     public String detail(@PathVariable("externalId") String externalId,
                          @AuthenticationPrincipal UserDetailsImpl principal,
@@ -218,7 +225,7 @@ public class ImsDocumentController {
         return "ims/document-detail.html";
     }
 
-    @PreAuthorize("hasAuthority('IMS_DOCUMENT_PAGE') || hasAuthority('IMS_APPROVED_DOCS_PAGE') || hasAuthority('IMS_INBOX_PAGE') || hasAuthority('ADMIN')")
+    @PreAuthorize("hasAuthority('IMS_DOCUMENT_PAGE') || hasAuthority('IMS_APPROVED_DOCS_PAGE') || hasAuthority('IMS_INBOX_PAGE') || hasAuthority('IMS_DOCUMENT_SUBMIT_DRAFT') || hasAuthority('ADMIN')")
     @GetMapping("/{externalId}/revisions/{revExternalId}/download")
     public ResponseEntity<byte[]> downloadRevision(@PathVariable("externalId") String externalId,
                                                    @PathVariable("revExternalId") String revExternalId,
@@ -402,7 +409,8 @@ public class ImsDocumentController {
         return "redirect:/ims/documents/" + externalId;
     }
 
-    @PreAuthorize("hasAuthority('IMS_TASK_ACTION') || hasAuthority('IMS_DOCUMENT_PUBLISH') || hasAuthority('ADMIN')")
+    // Whose decision it is, is the service's to check: the page that asks for it is enough to give it.
+    @PreAuthorize("hasAuthority('IMS_INBOX_PAGE') || hasAuthority('IMS_TASK_ACTION') || hasAuthority('IMS_DOCUMENT_PUBLISH') || hasAuthority('ADMIN')")
     @PostMapping("/{externalId}/revisions/{revExternalId}/approvers/{stepExternalId}/decide")
     public String decideApproverStep(@PathVariable("externalId") String externalId,
                                      @PathVariable("revExternalId") String revExternalId,

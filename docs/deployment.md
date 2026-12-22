@@ -232,8 +232,7 @@ The order is: grant folders on the role edit page, check what each role reaches,
 Two things that are easy to miss when you do turn it on:
 
 * a role needs `FILE_TREE_PAGE` to reach the tree at all;
-* the machine account used by `/api/v1/files` has no folder grants by default, so its downloads
-  stop working until its role is granted something.
+* an API key used on `/api/v1/files` reaches the folders it was granted, whatever this switch says.
 
 ---
 
@@ -787,6 +786,24 @@ setting; it never starts half-working.
 database restored without it has S3 keys nobody can use. Lost or changed, every S3 key must be made
 again and its new secret given to its client: there is no re-encryption yet. The same value on a
 restored or a copied installation makes its S3 keys work there too.
+
+### Upgrading from 2.19.0 to the next release — the API takes a key only
+
+Not released yet; what is decided so far. **Before the upgrade, every client of `/api/v1` and `/api/v2` that signs in
+with a user name and a password (APEX, the PL/SQL packages, n8n) is given an API key** - they stop at once otherwise.
+
+1. See who does: on `/settings/sign-ins`, the sign-ins through the API without a key.
+2. Make each a key at `/api-keys`: the folders it needs, with write if it uploads or deletes, and an expiry that suits.
+3. In the client, replace `Authorization: Basic …` by `Authorization: Bearer fmk_…`. Addresses and answers are the same,
+   and it can be done and tested on the running version: a key works there already.
+4. Upgrade. A client forgotten gets `401`, and `/settings/sign-ins` shows it with the name it used.
+
+The upload policy differs: a password followed the roles of its account, a key follows the system-wide policy or its own
+(`/settings/upload`, the key's page) - check that the kinds and sizes the client sends are allowed there. The `API_*`
+permissions given to a role no longer open anything.
+
+What people will notice: a file whose IMS revision was superseded or withdrawn carries «منسوخ» in the explorer, the
+searches and its page; the searches and the IMS lists show the newest first, with an order to choose.
 
 ### Upgrading from 2.18.0 to 2.19.0 — webhooks
 
@@ -2571,8 +2588,8 @@ certificate, listens on 443 and forwards to `127.0.0.1:8122` with the standard h
 headers from loopback and private addresses (`server.forward-headers-strategy=native`) - the
 client's address in `X-Forwarded-For` is the one the download records keep (2.7.0) - and once
 it knows a request came in over https it marks the session cookie `Secure`, redirects to `https://`
-after login, and sends `Strict-Transport-Security` on its own. API credentials - Basic and Bearer
-alike - cross the wire in the clear on any hop that is not TLS, which is the whole reason for the
+after login, and sends `Strict-Transport-Security` on its own. An API key's Bearer header and the
+drive's HTTP Basic alike cross the wire in the clear on any hop that is not TLS, which is the whole reason for the
 rule above about not opening 8122.
 
 ```powershell

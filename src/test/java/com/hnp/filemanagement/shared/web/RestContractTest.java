@@ -227,7 +227,7 @@ class RestContractTest extends DatabaseSupport {
     void anUnauthenticatedApiCallIs401() throws Exception {
         mockMvc.perform(delete("/api/v1/files/file-info/{id}/file-details/{fdId}", MISSING_EXTERNAL_ID, MISSING_EXTERNAL_ID))
                 .andExpect(status().isUnauthorized())
-                .andExpect(header().string("WWW-Authenticate", org.hamcrest.Matchers.startsWith("Basic")))
+                .andExpect(header().string("WWW-Authenticate", org.hamcrest.Matchers.startsWith("Bearer")))
                 .andExpect(header().doesNotExist("Location"));
     }
 

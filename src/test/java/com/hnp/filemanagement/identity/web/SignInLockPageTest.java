@@ -103,8 +103,8 @@ class SignInLockPageTest extends DatabaseSupport {
         String nobody = "nobody" + TestData.nextSequence();
         lock(person.getUsername(), "203.0.113.7");
         failOnce(nobody, "198.51.100.4");
-        // One more try while locked, through the API's HTTP Basic: refused, counted apart, its address kept.
-        mockMvc.perform(get("/api/v1/files/health-test").with(httpBasic(person.getUsername(), PASSWORD))
+        // One more try while locked, through the network drive's HTTP Basic: refused, counted apart, its address kept.
+        mockMvc.perform(get("/dav/").with(httpBasic(person.getUsername(), PASSWORD))
                         .with(from("192.0.2.33")))
                 .andExpect(status().isUnauthorized());
 
