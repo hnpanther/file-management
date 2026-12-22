@@ -75,7 +75,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @Transactional
+@org.springframework.test.context.TestPropertySource(properties = "filemanagement.webhooks.allowed-hosts=127.0.0.1")
 class ImsV329EnhancementsTest extends DatabaseSupport {
+
+    @Autowired
+    private com.hnp.filemanagement.notification.domain.NotificationWebhookDispatcher notificationWebhookDispatcher;
+    @Autowired
+    private com.hnp.filemanagement.notification.persistence.UserNotificationPreferenceRepository preferenceRepository;
 
     @Autowired private MockMvc mockMvc;
     @Autowired private AppSettingService appSettingService;
@@ -427,14 +433,26 @@ class ImsV329EnhancementsTest extends DatabaseSupport {
             assertThat(dto).isNotNull();
 
             // Also verify direct async delivery via dispatcher bean (since @Transactional test rolls back afterCommit)
-            var dispatcher = new com.hnp.filemanagement.notification.domain.NotificationWebhookDispatcher();
-            dispatcher.dispatchAsync(hookUrl, "top-secret-key", dto, stage1A.getId());
+            var stored = preferenceRepository.findByUserId(stage1A.getId()).orElseThrow();
+            assertThat(stored.getWebhookSecret()).startsWith("v1:").doesNotContain("top-secret-key");
+            notificationWebhookDispatcher.dispatchAsync(new com.hnp.filemanagement.notification.domain.NotificationWebhookDispatcher.Target(
+                    stored.getId(), stage1A.getId(), hookUrl, stored.getWebhookSecret()), dto);
             assertThat(latch.await(5, TimeUnit.SECONDS)).isTrue();
             assertThat(receivedBody.get()).contains("USER_NOTIFICATION").contains("DOCUMENT_REVIEW_REQUESTED");
             assertThat(receivedSig.get()).startsWith("sha256=");
         } finally {
             server.stop(0);
         }
+    }
+
+    @Test
+    @DisplayName("A personal notification webhook reaches allowed hosts only - no address inside the network by a form anybody has")
+    void personalWebhookHostMustBeAllowed() {
+        for (String url : List.of("http://169.254.169.254/latest/meta-data", "http://10.0.0.5:9200/", "http://user@127.0.0.1/")) {
+            assertThatThrownBy(() -> notificationService.savePreference(stage1A.getId(), true, url, null))
+                    .isInstanceOf(InvalidDataException.class);
+        }
+        assertThat(notificationService.getPreference(stage1A.getId()).webhookEnabled()).isFalse();
     }
 
     private byte[] sampleDocx(String title) {

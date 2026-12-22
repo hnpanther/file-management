@@ -135,7 +135,7 @@ class ImsDocumentAndWordTemplateTest extends DatabaseSupport {
         assertThat(tpl.targetFolderId()).isNotEqualTo(targetFolder.getId());
         var v1 = formTemplateService.listVersions(tpl.externalId(), admin.getId()).get(0);
         // Generate starter .docx and upload it back as the version's custom Word template
-        byte[] starterDocx = formTemplateService.generateStarterDocx(v1.externalId());
+        byte[] starterDocx = formTemplateService.generateStarterDocx(v1.externalId(), admin.getId());
         var v1WithDocx = formTemplateService.attachWordTemplate(
                 v1.externalId(), "minutes-template.docx", starterDocx, targetFolder.getId(), admin.getId());
         assertThat(v1WithDocx.detectedPlaceholders()).contains("meeting_topic", "meeting_date", "attendee_count");

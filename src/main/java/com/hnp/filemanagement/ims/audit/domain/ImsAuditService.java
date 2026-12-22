@@ -23,6 +23,7 @@ import com.hnp.filemanagement.shared.exception.BusinessException;
 import com.hnp.filemanagement.shared.exception.InvalidDataException;
 import com.hnp.filemanagement.shared.exception.ResourceNotFoundException;
 import com.hnp.filemanagement.shared.util.JalaliDate;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
@@ -147,13 +148,17 @@ public class ImsAuditService {
 
     public List<ProgrammeDTO> listProgrammes(int principalId) {
         Map<Integer, OrgUnitService.OrgUnitDTO> units = orgUnitService.mapAll();
+        ImsScopeService.ReadScope scope = scopeService.readScope(principalId, units.values());
         List<ImsAuditProgramme> rows = programmeRepository.findAllByOrderByJalaliYearDescIdDesc().stream()
-                .filter(p -> scopeService.canRead(principalId, p.getOwnerUnitId(), p.getConfidentiality(),
-                        p.getCoordinatorUserId().equals(principalId) || p.getCreatedByUserId().equals(principalId)))
+                .filter(p -> scope.allows(p.getOwnerUnitId(), p.getConfidentiality(), isProgrammeParticipant(p, principalId)))
                 .toList();
         Map<Integer, ImsIdentityPort.UserSummary> users = identityPort.findUsersById(
                 rows.stream().map(ImsAuditProgramme::getCoordinatorUserId).collect(Collectors.toSet()));
-        return rows.stream().map(p -> toProgrammeDto(p, units, users)).toList();
+        Map<Integer, Long> sessions = rows.isEmpty() ? Map.of()
+                : sessionRepository.countByProgramme(rows.stream().map(ImsAuditProgramme::getId).toList()).stream()
+                .collect(Collectors.toMap(ImsAuditSessionRepository.SessionCount::getProgrammeId,
+                        ImsAuditSessionRepository.SessionCount::getSessions));
+        return rows.stream().map(p -> toProgrammeDto(p, units, users, sessions.getOrDefault(p.getId(), 0L).intValue())).toList();
     }
 
     @Transactional
@@ -165,11 +170,9 @@ public class ImsAuditService {
 
     public ProgrammeDTO getProgramme(String externalId, int principalId) {
         ImsAuditProgramme p = requireProgramme(externalId);
-        scopeService.requireRead(principalId, p.getOwnerUnitId(), p.getConfidentiality(),
-                p.getCoordinatorUserId().equals(principalId) || p.getCreatedByUserId().equals(principalId),
-                "audit programme " + p.getCode());
+        requireRead(p, principalId);
         Map<Integer, ImsIdentityPort.UserSummary> users = identityPort.findUsersById(Set.of(p.getCoordinatorUserId()));
-        return toProgrammeDto(p, orgUnitService.mapAll(), users);
+        return toProgrammeDto(p, orgUnitService.mapAll(), users, sessionRepository.countByProgrammeId(p.getId()));
     }
 
     @Transactional
@@ -215,12 +218,12 @@ public class ImsAuditService {
                 Map.of("code", code, "year", year, "type", type));
         auditPort.record(EntityEnum.ImsAuditProgramme, p.getId(), ActionEnum.CREATE, principalId,
                 "CREATE AUDIT PROGRAMME", "Create audit programme " + code);
-        return toProgrammeDto(p, orgUnitService.mapAll(), identityPort.findUsersById(Set.of(coordinator)));
+        return toProgrammeDto(p, orgUnitService.mapAll(), identityPort.findUsersById(Set.of(coordinator)), 0);
     }
 
     @Transactional
     public void transitionProgramme(String externalId, String targetStatus, String reason, int principalId) {
-        ImsAuditProgramme p = requireProgramme(externalId);
+        ImsAuditProgramme p = requireWritableProgramme(externalId, principalId);
         String from = p.getStatus();
         String to = targetStatus.trim().toUpperCase();
         boolean allowed = switch (from) {
@@ -232,6 +235,9 @@ public class ImsAuditService {
         };
         if (!allowed) {
             throw new BusinessException("cannot transition audit programme from " + from + " to " + to);
+        }
+        if ("APPROVED".equals(to)) {
+            requireApprover(principalId);
         }
         Instant now = Instant.now(clock);
         p.setStatus(to);
@@ -254,6 +260,7 @@ public class ImsAuditService {
 
     public List<SessionDTO> listSessions(String programmeExternalId, int principalId) {
         ImsAuditProgramme p = requireProgramme(programmeExternalId);
+        requireRead(p, principalId);
         Map<Integer, OrgUnitService.OrgUnitDTO> units = orgUnitService.mapAll();
         List<ImsAuditSession> rows = sessionRepository.findByProgrammeIdOrderByPlannedDateAscIdAsc(p.getId()).stream()
                 .filter(s -> scopeService.canRead(principalId, s.getAuditedUnitId(), s.getConfidentiality(),
@@ -261,7 +268,8 @@ public class ImsAuditService {
                 .toList();
         Map<Integer, ImsIdentityPort.UserSummary> users = identityPort.findUsersById(
                 rows.stream().map(ImsAuditSession::getLeadAuditorUserId).collect(Collectors.toSet()));
-        return rows.stream().map(s -> toSessionDto(s, p, units, users)).toList();
+        Map<Integer, ImsFindingRepository.FindingCount> counts = countFindings(rows.stream().map(ImsAuditSession::getId).toList());
+        return rows.stream().map(s -> toSessionDto(s, p, units, users, counts)).toList();
     }
 
     @Transactional
@@ -277,14 +285,14 @@ public class ImsAuditService {
                 isSessionParticipant(s, principalId), "audit session " + s.getCode());
         ImsAuditProgramme p = programmeRepository.findById(s.getProgrammeId()).orElseThrow();
         return toSessionDto(s, p, orgUnitService.mapAll(),
-                identityPort.findUsersById(Set.of(s.getLeadAuditorUserId())));
+                identityPort.findUsersById(Set.of(s.getLeadAuditorUserId())), countFindings(List.of(s.getId())));
     }
 
     @Transactional
     public SessionDTO createSession(String programmeExternalId, String title, Integer auditedUnitId,
                                     Integer leadAuditorUserId, Integer standardEditionId,
                                     LocalDate plannedDate, String summary, int principalId) {
-        ImsAuditProgramme p = requireProgramme(programmeExternalId);
+        ImsAuditProgramme p = requireWritableProgramme(programmeExternalId, principalId);
         String cleanTitle = requireText(title, "title");
         int lead = leadAuditorUserId != null ? leadAuditorUserId : principalId;
         identityPort.requireUser(lead);
@@ -319,12 +327,12 @@ public class ImsAuditService {
                 Map.of("code", code, "programme", p.getCode()));
         auditPort.record(EntityEnum.ImsAuditSession, s.getId(), ActionEnum.CREATE, principalId,
                 "CREATE AUDIT SESSION", "Create audit session " + code);
-        return toSessionDto(s, p, orgUnitService.mapAll(), identityPort.findUsersById(Set.of(lead)));
+        return toSessionDto(s, p, orgUnitService.mapAll(), identityPort.findUsersById(Set.of(lead)), Map.of());
     }
 
     @Transactional
     public void transitionSession(String sessionExternalId, String targetStatus, String reason, int principalId) {
-        ImsAuditSession s = requireSession(sessionExternalId);
+        ImsAuditSession s = requireWritableSession(sessionExternalId, principalId);
         String from = s.getStatus();
         String to = targetStatus.trim().toUpperCase();
         boolean allowed = switch (from) {
@@ -336,6 +344,9 @@ public class ImsAuditService {
         };
         if (!allowed) {
             throw new BusinessException("cannot transition audit session from " + from + " to " + to);
+        }
+        if ("REPORT_APPROVED".equals(to)) {
+            requireApprover(principalId);
         }
         Instant now = Instant.now(clock);
         s.setStatus(to);
@@ -385,7 +396,7 @@ public class ImsAuditService {
                                     String title, String description, String requirementText,
                                     String objectiveEvidence, ImsConfidentiality confidentiality,
                                     int principalId) {
-        ImsAuditSession s = requireSession(sessionExternalId);
+        ImsAuditSession s = requireWritableSession(sessionExternalId, principalId);
         String type = findingType == null ? "MIN" : findingType.trim().toUpperCase();
         if (!VALID_FINDING_TYPES.contains(type)) {
             throw new InvalidDataException("invalid findingType: " + findingType);
@@ -417,7 +428,10 @@ public class ImsAuditService {
         f.setRequirementText(cleanOpt(requirementText));
         f.setObjectiveEvidence(cleanOpt(objectiveEvidence));
         f.setStatus("DRAFT");
-        f.setConfidentiality(confidentiality != null ? confidentiality : s.getConfidentiality());
+        // Never less than its session's: the form says ORDINARY unless somebody changes it, and a CAPA case
+        // opened from the finding would carry a confidential audit to everybody in the unit.
+        f.setConfidentiality(confidentiality != null && confidentiality.compareTo(s.getConfidentiality()) > 0
+                ? confidentiality : s.getConfidentiality());
         f.setCreatedByUserId(principalId);
         f.setCreatedAt(now);
         f.setUpdatedAt(now);
@@ -432,7 +446,7 @@ public class ImsAuditService {
 
     @Transactional
     public void submitFinding(String findingExternalId, int principalId) {
-        ImsFinding f = requireFinding(findingExternalId);
+        ImsFinding f = requireWritableFinding(findingExternalId, principalId);
         if (!"DRAFT".equals(f.getStatus()) && !"RETURNED".equals(f.getStatus())) {
             throw new BusinessException("finding cannot be submitted from " + f.getStatus());
         }
@@ -446,7 +460,7 @@ public class ImsAuditService {
 
     @Transactional
     public void reviewFinding(String findingExternalId, boolean approve, String note, int principalId) {
-        ImsFinding f = requireFinding(findingExternalId);
+        ImsFinding f = requireWritableFinding(findingExternalId, principalId);
         if (!"SUBMITTED".equals(f.getStatus()) && !"DRAFT".equals(f.getStatus())) {
             throw new BusinessException("finding cannot be reviewed from " + f.getStatus());
         }
@@ -483,7 +497,7 @@ public class ImsAuditService {
         if (reason == null || reason.isBlank()) {
             throw new InvalidDataException("amendment reason is required", "ims.error.reasonRequired");
         }
-        ImsFinding f = requireFinding(findingExternalId);
+        ImsFinding f = requireWritableFinding(findingExternalId, principalId);
         if (!"APPROVED".equals(f.getStatus())) {
             throw new BusinessException("only APPROVED findings are amended; edit DRAFT directly");
         }
@@ -500,6 +514,8 @@ public class ImsAuditService {
 
     public List<ReportRevisionDTO> listReportRevisions(String sessionExternalId, int principalId) {
         ImsAuditSession s = requireSession(sessionExternalId);
+        scopeService.requireRead(principalId, s.getAuditedUnitId(), s.getConfidentiality(),
+                isSessionParticipant(s, principalId), "audit session " + s.getCode());
         List<ImsAuditReportRevision> revs = reportRevisionRepository.findBySessionIdOrderByRevisionNumberDesc(s.getId());
         Map<Integer, ImsIdentityPort.UserSummary> users = identityPort.findUsersById(
                 revs.stream().map(ImsAuditReportRevision::getIssuedByUserId).collect(Collectors.toSet()));
@@ -518,7 +534,7 @@ public class ImsAuditService {
     @Transactional
     public ReportRevisionDTO issueReportRevision(String sessionExternalId, String formCode, String reason,
                                                  Integer targetFolderId, int principalId) {
-        ImsAuditSession s = requireSession(sessionExternalId);
+        ImsAuditSession s = requireWritableSession(sessionExternalId, principalId);
         List<ImsAuditReportRevision> prior = reportRevisionRepository.findBySessionIdOrderByRevisionNumberDesc(s.getId());
         int nextRev = prior.isEmpty() ? 1 : prior.get(0).getRevisionNumber() + 1;
         if (nextRev > 1 && (reason == null || reason.isBlank())) {
@@ -605,9 +621,7 @@ public class ImsAuditService {
         if (bytes == null || bytes.length == 0 || fileName == null || fileName.isBlank()) {
             throw new InvalidDataException("evidence file is required", "ims.document.error.fileRequired");
         }
-        ImsAuditSession s = requireSession(sessionExternalId);
-        scopeService.requireWrite(principalId, s.getAuditedUnitId(), s.getConfidentiality(),
-                isSessionParticipant(s, principalId), "audit session " + s.getCode());
+        ImsAuditSession s = requireWritableSession(sessionExternalId, principalId);
         documentPort.requireImsRootFolderId();
         Integer folderId = resolveAuditUnitFolder(s.getAuditedUnitId(), "Audits", principalId);
         String cleanFileName = s.getCode() + "-" + fileName.trim().replaceAll("[\\\\/:*?\"<>|]", "-");
@@ -672,9 +686,56 @@ public class ImsAuditService {
         return docxEngine.createSimpleRtlDocx("گزارش ممیزی — " + s.getCode(), p.getTitle(), kv, headers, rows);
     }
 
-    /** Package/module-accessible lookup for CAPA case creation from an approved finding. */
-    public ImsFinding requireFindingEntity(String externalId) {
-        return requireFinding(externalId);
+    /** The finding a CAPA case is opened from - refused unless this person may read it. */
+    public ImsFinding requireReadableFinding(String externalId, int principalId) {
+        ImsFinding f = requireFinding(externalId);
+        ImsAuditSession s = sessionRepository.findById(f.getSessionId()).orElseThrow();
+        scopeService.requireRead(principalId, f.getAuditedUnitId(), f.getConfidentiality(),
+                isSessionParticipant(s, principalId) || f.getCreatedByUserId().equals(principalId),
+                "finding " + f.getCode());
+        return f;
+    }
+
+    /** Whoever manages audits may ask for an approval; giving it is a permission of its own. */
+    private void requireApprover(int principalId) {
+        if (!identityPort.hasAuthority(principalId, "IMS_AUDIT_APPROVE")) {
+            throw new AccessDeniedException("IMS_AUDIT_APPROVE is needed to approve an audit");
+        }
+    }
+
+    // The permission on an endpoint says what kind of work a person does; these say on which records -
+    // their unit's, those they take part in, and never above their clearance.
+
+    private void requireRead(ImsAuditProgramme p, int principalId) {
+        scopeService.requireRead(principalId, p.getOwnerUnitId(), p.getConfidentiality(),
+                isProgrammeParticipant(p, principalId), "audit programme " + p.getCode());
+    }
+
+    private ImsAuditProgramme requireWritableProgramme(String externalId, int principalId) {
+        ImsAuditProgramme p = requireProgramme(externalId);
+        scopeService.requireWrite(principalId, p.getOwnerUnitId(), p.getConfidentiality(),
+                isProgrammeParticipant(p, principalId), "audit programme " + p.getCode());
+        return p;
+    }
+
+    private ImsAuditSession requireWritableSession(String externalId, int principalId) {
+        ImsAuditSession s = requireSession(externalId);
+        scopeService.requireWrite(principalId, s.getAuditedUnitId(), s.getConfidentiality(),
+                isSessionParticipant(s, principalId), "audit session " + s.getCode());
+        return s;
+    }
+
+    private ImsFinding requireWritableFinding(String externalId, int principalId) {
+        ImsFinding f = requireFinding(externalId);
+        ImsAuditSession s = sessionRepository.findById(f.getSessionId()).orElseThrow();
+        scopeService.requireWrite(principalId, f.getAuditedUnitId(), f.getConfidentiality(),
+                isSessionParticipant(s, principalId) || f.getCreatedByUserId().equals(principalId),
+                "finding " + f.getCode());
+        return f;
+    }
+
+    private static boolean isProgrammeParticipant(ImsAuditProgramme p, int userId) {
+        return p.getCoordinatorUserId().equals(userId) || p.getCreatedByUserId().equals(userId);
     }
 
     private boolean isSessionParticipant(ImsAuditSession s, int userId) {
@@ -699,10 +760,9 @@ public class ImsAuditService {
     }
 
     private ProgrammeDTO toProgrammeDto(ImsAuditProgramme p, Map<Integer, OrgUnitService.OrgUnitDTO> units,
-                                        Map<Integer, ImsIdentityPort.UserSummary> users) {
+                                        Map<Integer, ImsIdentityPort.UserSummary> users, int sessions) {
         OrgUnitService.OrgUnitDTO unit = p.getOwnerUnitId() == null ? null : units.get(p.getOwnerUnitId());
         ImsIdentityPort.UserSummary coord = users.get(p.getCoordinatorUserId());
-        int sessions = sessionRepository.findByProgrammeIdOrderByPlannedDateAscIdAsc(p.getId()).size();
         return new ProgrammeDTO(p.getId(), p.getExternalId(), p.getCode(), p.getJalaliYear(), p.getAuditType(),
                 p.getTitle(), p.getScope(), p.getObjectives(), p.getOwnerUnitId(),
                 unit != null ? unit.name() : null, p.getCoordinatorUserId(),
@@ -711,20 +771,25 @@ public class ImsAuditService {
                 sessions, p.getCreatedAt());
     }
 
+    private Map<Integer, ImsFindingRepository.FindingCount> countFindings(List<Integer> sessionIds) {
+        return sessionIds.isEmpty() ? Map.of() : findingRepository.countBySession(sessionIds).stream()
+                .collect(Collectors.toMap(ImsFindingRepository.FindingCount::getSessionId, c -> c));
+    }
+
     private SessionDTO toSessionDto(ImsAuditSession s, ImsAuditProgramme p,
                                     Map<Integer, OrgUnitService.OrgUnitDTO> units,
-                                    Map<Integer, ImsIdentityPort.UserSummary> users) {
+                                    Map<Integer, ImsIdentityPort.UserSummary> users,
+                                    Map<Integer, ImsFindingRepository.FindingCount> counts) {
         OrgUnitService.OrgUnitDTO unit = s.getAuditedUnitId() == null ? null : units.get(s.getAuditedUnitId());
         ImsIdentityPort.UserSummary lead = users.get(s.getLeadAuditorUserId());
-        List<ImsFinding> findings = findingRepository.findBySessionIdOrderByIdAsc(s.getId());
-        // ISO rule (8.16): REFERENCE is never counted as a nonconformity; only MAJ & MIN are nonconformities.
-        int ncCount = (int) findings.stream()
-                .filter(f -> "MAJ".equals(f.getFindingType()) || "MIN".equals(f.getFindingType())).count();
+        ImsFindingRepository.FindingCount count = counts.get(s.getId());
+        int findings = count == null ? 0 : (int) count.getFindings();
+        int ncCount = count == null ? 0 : (int) count.getNonconformities();
         return new SessionDTO(s.getId(), s.getExternalId(), p.getId(), p.getExternalId(), p.getCode(),
                 s.getCode(), s.getTitle(), s.getAuditedUnitId(), unit != null ? unit.name() : null,
                 s.getLeadAuditorUserId(), lead != null ? lead.displayLabel() : "#" + s.getLeadAuditorUserId(),
                 s.getStandardEditionId(), s.getStatus(), s.getConfidentiality(),
-                s.getPlannedDate(), s.getActualDate(), s.getSummary(), findings.size(), ncCount, s.getCreatedAt());
+                s.getPlannedDate(), s.getActualDate(), s.getSummary(), findings, ncCount, s.getCreatedAt());
     }
 
     private FindingDTO toFindingDto(ImsFinding f, ImsAuditSession s,

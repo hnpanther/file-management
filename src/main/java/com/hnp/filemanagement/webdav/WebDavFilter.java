@@ -8,17 +8,20 @@ import com.hnp.filemanagement.shared.exception.DuplicateResourceException;
 import com.hnp.filemanagement.shared.exception.InvalidDataException;
 import com.hnp.filemanagement.shared.exception.ResourceNotFoundException;
 import com.hnp.filemanagement.file.web.ContentDispositions;
+import com.hnp.filemanagement.file.web.SpooledRequestBody;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -116,12 +119,30 @@ public class WebDavFilter extends OncePerRequestFilter {
             response.setStatus(HttpServletResponse.SC_PRECONDITION_FAILED);
         } catch (QuotaExceededException e) {
             response.setStatus(507);
-        } catch (WebDavService.UploadTooLarge e) {
+        } catch (WebDavScratchStore.ScratchQuotaExceeded e) {
+            logger.warn("DAV {} refused: {}", method, e.getMessage());
+            response.setStatus(507);
+        } catch (WebDavService.UploadTooLarge | MaxUploadSizeExceededException e) {
             response.setStatus(413);
+        } catch (WebDavService.AlreadyMappedException e) {
+            response.setHeader(HttpHeaders.ALLOW, ALLOWED_METHODS);
+            response.setStatus(HttpServletResponse.SC_METHOD_NOT_ALLOWED);
+        } catch (WebDavService.MissingParentException | DataIntegrityViolationException e) {
+            // The second is two requests making one name at the same moment; the index refuses the later.
+            response.setStatus(HttpServletResponse.SC_CONFLICT);
         } catch (DuplicateResourceException | DependencyResourceException | BusinessException e) {
             response.setStatus(HttpServletResponse.SC_CONFLICT);
         } catch (InvalidDataException e) {
             response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
+        } catch (IOException | RuntimeException e) {
+            // Left to the container it becomes a dispatch to /error, which the browser chain answers with
+            // a redirect to the login page - and a drive reads that as anything but a failure.
+            if (response.isCommitted()) {
+                throw e;
+            }
+            logger.error("DAV {} failed for user id={}", method, user.getId(), e);
+            response.reset();
+            response.setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
         } finally {
             logger.debug("DAV {} {} by {} -> {}", method, request.getRequestURI(), user.getUsername(), response.getStatus());
         }
@@ -179,20 +200,19 @@ public class WebDavFilter extends OncePerRequestFilter {
         if (!sendBody) {
             return;
         }
-        if (res.scratch()) {
-            response.getOutputStream().write(res.scratchBytes());
-        } else {
-            try (InputStream in = res.dmsDownload().getResource().getInputStream()) {
-                in.transferTo(response.getOutputStream());
-            }
+        try (InputStream in = res.body().getInputStream()) {
+            in.transferTo(response.getOutputStream());
         }
     }
 
     private void handlePut(HttpServletRequest request, HttpServletResponse response,
                            List<String> segments, UserDetailsImpl user) throws IOException {
-        WebDavService.PutResult res = webDavService.put(
-                segments, request.getInputStream(), request.getContentLengthLong(),
-                request.getContentType(), request.getHeader("If"), user);
+        webDavService.checkPut(segments, request.getContentLengthLong(), user);
+        WebDavService.PutResult res;
+        try (SpooledRequestBody body = webDavService.receive(segments, request.getInputStream(),
+                request.getContentLengthLong(), request.getContentType())) {
+            res = webDavService.put(segments, body, user);
+        }
         if (res.etag() != null) {
             response.setHeader(HttpHeaders.ETAG, "\"" + res.etag() + "\"");
         }
@@ -234,7 +254,7 @@ public class WebDavFilter extends OncePerRequestFilter {
     private void handleLock(HttpServletRequest request, HttpServletResponse response,
                             List<String> segments, UserDetailsImpl user) throws IOException {
         Integer timeoutSeconds = parseTimeoutSeconds(request.getHeader("Timeout"));
-        WebDavService.LockResult result = webDavService.lock(segments, timeoutSeconds, request.getHeader("If"), user);
+        WebDavService.LockResult result = webDavService.lock(segments, timeoutSeconds, user);
         response.setHeader("Lock-Token", WebDavXml.formatLockTokenHeader(result.lock().token()));
         writeXml(response, HttpServletResponse.SC_OK, WebDavXml.lockResponse(result.lock()));
     }

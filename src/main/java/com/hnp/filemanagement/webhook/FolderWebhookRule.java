@@ -65,13 +65,13 @@ public class FolderWebhookRule extends AbstractEntity {
     @Column(name = "url", nullable = false, length = 2000)
     private String url;
 
-    @Column(name = "signing_secret", length = 300)
+    @Column(name = "signing_secret", length = 2000)
     private String signingSecret;
 
     @Column(name = "auth_header_name", length = 200)
     private String authHeaderName;
 
-    @Column(name = "auth_header_value", length = 1000)
+    @Column(name = "auth_header_value", length = 6000)
     private String authHeaderValue;
 
     @Column(name = "timeout_seconds", nullable = false)

@@ -242,6 +242,19 @@ Settings → **وب‌هوک‌های ارسال فایل پوشه** (`/settings
      `FILE_INFO_PAGE` or `ADMIN` plus folder `READ` access).
    * Rules can be exported to Excel at `GET /settings/folder-webhooks/export.xlsx`.
 
+### Secrets, access and restarts (V3.33)
+
+* **Stored encrypted.** A rule's signing secret and its authentication header, and a personal notification
+  webhook's secret, are sealed with the master key (`FILEMANAGEMENT_S3_SECRET_ENCRYPTION_KEY`), each for its own row
+  and purpose. Without the key a rule with a secret is refused. What an earlier release stored as plain text still
+  works, and `WebhookSecretSealer` seals it at the first start that has the key; a backup taken before then
+  still holds it, so replace a secret that matters. **Losing the key loses the secrets**: those deliveries fail until
+  the rule is made again.
+* **A rule is for a folder its creator can read.** `SAVE_WEBHOOK` alone does not send another folder's files out.
+* **A restart does not lose a delivery.** What was still `PENDING` is sent at the next start if it is under a day old,
+  and marked `FAILED` if older, to be retried by hand. A receiver may therefore see one delivery twice:
+  `X-FM-Delivery-Id` is the same both times.
+
 ## Optional delivery conditions (V3.31)
 
 Both screens accept inclusive minimum and maximum sizes in bytes, one actor role and one

@@ -96,7 +96,13 @@ public class ReportController {
                                     @RequestParam(value = "fullScan", defaultValue = "true") boolean fullScan,
                                     RedirectAttributes redirectAttributes) {
         globalGeneralLogging.detail("manual storage integrity check, fullScan=" + fullScan);
-        StorageIntegrityService.Summary summary = integrityService.runManual(userDetails.getId(), fullScan);
+        var finished = integrityService.startManual(userDetails.getId(), fullScan, java.time.Duration.ofSeconds(5));
+        if (finished.isEmpty()) {
+            redirectAttributes.addFlashAttribute("integrityAlertKind", "info");
+            redirectAttributes.addFlashAttribute("integrityAlertMessage", messages.get("report.integrity.started"));
+            return "redirect:/reports/integrity";
+        }
+        StorageIntegrityService.Summary summary = finished.get();
         if (summary.alreadyRunning()) {
             redirectAttributes.addFlashAttribute("integrityAlertKind", "warning");
             redirectAttributes.addFlashAttribute("integrityAlertMessage",

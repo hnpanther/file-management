@@ -1,5 +1,8 @@
 package com.hnp.filemanagement.webhook;
 
+import java.util.List;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import com.hnp.filemanagement.file.domain.FileDetails;
 import com.hnp.filemanagement.file.domain.FileInfo;
 import com.hnp.filemanagement.folder.domain.Folder;
@@ -48,10 +51,12 @@ public class FolderWebhookDispatcher {
 
     private static final Logger logger = LoggerFactory.getLogger(FolderWebhookDispatcher.class);
     private static final int MAX_RESPONSE_BYTES = 1_000_000;
+    private static final Duration RESUME_WINDOW = Duration.ofDays(1);
 
     private final FileWebhookResponseRepository responseRepository;
     private final BlobStore blobStore;
     private final WebhookProperties webhookProperties;
+    private final WebhookSecrets secrets;
     private final TransactionTemplate tx;
     private final Clock clock;
     private final JsonMapper jsonMapper;
@@ -61,11 +66,13 @@ public class FolderWebhookDispatcher {
     public FolderWebhookDispatcher(FileWebhookResponseRepository responseRepository,
                                    BlobStore blobStore,
                                    WebhookProperties webhookProperties,
+                                   WebhookSecrets secrets,
                                    PlatformTransactionManager transactionManager,
                                    Clock clock) {
         this.responseRepository = responseRepository;
         this.blobStore = blobStore;
         this.webhookProperties = webhookProperties;
+        this.secrets = secrets;
         this.tx = new TransactionTemplate(transactionManager);
         this.clock = clock;
         this.jsonMapper = JsonMapper.builder().build();
@@ -84,6 +91,26 @@ public class FolderWebhookDispatcher {
     @PreDestroy
     void shutdown() {
         executor.shutdownNow();
+    }
+
+    /**
+     * Picks up what a stopped process left waiting: the queue is this process's memory, the rows are not. A row of
+     * the last day is sent now - at least once, so a receiver tells a repeat by {@code X-FM-Delivery-Id}; an older
+     * one is marked failed, for a person to send again if it still matters.
+     */
+    @EventListener(ApplicationReadyEvent.class)
+    public void resumePending() {
+        try {
+            Instant since = Instant.now(clock).minus(RESUME_WINDOW);
+            Integer abandoned = tx.execute(status -> responseRepository.abandonPendingBefore(since, Instant.now(clock)));
+            List<Integer> waiting = responseRepository.findPendingIds();
+            if (!waiting.isEmpty() || (abandoned != null && abandoned > 0)) {
+                logger.info("folder webhooks left by the last process: {} sent now, {} given up", waiting.size(), abandoned);
+            }
+            waiting.forEach(this::dispatchAsync);
+        } catch (RuntimeException e) {
+            logger.error("folder webhooks left waiting could not be resumed", e);
+        }
     }
 
     /** Schedules asynchronous dispatch of a {@link FileWebhookResponse} row. */
@@ -110,7 +137,7 @@ public class FolderWebhookDispatcher {
             uri = URI.create(job.url());
         } catch (IllegalArgumentException e) {
             saveOutcome(responseId, FileWebhookResponseStatus.FAILED, null, null,
-                    "Invalid webhook URL: " + e.getMessage(), sentAt);
+                    "Invalid webhook URL", sentAt);
             return;
         }
 
@@ -191,15 +218,28 @@ public class FolderWebhookDispatcher {
             resp.setCompletedAt(Instant.now(clock));
             return null;
         }
+        String signingSecret;
+        String authHeaderValue;
+        try {
+            signingSecret = secrets.openFolderSigning(rule.getId(), rule.getSigningSecret());
+            authHeaderValue = secrets.openFolderAuth(rule.getId(), rule.getAuthHeaderValue());
+        } catch (IllegalStateException e) {
+            // The master key is gone or another: never sent unsigned, and never left waiting for ever.
+            logger.warn("the secrets of folder webhook rule id={} cannot be opened with this master key", rule.getId());
+            resp.setStatus(FileWebhookResponseStatus.FAILED);
+            resp.setErrorMessage("The rule's secrets cannot be opened with the configured master key");
+            resp.setCompletedAt(Instant.now(clock));
+            return null;
+        }
         return new DispatchJob(
                 resp.getId(),
                 resp.getExternalId(),
                 rule.getId(),
                 rule.getName(),
                 rule.getUrl(),
-                rule.getSigningSecret(),
+                signingSecret,
                 rule.getAuthHeaderName(),
-                rule.getAuthHeaderValue(),
+                authHeaderValue,
                 rule.getTimeoutSeconds(),
                 fi.getId(),
                 fi.getExternalId(),

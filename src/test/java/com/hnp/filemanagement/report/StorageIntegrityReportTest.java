@@ -1,5 +1,8 @@
 package com.hnp.filemanagement.report;
 
+import com.hnp.filemanagement.storage.StorageIntegrityService;
+import java.time.Duration;
+import static org.assertj.core.api.Assertions.assertThat;
 import com.hnp.filemanagement.identity.domain.PermissionEnum;
 import com.hnp.filemanagement.identity.domain.Role;
 import com.hnp.filemanagement.identity.domain.User;
@@ -48,6 +51,8 @@ class StorageIntegrityReportTest extends DatabaseSupport {
     private RoleRepository roleRepository;
     @Autowired
     private JdbcTemplate jdbc;
+    @Autowired
+    private StorageIntegrityService integrity;
 
     private User admin;
     private User viewerOnly;
@@ -107,6 +112,18 @@ class StorageIntegrityReportTest extends DatabaseSupport {
                         .param("table", "findings")
                         .with(user(principal(admin, PermissionEnum.ADMIN))))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("a scan longer than the request's patience goes on by itself, and is recorded when it ends")
+    void longScanOutlivesTheRequest() throws Exception {
+        assertThat(integrity.startManual(admin.getId(), true, Duration.ZERO)).isEmpty();
+        Integer finished = 0;
+        for (int i = 0; i < 300 && finished == 0; i++) {
+            Thread.sleep(100);
+            finished = jdbc.queryForObject("SELECT count(*) FROM storage_integrity_run WHERE finished_at IS NOT NULL", Integer.class);
+        }
+        assertThat(finished).isEqualTo(1);
     }
 
     private static UserDetailsImpl principal(User user, PermissionEnum... permissions) {

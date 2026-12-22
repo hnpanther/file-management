@@ -62,6 +62,9 @@ public class ImsFormTemplateService {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
+    /** Rows of one repeating group in one submission; past it the Word table is no form any more. */
+    static final int MAX_GROUP_ROWS = 500;
+
     public record FieldDefinition(
             String key,
             String label,
@@ -342,9 +345,10 @@ public class ImsFormTemplateService {
     }
 
     /** Generates a ready-to-style RTL Persian starter {@code .docx} containing all form placeholders. */
-    public byte[] generateStarterDocx(String versionExternalId) {
+    public byte[] generateStarterDocx(String versionExternalId, int principalId) {
         ImsFormTemplateVersion version = requireVersion(versionExternalId);
         ImsFormTemplate template = templateRepository.findById(version.getTemplateId()).orElseThrow();
+        requireUnit(template.getOwnerUnitId(), principalId, false);
         List<FieldDefinition> fields = parseFields(version.getSchemaJson());
 
         Map<String, String> keyValues = new LinkedHashMap<>();
@@ -380,6 +384,58 @@ public class ImsFormTemplateService {
                 keyValues, tableHeaders, tableRows);
     }
 
+    /** The rows of a repeating group: the template's columns only, each checked as a field of its own; an empty row is no row. */
+    private static List<Map<String, String>> checkedRows(FieldDefinition group, List<Map<String, String>> submitted) {
+        List<FieldDefinition> columns = group.columns() == null ? List.of() : group.columns();
+        List<Map<String, String>> rows = new ArrayList<>();
+        for (Map<String, String> raw : submitted) {
+            if (columns.stream().allMatch(c -> isUntouched(c, raw.get(c.key())))) {
+                continue;
+            }
+            if (rows.size() == MAX_GROUP_ROWS) {
+                throw new InvalidDataException("repeating group '" + group.key() + "' has more than " + MAX_GROUP_ROWS
+                        + " rows", "ims.error.tooManyRows", MAX_GROUP_ROWS);
+            }
+            Map<String, String> row = new LinkedHashMap<>();
+            columns.forEach(c -> row.put(c.key(), checkedValue(c, raw.get(c.key()))));
+            rows.add(row);
+        }
+        return rows;
+    }
+
+    private static boolean isUntouched(FieldDefinition column, String raw) {
+        return raw == null || raw.isBlank() || ("checkbox".equals(column.type()) && !isChecked(raw.trim()));
+    }
+
+    private static boolean isChecked(String value) {
+        return "true".equalsIgnoreCase(value) || "on".equalsIgnoreCase(value) || "1".equals(value);
+    }
+
+    /** One submitted value as the document will carry it, or the refusal its field's definition asks for. */
+    private static String checkedValue(FieldDefinition f, String raw) {
+        String val = raw == null ? "" : raw.trim();
+        if ("checkbox".equals(f.type())) {
+            return isChecked(val) ? "بله" : "خیر";
+        }
+        if (val.isEmpty()) {
+            if (f.required()) {
+                throw new InvalidDataException("field '" + f.key() + "' is required", "ims.error.requiredField");
+            }
+            return val;
+        }
+        if ("number".equals(f.type())) {
+            try {
+                Double.parseDouble(val);
+            } catch (NumberFormatException ex) {
+                throw new InvalidDataException("field '" + f.key() + "' must be numeric", "ims.error.invalidNumber");
+            }
+        }
+        if ("select".equals(f.type()) && f.options() != null && !f.options().isEmpty() && !f.options().contains(val)) {
+            throw new InvalidDataException("invalid option for field '" + f.key() + "'", "ims.error.invalidInput");
+        }
+        return val;
+    }
+
     /**
      * Validates submitted form values against the pinned published template version, generates the
      * filled Word ({@code .docx}) document, stores it in DMS, and optionally registers a controlled
@@ -404,34 +460,15 @@ public class ImsFormTemplateService {
 
         for (FieldDefinition f : fields) {
             if ("repeating_group".equals(f.type())) {
-                List<Map<String, String>> rows = groupInputs == null ? List.of() : groupInputs.getOrDefault(f.key(), List.of());
+                List<Map<String, String>> rows = checkedRows(f,
+                        groupInputs == null ? List.of() : groupInputs.getOrDefault(f.key(), List.of()));
                 if (f.required() && rows.isEmpty()) {
                     throw new InvalidDataException("repeating group '" + f.label() + "' requires at least one row",
                             "ims.error.requiredField");
                 }
                 validatedGroups.put(f.key(), rows);
             } else {
-                String raw = scalarInputs == null ? null : scalarInputs.get(f.key());
-                String val = raw == null ? "" : raw.trim();
-                if ("checkbox".equals(f.type())) {
-                    val = ("true".equalsIgnoreCase(val) || "on".equalsIgnoreCase(val) || "1".equals(val)) ? "بله" : "خیر";
-                } else {
-                    if (f.required() && val.isEmpty()) {
-                        throw new InvalidDataException("field '" + f.key() + "' is required", "ims.error.requiredField");
-                    }
-                    if (!val.isEmpty() && "number".equals(f.type())) {
-                        try {
-                            Double.parseDouble(val);
-                        } catch (NumberFormatException ex) {
-                            throw new InvalidDataException("field '" + f.key() + "' must be numeric", "ims.error.invalidNumber");
-                        }
-                    }
-                    if (!val.isEmpty() && "select".equals(f.type()) && f.options() != null && !f.options().isEmpty()
-                            && !f.options().contains(val)) {
-                        throw new InvalidDataException("invalid option for field '" + f.key() + "'");
-                    }
-                }
-                validatedScalars.put(f.key(), val);
+                validatedScalars.put(f.key(), checkedValue(f, scalarInputs == null ? null : scalarInputs.get(f.key())));
             }
         }
 
@@ -452,7 +489,7 @@ public class ImsFormTemplateService {
 
         byte[] generatedDocx;
         if (version.getDocxFileDetailsId() != null) {
-            byte[] templateBytes = documentPort.downloadControlledRevision(version.getDocxFileDetailsId(), principalId).bytes();
+            byte[] templateBytes = documentPort.readControlledRevision(version.getDocxFileDetailsId(), principalId);
             generatedDocx = docxEngine.fill(templateBytes, allValues, validatedGroups);
         } else {
             Map<String, String> summaryKv = new LinkedHashMap<>();

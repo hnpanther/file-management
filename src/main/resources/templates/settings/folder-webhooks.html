@@ -48,12 +48,22 @@
                     <input id="ruleName" name="name" type="text" required maxlength="120" class="form-control"
                            placeholder="مثلاً: پردازش خودکار فاکتورها در n8n"/>
                 </div>
-                <div>
-                    <label class="form-label" for="ruleFolderId">پوشه هدف</label>
-                    <select id="ruleFolderId" name="folderId" required class="form-select">
-                        <option value="">— یک پوشه انتخاب کنید —</option>
-                        <option th:each="f : ${folders}" th:value="${f.id()}" th:text="${f.pathLabel()}"></option>
-                    </select>
+                <div class="form-group destination-section md:row-span-2"
+                     x-data="folderChooser({
+                        url: $el.dataset.foldersUrl,
+                        initialId: null,
+                        initialPath: [],
+                        rootTitle: $el.dataset.rootTitle,
+                        selectRoot: false,
+                        copy: { loadFailed: $el.dataset.loadFailed, more: $el.dataset.more }
+                     })"
+                     th:data-folders-url="@{/resource/folders/children}"
+                     th:data-root-title="#{explorer.root}"
+                     th:data-load-failed="#{explorer.loadFailed}"
+                     th:data-more="#{explorer.tree.more}">
+                    <label>پوشه هدف</label>
+                    <input type="hidden" name="folderId" :value="chosen ? chosen.id : ''">
+                    <div th:replace="~{fragments.html :: folder-chooser}"></div>
                 </div>
                 <div class="md:col-span-2">
                     <label class="form-label" for="ruleUrl">آدرس وب‌هوک مقصد (POST multipart/form-data)</label>

@@ -60,6 +60,10 @@ public class ImsCapaService {
 
     public static final String SUBJECT_TYPE = "CAPA_CASE";
 
+    /** Where a case's effectiveness can be judged: work on it has started, and it is not closed. */
+    private static final Set<String> ASSESSABLE =
+            Set.of("IN_PROGRESS", "PENDING_VERIFICATION", "PENDING_EFFECTIVENESS", "REOPENED");
+
     public record ActionCaseDTO(
             int id, String externalId, String code, String caseType, String severity, String priority,
             String title, String problemStatement, String immediateCorrection,
@@ -129,9 +133,9 @@ public class ImsCapaService {
 
     public List<ActionCaseDTO> listVisible(int principalId) {
         Map<Integer, OrgUnitService.OrgUnitDTO> units = orgUnitService.mapAll();
+        ImsScopeService.ReadScope scope = scopeService.readScope(principalId, units.values());
         List<ImsActionCase> rows = caseRepository.findAllByOrderByCreatedAtDescIdDesc().stream()
-                .filter(c -> scopeService.canRead(principalId, c.getOwnerUnitId(), c.getConfidentiality(),
-                        isCaseParticipant(c, principalId)))
+                .filter(c -> scope.allows(c.getOwnerUnitId(), c.getConfidentiality(), isCaseParticipant(c, principalId)))
                 .toList();
         Map<Integer, ImsIdentityPort.UserSummary> users = identityPort.findUsersById(
                 rows.stream().map(ImsActionCase::getOwnerUserId).collect(Collectors.toSet()));
@@ -147,15 +151,13 @@ public class ImsCapaService {
     }
 
     public ActionCaseDTO getByExternalId(String externalId, int principalId) {
-        ImsActionCase c = requireCase(externalId);
-        scopeService.requireRead(principalId, c.getOwnerUnitId(), c.getConfidentiality(),
-                isCaseParticipant(c, principalId), "CAPA case " + c.getCode());
+        ImsActionCase c = requireReadableCase(externalId, principalId);
         LocalDate today = LocalDate.ofInstant(Instant.now(clock), clock.getZone());
         return toDto(c, orgUnitService.mapAll(), identityPort.findUsersById(Set.of(c.getOwnerUserId())), today);
     }
 
-    public List<RootCauseDTO> listRootCauses(String caseExternalId) {
-        ImsActionCase c = requireCase(caseExternalId);
+    public List<RootCauseDTO> listRootCauses(String caseExternalId, int principalId) {
+        ImsActionCase c = requireReadableCase(caseExternalId, principalId);
         List<ImsRootCause> rows = rootCauseRepository.findByActionCaseIdOrderByCreatedAtAsc(c.getId());
         Map<Integer, ImsIdentityPort.UserSummary> users = identityPort.findUsersById(
                 rows.stream().map(ImsRootCause::getAuthorUserId).collect(Collectors.toSet()));
@@ -164,8 +166,8 @@ public class ImsCapaService {
                 rc.getCreatedAt())).toList();
     }
 
-    public List<EffectivenessDTO> listAssessments(String caseExternalId) {
-        ImsActionCase c = requireCase(caseExternalId);
+    public List<EffectivenessDTO> listAssessments(String caseExternalId, int principalId) {
+        ImsActionCase c = requireReadableCase(caseExternalId, principalId);
         List<ImsEffectivenessAssessment> rows = effectivenessRepository.findByActionCaseIdOrderByRoundNumberDesc(c.getId());
         Map<Integer, ImsIdentityPort.UserSummary> users = identityPort.findUsersById(
                 rows.stream().map(ImsEffectivenessAssessment::getAssessorUserId).collect(Collectors.toSet()));
@@ -247,7 +249,7 @@ public class ImsCapaService {
     @Transactional
     public ActionCaseDTO createFromFinding(String findingExternalId, Integer ownerUserId,
                                            LocalDate dueDate, int principalId) {
-        ImsFinding finding = auditService.requireFindingEntity(findingExternalId);
+        ImsFinding finding = auditService.requireReadableFinding(findingExternalId, principalId);
         if (!"APPROVED".equals(finding.getStatus())) {
             throw new BusinessException("a CAPA case can only be opened from an APPROVED finding");
         }
@@ -258,6 +260,7 @@ public class ImsCapaService {
         Optional<ImsActionCaseSource> existing = sourceRepository.findBySourceTypeAndSourceId("FINDING", finding.getId());
         if (existing.isPresent()) {
             ImsActionCase existingCase = caseRepository.findById(existing.get().getActionCaseId()).orElseThrow();
+            requireRead(existingCase, principalId);
             LocalDate today = LocalDate.ofInstant(Instant.now(clock), clock.getZone());
             return toDto(existingCase, orgUnitService.mapAll(),
                     identityPort.findUsersById(Set.of(existingCase.getOwnerUserId())), today);
@@ -287,7 +290,7 @@ public class ImsCapaService {
 
     @Transactional
     public void transition(String caseExternalId, String targetStatus, String note, int principalId) {
-        ImsActionCase c = requireCase(caseExternalId);
+        ImsActionCase c = requireWritableCase(caseExternalId, principalId);
         String from = c.getStatus();
         String to = targetStatus.trim().toUpperCase();
 
@@ -354,7 +357,7 @@ public class ImsCapaService {
 
     @Transactional
     public RootCauseDTO addRootCause(String caseExternalId, String method, String analysisText, int principalId) {
-        ImsActionCase c = requireCase(caseExternalId);
+        ImsActionCase c = requireWritableCase(caseExternalId, principalId);
         ImsRootCause rc = new ImsRootCause();
         rc.setActionCaseId(c.getId());
         rc.setMethod(method == null || method.isBlank() ? "5-WHY" : method.trim().toUpperCase());
@@ -375,7 +378,7 @@ public class ImsCapaService {
     public WorkTaskDTO addActionTask(String caseExternalId, String title, String description,
                                      Integer assigneeUserId, Integer verifierUserId,
                                      WorkTaskPriority priority, Instant dueAt, int principalId) {
-        ImsActionCase c = requireCase(caseExternalId);
+        ImsActionCase c = requireWritableCase(caseExternalId, principalId);
         if ("CLOSED".equals(c.getStatus())) {
             throw new BusinessException("cannot add tasks to a closed CAPA case");
         }
@@ -400,7 +403,12 @@ public class ImsCapaService {
     @Transactional
     public EffectivenessDTO recordEffectiveness(String caseExternalId, String decision, Integer scorePercent,
                                                 String criteria, String notes, int principalId) {
-        ImsActionCase c = requireCase(caseExternalId);
+        ImsActionCase c = requireWritableCase(caseExternalId, principalId);
+        // An assessment closes or reopens the case, so it may not skip the way there: a case nobody has acted
+        // on has nothing to assess, and a closed one is reopened first, with a reason (ISO 9001 10.2).
+        if (!ASSESSABLE.contains(c.getStatus())) {
+            throw new BusinessException("effectiveness cannot be assessed while the case is " + c.getStatus());
+        }
         if (workTaskService.hasOpenTasks(SUBJECT_TYPE, c.getId())) {
             throw new BusinessException("all CAPA tasks must be verified before effectiveness assessment");
         }
@@ -460,6 +468,32 @@ public class ImsCapaService {
 
     private boolean isCaseParticipant(ImsActionCase c, int userId) {
         return c.getOwnerUserId().equals(userId) || c.getCreatedByUserId().equals(userId);
+    }
+
+    /**
+     * Refuses unless this person may change the case: its unit, its confidentiality, or being its owner or
+     * creator. The permission on the endpoint says what kind of work they do, never on which cases.
+     */
+    public void requireWriteAccess(String externalId, int principalId) {
+        requireWritableCase(externalId, principalId);
+    }
+
+    private ImsActionCase requireReadableCase(String externalId, int principalId) {
+        ImsActionCase c = requireCase(externalId);
+        requireRead(c, principalId);
+        return c;
+    }
+
+    private void requireRead(ImsActionCase c, int principalId) {
+        scopeService.requireRead(principalId, c.getOwnerUnitId(), c.getConfidentiality(),
+                isCaseParticipant(c, principalId), "CAPA case " + c.getCode());
+    }
+
+    private ImsActionCase requireWritableCase(String externalId, int principalId) {
+        ImsActionCase c = requireCase(externalId);
+        scopeService.requireWrite(principalId, c.getOwnerUnitId(), c.getConfidentiality(),
+                isCaseParticipant(c, principalId), "CAPA case " + c.getCode());
+        return c;
     }
 
     private ImsActionCase requireCase(String externalId) {

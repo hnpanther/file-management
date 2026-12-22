@@ -28,12 +28,14 @@ import org.openxmlformats.schemas.wordprocessingml.x2006.main.STShd;
 import org.springframework.stereotype.Component;
 
 import javax.imageio.ImageIO;
-import java.awt.image.BufferedImage;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.ImageInputStream;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -223,9 +225,8 @@ public class DocxTemplateEngine {
      * where available, or crisp typographic digital approval stamps otherwise) onto a copy of a
      * controlled Word ({@code .docx}) document using Apache POI.
      *
-     * <p>If the source document contains {@code {{approval_signatures}}}, that marker paragraph is
-     * cleared so the block sits cleanly where requested; otherwise the block is appended at the end
-     * of the document body. The caller's original bytes are never mutated.
+     * <p>The block is always appended at the end of the document body; a {@code {{approval_signatures}}}
+     * marker left in the source is cleared. The caller's original bytes are never mutated.
      */
     public byte[] stampApprovalSignatures(byte[] sourceDocx, ApprovalStampRequest request) {
         validateArchiveSafety(sourceDocx);
@@ -292,15 +293,11 @@ public class DocxTemplateEngine {
                     ? PictureType.JPEG : PictureType.PNG;
             int widthPt = 84;
             int heightPt = 36;
-            try {
-                BufferedImage img = ImageIO.read(new ByteArrayInputStream(signer.signatureImageBytes()));
-                if (img != null && img.getWidth() > 0 && img.getHeight() > 0) {
-                    double scale = Math.min(92.0 / img.getWidth(), 40.0 / img.getHeight());
-                    widthPt = Math.max(24, (int) Math.round(img.getWidth() * scale));
-                    heightPt = Math.max(14, (int) Math.round(img.getHeight() * scale));
-                }
-            } catch (IOException ignored) {
-                // Fall back to safe default dimensions if image header probing fails.
+            java.awt.Dimension size = imageSize(signer.signatureImageBytes());
+            if (size != null) {
+                double scale = Math.min(92.0 / size.width, 40.0 / size.height);
+                widthPt = Math.max(24, (int) Math.round(size.width * scale));
+                heightPt = Math.max(14, (int) Math.round(size.height * scale));
             }
             XWPFRun run = p.createRun();
             run.addPicture(new ByteArrayInputStream(signer.signatureImageBytes()), picType,
@@ -312,6 +309,30 @@ public class DocxTemplateEngine {
                 + (signer.signerName() != null ? "\n" + signer.signerName() : "")
                 + (signer.approvedDateJalali() != null ? "\n" + signer.approvedDateJalali() : "");
         writeRtlParagraph(p, fallback, false, 8);
+    }
+
+    /**
+     * An image's size from its header alone, or null when it says none. Never by decoding it: a few kilobytes of PNG
+     * can declare a picture of gigabytes.
+     */
+    private static java.awt.Dimension imageSize(byte[] image) {
+        try (ImageInputStream in = ImageIO.createImageInputStream(new ByteArrayInputStream(image))) {
+            Iterator<ImageReader> readers = ImageIO.getImageReaders(in);
+            if (!readers.hasNext()) {
+                return null;
+            }
+            ImageReader reader = readers.next();
+            try {
+                reader.setInput(in, true, true);
+                int width = reader.getWidth(0);
+                int height = reader.getHeight(0);
+                return width > 0 && height > 0 ? new java.awt.Dimension(width, height) : null;
+            } finally {
+                reader.dispose();
+            }
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
     }
 
     // ------------------------------------------------------------------ extraction & replacement

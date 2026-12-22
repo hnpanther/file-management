@@ -196,7 +196,7 @@ public class ImsFormTemplateController {
                                                       @AuthenticationPrincipal UserDetailsImpl principal) {
         featureGuard.requireEnabled();
         ImsFormTemplateService.TemplateVersionDTO v = templateService.getVersion(versionExternalId, principal.getId());
-        byte[] bytes = templateService.generateStarterDocx(versionExternalId);
+        byte[] bytes = templateService.generateStarterDocx(versionExternalId, principal.getId());
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.parseMediaType(DocxTemplateEngine.DOCX_CONTENT_TYPE));
         headers.setContentDisposition(ContentDisposition.attachment()

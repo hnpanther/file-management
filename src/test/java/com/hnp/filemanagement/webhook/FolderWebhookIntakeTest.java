@@ -1,5 +1,7 @@
 package com.hnp.filemanagement.webhook;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import com.hnp.filemanagement.shared.exception.InvalidDataException;
 import com.hnp.filemanagement.file.domain.FileDetailsDTO;
 import com.hnp.filemanagement.file.domain.FileInfoDTO;
 import com.hnp.filemanagement.file.domain.FileService;
@@ -82,6 +84,14 @@ class FolderWebhookIntakeTest extends DatabaseSupport {
     private UserRepository userRepository;
     @Autowired
     private RoleRepository roleRepository;
+    @Autowired
+    private WebhookSecrets secrets;
+    @Autowired
+    private WebhookSecretSealer sealer;
+    @Autowired
+    private FolderWebhookDispatcher dispatcher;
+    @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     private HttpServer server;
     private String receiverUrl;
@@ -273,6 +283,56 @@ class FolderWebhookIntakeTest extends DatabaseSupport {
         otherDto.setMultipartFile(new MockMultipartFile("file", "note.pdf", "application/pdf", TestData.bytesFor("note.pdf")));
         FileDetailsDTO savedOther = fileService.createNewFile(otherDto, admin.getId(), FileService.PRIVATE);
         assertThat(folderWebhookService.listResponsesForFile(savedOther.getFileInfoId())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("A rule's secrets are stored encrypted, those of an earlier release are sealed at start, and both open")
+    void secretsAreSealed() {
+        var rule = folderWebhookService.createRule("Sealed", watchedFolder.getId(), false, receiverUrl,
+                "top-secret-hmac", "X-Token", "receiver-token", 15, admin.getId());
+        var stored = ruleRepository.findById(rule.id()).orElseThrow();
+        assertThat(stored.getSigningSecret()).startsWith("v1:").doesNotContain("top-secret-hmac");
+        assertThat(stored.getAuthHeaderValue()).startsWith("v1:").doesNotContain("receiver-token");
+        assertThat(secrets.openFolderSigning(rule.id(), stored.getSigningSecret())).isEqualTo("top-secret-hmac");
+        assertThatThrownBy(() -> secrets.openFolderAuth(rule.id(), stored.getSigningSecret()))
+                .isInstanceOf(IllegalStateException.class);
+
+        jdbc.update("UPDATE folder_webhook_rule SET signing_secret = 'typed-long-ago' WHERE id = ?", rule.id());
+        assertThat(secrets.openFolderSigning(rule.id(), "typed-long-ago")).isEqualTo("typed-long-ago");
+        assertThat(sealer.seal()).isEqualTo(1);
+        String sealed = jdbc.queryForObject("SELECT signing_secret FROM folder_webhook_rule WHERE id = ?", String.class, rule.id());
+        assertThat(sealed).startsWith("v1:");
+        assertThat(secrets.openFolderSigning(rule.id(), sealed)).isEqualTo("typed-long-ago");
+        assertThat(sealer.seal()).isZero();
+        assertThatThrownBy(() -> folderWebhookService.createRule("Long", watchedFolder.getId(), false, receiverUrl,
+                "x".repeat(301), null, null, 15, admin.getId())).isInstanceOf(InvalidDataException.class);
+    }
+
+    @Test
+    @DisplayName("What a stopped process left waiting is sent at the next start; what is over a day old is given up, to be retried by hand")
+    void pendingSurvivesARestart() throws Exception {
+        responseStatus.set(500);
+        folderWebhookService.createRule("Resumed", watchedFolder.getId(), false, receiverUrl, null, null, null, 15, admin.getId());
+        List<Integer> files = new java.util.ArrayList<>();
+        for (String name : List.of("fresh.pdf", "stale.pdf")) {
+            FileInfoDTO dto = new FileInfoDTO();
+            dto.setFolderId(watchedFolder.getId());
+            dto.setDescription("Resumed");
+            dto.setMultipartFile(new MockMultipartFile("file", name, "application/pdf", TestData.bytesFor(name)));
+            files.add(fileService.createNewFile(dto, admin.getId(), FileService.PRIVATE).getFileInfoId());
+            awaitCompleted(files.getLast(), 1);
+        }
+        jdbc.update("UPDATE file_webhook_response SET status = 'PENDING', completed_at = NULL WHERE file_info_id IN (?, ?)",
+                files.get(0), files.get(1));
+        jdbc.update("UPDATE file_webhook_response SET created_at = created_at - interval '2 days' WHERE file_info_id = ?", files.get(1));
+        captured.clear();
+        responseStatus.set(200);
+
+        dispatcher.resumePending();
+        assertThat(awaitCompleted(files.get(0), 1).getFirst().status()).isEqualTo("SUCCESS");
+        var stale = folderWebhookService.listResponsesForFile(files.get(1)).getFirst();
+        assertThat(stale.status()).isEqualTo("FAILED");
+        assertThat(captured).hasSize(1);
     }
 
     @Test

@@ -364,7 +364,10 @@ public class SecurityConfig {
     public SecurityFilterChain davSecurityFilterChain(HttpSecurity httpSecurity,
                                                       AuthenticationManager authenticationManager,
                                                       com.hnp.filemanagement.webdav.WebDavService webDavService,
-                                                      com.hnp.filemanagement.webdav.WebDavProperties webDavProperties) throws Exception {
+                                                      com.hnp.filemanagement.webdav.WebDavProperties webDavProperties,
+                                                      com.hnp.filemanagement.identity.domain.UserService userService,
+                                                      LoginAttempts loginAttempts,
+                                                      java.time.Clock clock) throws Exception {
         return httpSecurity
                 .securityMatcher(com.hnp.filemanagement.webdav.WebDavService.MOUNT,
                         com.hnp.filemanagement.webdav.WebDavService.MOUNT + "/**")
@@ -377,7 +380,8 @@ public class SecurityConfig {
                         .authenticationEntryPoint(unauthorizedEntryPoint())
                         .accessDeniedHandler((request, response, accessDeniedException) ->
                                 response.setStatus(HttpStatus.FORBIDDEN.value())))
-                .authenticationManager(authenticationManager)
+                // No session: without this every request of a drive is a BCrypt or a bind to the directory.
+                .authenticationManager(new RememberedCredentials(authenticationManager, userService, loginAttempts, clock))
                 .addFilterAfter(new ForcePasswordChangeFilter(), AnonymousAuthenticationFilter.class)
                 .addFilterAfter(new com.hnp.filemanagement.webdav.WebDavFilter(webDavService, webDavProperties),
                         AuthorizationFilter.class)

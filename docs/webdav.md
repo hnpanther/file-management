@@ -17,7 +17,7 @@ backed directly by the application's services rather than raw filesystem access:
 | Drag / upload a new file | `PUT` runs `FileService.createNewFile`: enforces `SAVE_NEW_FILE`, folder `WRITE` access, upload policy (allowed content kinds & size limits), quotas, SHA-256 checksums, history, webhooks, and content indexing. Windows Explorer's initial 0-byte placeholder `PUT` is staged privately until real bytes arrive. |
 | Save edits to an existing file | **Never overwrites.** Every `PUT` (and every Microsoft Office safe-save) calls `FileService.createNewFileDetails` to create a **new version** (`v+1`), keeping the same `file_info.id`, `external_id`, previous revisions, audit trail, and share links. |
 | Open a Word / Excel file for editing | `LOCK` acquires an exclusive check-out lock via **`FileLockService` (roadmap 13.4)** so other web and WebDAV users cannot upload conflicting versions (`423 Locked` on WebDAV, `409 Conflict` on web UI). `UNLOCK` releases the lock on close. |
-| Office temporary & lock files (`~$*`, `~WRL*.tmp`, `*.wbk`, `Thumbs.db`, `.DS_Store`) | Routed to **`WebDavScratchStore`**, an isolated per-user scratch directory under `upload-temp-dir/webdav-scratch/u-{userId}/f-{folderId}/`. Never visible to other users, never saved in DMS, and swept hourly after retention expires. |
+| Office temporary & lock files (`~$*`, `~WRL*.tmp`, `*.wbk`, `Thumbs.db`, `.DS_Store`) | Routed to **`WebDavScratchStore`**, an isolated per-user scratch directory under `upload-temp-dir/webdav-scratch/u-{userId}/f-{folderId}/`, each under a digest of its name. Never visible to other users, never saved in DMS, bounded per user (`scratch-quota`, then `507`), and swept hourly after retention expires. |
 | Delete a file or folder | **Moves to the Recycle Bin** (`FileService.deleteCompleteFileById` / `FolderTreeDeleteService`). Deleting a non-empty folder additionally requires `REST_DELETE_FOLDER_TREE`. |
 | Download / open a file | Streams bytes through `BlobStore` and records the download under `DownloadChannel.DAV` (visible in `/reports/downloads`). |
 | Failed sign-in attempts | Authenticated through the shared lockout-protected `AuthenticationManager` and recorded in `/settings/sign-ins` under channel `DAV` (`V3.27`). |
@@ -138,6 +138,7 @@ All properties live in `application.properties` and can be overridden with envir
 | `filemanagement.webdav.require-https` | `FILEMANAGEMENT_WEBDAV_REQUIRE_HTTPS` | **`false`** | Set `true` in production to refuse plain HTTP with `403`. The servlet container must establish `request.isSecure()` through TLS or a trusted reverse proxy. Restrict access to the backend and overwrite forwarded headers at the proxy. Use HTTP only for isolated development. |
 | `filemanagement.webdav.max-listing` | `FILEMANAGEMENT_WEBDAV_MAX_LISTING` | `5000` | Maximum entries returned by one `PROPFIND Depth: 1`; appends `_MORE_ITEMS_TRUNCATED.txt` if capped so Explorer never freezes on huge folders. |
 | `filemanagement.webdav.scratch-retention-hours` | `FILEMANAGEMENT_WEBDAV_SCRATCH_RETENTION_HOURS` | `24` | Hours before abandoned Office/OS scratch files are deleted by the hourly sweeper. |
+| `filemanagement.webdav.scratch-quota` | `FILEMANAGEMENT_WEBDAV_SCRATCH_QUOTA` | `5GB` | The most one user's temporary files may hold together; past it an upload of a temporary file answers `507 Insufficient Storage`. |
 | `filemanagement.webdav.default-lock-seconds` | `FILEMANAGEMENT_WEBDAV_DEFAULT_LOCK_SECONDS` | `3600` | Default RFC 4918 `LOCK` timeout in seconds when the client omits `Timeout`. |
 
 ### Auditing & monitoring
@@ -222,6 +223,11 @@ All WebDAV code lives in `com.hnp.filemanagement.webdav`:
   `FolderAccessService`, `FolderTreeDeleteService`, `FileService`, `FileLockService`, `DownloadAudit`).
 * `WebDavScratchStore` — per-user private temp/lock area under `UploadTempDirectory/webdav-scratch/`
   with an hourly scheduled expiry sweeper.
+* `RememberedCredentials` (`identity.security`) — HTTP Basic sends the password with every request, and one folder
+  opened in Explorer is dozens of them, each a deliberately slow BCrypt check. A right password is remembered for
+  five minutes as a keyed digest, in memory only. The account itself is read again on every request: a changed
+  password, a disabled or locked account, and every permission and folder grant take effect on the next one. A
+  wrong password is never remembered.
 * `WebDavXml` — builds RFC 4918 `207 Multi-Status`, `LOCK`, `PROPPATCH`, and `<D:error>` payloads
   using the standard JDK StAX `XMLStreamWriter` and Spring's RFC 3986 `UriUtils.encodePathSegment`.
 * `WebDavProperties` & `WebDavNavHelper` — typed `@ConfigurationProperties` and profile-card visibility helper.
@@ -232,13 +238,16 @@ All WebDAV code lives in `com.hnp.filemanagement.webdav`:
 | `PROPFIND` | `Depth: 0` or `1` → `207 Multi-Status`; `Depth: infinity` → `403` (`<D:propfind-finite-depth/>`) |
 | `PROPPATCH` | `207 Multi-Status` (acknowledges Windows/Office property probes cleanly) |
 | `GET` / `HEAD` | `200 OK` with `ETag`, `Last-Modified`, `Content-Length`; `GET` records `DownloadChannel.DAV` |
-| `PUT` | New file → `201 Created`; existing file → new DMS version (`204 No Content`); 0-byte new file or Office temp name → private scratch (`201`/`204`); locked by another user → `423 Locked` |
-| `MKCOL` | `FolderService.create` → `201 Created` |
+| `PUT` | New file → `201 Created`; existing file → new DMS version (`204 No Content`); 0-byte new file or Office temp name → private scratch (`201`/`204`); locked by another user → `423 Locked`; a parent that is missing **or hidden** → `409` (the same answer, so a name is not disclosed); over the size cap → `413`; over the scratch quota → `507` |
+| `MKCOL` | `FolderService.create` → `201 Created`; the name is taken → `405`; the parent is missing or hidden → `409` |
 | `COPY` | Copies latest revision to destination (`201`/`204`); respects `Overwrite: F` (`412 Precondition Failed`) |
 | `MOVE` | Handles Office safe-save (`DMS → scratch` backup + `scratch → DMS` atomic new version), folder rename/move, and file moves retaining the name and history. Renaming a stored file returns `409` because the web service has no file rename operation |
 | `DELETE` | Deletes scratch files directly; moves DMS files and folders to the Recycle Bin (`204 No Content`) |
 | `LOCK` | Acquires or refreshes check-out lock via `FileLockService.checkOut` (`200 OK` + `Lock-Token`); conflict → `423 Locked` |
 | `UNLOCK` | Verifies lock holder & token and calls `FileLockService.checkIn` (`204 No Content`) |
+
+**Not served**: `Range` and conditional requests (`If-None-Match`, `If-Match`). A `GET` always answers the whole file,
+so a client that seeks inside a large video downloads all of it.
 
 ---
 
@@ -261,4 +270,5 @@ All WebDAV code lives in `com.hnp.filemanagement.webdav`:
 
 * [WebDavWindowsTest.java](../src/test/java/com/hnp/filemanagement/webdav/WebDavWindowsTest.java) uses Windows WebClient, a loopback server on a random port and disposable accounts. Run `.\mvnw.cmd test "-Dtest=WebDavWindowsTest" "-Ddav.windows=true"` on a Windows machine already configured for local HTTP Basic with Docker running. The test removes its own mapping afterwards.
 * [WebDavEndToEndTest.java](../src/test/java/com/hnp/filemanagement/webdav/WebDavEndToEndTest.java) — `OPTIONS`, HTTP Basic auth & `SignInAudit` (`DAV`), folder grants (`READ` vs `WRITE` vs hidden), `Depth: infinity` rejection, `PROPPATCH`, Windows Explorer 0-byte staging, non-overwriting versioning, `DownloadChannel.DAV`, `MKCOL`/`COPY`/`Overwrite: F` (`412`)/`MOVE`/`DELETE` to Recycle Bin, `REST_DELETE_FOLDER_TREE` gate, full Microsoft Office safe-save & `LOCK`/`UNLOCK`/`423 Locked` replay, scratch isolation, and profile drive card visibility.
-* [WebDavHttpsAndScratchTest.java](../src/test/java/com/hnp/filemanagement/webdav/WebDavHttpsAndScratchTest.java) — `require-https=true` enforcement (`403` plain HTTP, a raw forwarded header alone is insufficient, `200`/`207` on secure requests), Office/OS temp-name classification, per-user isolation, and expired-file sweeping.
+* [WebDavHttpsAndScratchTest.java](../src/test/java/com/hnp/filemanagement/webdav/WebDavHttpsAndScratchTest.java) — `require-https=true` enforcement (`403` plain HTTP, a raw forwarded header alone is insufficient, `200`/`207` on secure requests), Office/OS temp-name classification, per-user isolation, and expired-file sweeping. Also the per-user scratch quota.
+* [RememberedCredentialsTest.java](../src/test/java/com/hnp/filemanagement/identity/security/RememberedCredentialsTest.java) — what a remembered password may skip, and everything that ends it.

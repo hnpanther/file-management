@@ -3,9 +3,12 @@ package com.hnp.filemanagement.ims.core.web;
 import com.hnp.filemanagement.identity.security.UserDetailsImpl;
 import com.hnp.filemanagement.ims.ImsFeatureGuard;
 import com.hnp.filemanagement.ims.ImsProperties;
+import com.hnp.filemanagement.ims.core.domain.ImsConfidentiality;
+import com.hnp.filemanagement.ims.core.domain.ImsScopeService;
 import com.hnp.filemanagement.ims.port.ImsIdentityPort;
 import com.hnp.filemanagement.shared.web.GlobalGeneralLogging;
 import com.hnp.filemanagement.shared.web.UiMessages;
+import com.hnp.filemanagement.task.domain.WorkTaskDTO;
 import com.hnp.filemanagement.task.domain.WorkTaskService;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -31,6 +34,7 @@ public class ImsTaskController {
     private final ImsFeatureGuard featureGuard;
     private final WorkTaskService workTaskService;
     private final ImsIdentityPort identityPort;
+    private final ImsScopeService scopeService;
     private final ImsProperties properties;
     private final Clock clock;
     private final GlobalGeneralLogging globalGeneralLogging;
@@ -39,6 +43,7 @@ public class ImsTaskController {
     public ImsTaskController(ImsFeatureGuard featureGuard,
                              WorkTaskService workTaskService,
                              ImsIdentityPort identityPort,
+                             ImsScopeService scopeService,
                              ImsProperties properties,
                              Clock clock,
                              GlobalGeneralLogging globalGeneralLogging,
@@ -46,6 +51,7 @@ public class ImsTaskController {
         this.featureGuard = featureGuard;
         this.workTaskService = workTaskService;
         this.identityPort = identityPort;
+        this.scopeService = scopeService;
         this.properties = properties;
         this.clock = clock;
         this.globalGeneralLogging = globalGeneralLogging;
@@ -91,6 +97,11 @@ public class ImsTaskController {
         featureGuard.requireEnabled();
         globalGeneralLogging.detail("verify work task externalId=" + externalId + " approved=" + approved);
         try {
+            WorkTaskDTO task = workTaskService.getByExternalId(externalId);
+            if (task.verifierUserId() == null) {
+                // Nobody was named: whoever verifies oversees the task's unit, not merely some unit.
+                scopeService.requireWrite(principal.getId(), task.orgUnitId(), ImsConfidentiality.ORDINARY, false, "work task");
+            }
             workTaskService.verifyTask(externalId, approved, note, properties.enforceVerifierIndependence(),
                     safeReturnUrl(returnTo), principal.getId(), identityPort.isAdmin(principal.getId()));
             flash.addFlashAttribute("imsSuccess", approved
@@ -113,13 +124,25 @@ public class ImsTaskController {
         featureGuard.requireEnabled();
         globalGeneralLogging.detail("extend work task externalId=" + externalId);
         Instant due = LocalDate.parse(newDueDate).atTime(23, 59).atZone(clock.getZone()).toInstant();
-        boolean autoApprove = identityPort.isAdmin(principal.getId())
-                || identityPort.hasAuthority(principal.getId(), "IMS_CAPA_VERIFY");
+        boolean autoApprove = oversees(workTaskService.getByExternalId(externalId), principal.getId());
         workTaskService.requestExtension(externalId, due, reason, autoApprove, principal.getId());
         flash.addFlashAttribute("imsSuccess", autoApprove
                 ? messages.get("ims.flash.task.extended")
                 : messages.get("ims.flash.task.extensionRequested"));
         return safeRedirect(returnTo);
+    }
+
+    /** Who may move a deadline by themselves: never the one it binds, unless an administrator. */
+    private boolean oversees(WorkTaskDTO task, int userId) {
+        if (identityPort.isAdmin(userId)) {
+            return true;
+        }
+        if (Integer.valueOf(userId).equals(task.assigneeUserId())
+                || !identityPort.hasAuthority(userId, "IMS_CAPA_VERIFY")) {
+            return false;
+        }
+        return Integer.valueOf(userId).equals(task.verifierUserId())
+                || scopeService.canWrite(userId, task.orgUnitId(), ImsConfidentiality.ORDINARY, false);
     }
 
     @PreAuthorize("hasAuthority('IMS_TASK_ACTION') || hasAuthority('ADMIN')")

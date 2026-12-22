@@ -198,7 +198,7 @@ database **and** `base-dir` together.
 | Property | Default | Meaning |
 |---|---|---|
 | `server.port` | `8122` | |
-| `spring.profiles.active` | `prod` | `prod` seeds permissions, roles and the admin user |
+| `spring.profiles.active` | `local` | `local` and `prod` seed permissions, roles and the admin user |
 | `filemanagement.bootstrap.admin-password` | *(none)* | the `Admin` account's password on the first start of an empty database (`FILEMANAGEMENT_BOOTSTRAP_ADMIN_PASSWORD`); unset, a random one is printed once to `app_log.log` |
 | `spring.datasource.*` | — | PostgreSQL connection (`FILEMANAGEMENT_DB_URL`, `_USERNAME`, `_PASSWORD`) |
 | `spring.jpa.hibernate.ddl-auto` | `validate` | schema is owned by Flyway |

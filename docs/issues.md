@@ -2454,3 +2454,50 @@ hit out by id; the behaviour is unchanged.
 `CASE WHEN :id IS NOT NULL AND f.id = :id THEN 0 ELSE 1 END ASC, f.fileName ASC, f.id ASC`, putting an exact-id hit
 first ahead of name matches. Covered by `FolderContentServiceTest.exactIdMatchIsFirstOnPageZero`,
 `FileTreeSearchTest.exactIdSortsFirstAheadOfManyNameMatches`, and `SearchIndexTest`.
+
+## Found while reviewing WebDAV and IMS (2026-12-22)
+
+What that review fixed is described where it applies: [webdav.md](webdav.md), [ims.md](ims.md), [webhooks.md](webhooks.md).
+These were found and left.
+
+### 130. An account that must change its password can still use `/api/**` with the old one — **S2**
+
+`ForcePasswordChangeFilter` guards the web pages, and the drive refuses such an account; the HTTP Basic chain of
+`/api/**` has neither. An administrator who resets a password and requires a change has not closed the API to whoever
+knows the temporary one. Left because it is the owner's decision: an integration that signs in with such an account
+stops at once.
+
+### 131. The IMS lists read everything they may show and cut the page in Java — **S2**
+
+`ImsPagination.slice` pages a list already in memory: the documents, audits, CAPA cases, the approved library
+(`listVisible`, `listApprovedForViewer`) and the dashboard's figures. The documents and the cases
+are read whole from their tables and the reader's scope applied in Java too, so nothing leaks, and the cost grows with
+every record of every unit. `listRevisions` also resolves its files one revision at a time. It breaks the
+roadmap's rule on lists, and wants page queries with the search in them, and counts for the dashboard.
+
+### 132. A request to extend a deadline waits with nobody able to answer it — **S2**
+
+`WorkTaskService.requestExtension` records a `PENDING` request, and no page lists such requests, approves or rejects
+one. Today the overseer reads it on the task and extends the deadline themself; the request stays `PENDING`.
+
+### 133. Replacing a draft whose old file is used elsewhere is refused as a duplicate name — **S3**
+
+When the old file must be kept (another record refers to it), the replacement is stored beside it, and the same name in
+the same folder is a duplicate. Renaming the new file before the upload gets past it.
+
+### 134. Superseded and obsolete controlled files are still found by the DMS search — **S2**
+
+Draft IMS files are hidden from the general search; a file whose revision is `SUPERSEDED` or `OBSOLETE` is not marked in
+it, so a reader of the folder can open an old procedure and take it for the one in force. To hide or to label them is
+the owner's decision.
+
+### 135. Persian sentences in Java again — **S3**
+
+[Issue 26](#26-persian-ui-strings-hardcoded-in-java--s3) moved them to `messages.properties`; later work wrote new ones: about 280
+lines, most in `AccessReportService`, `UserExcelService`, `ImsControlledDocumentService` and `ImsExcelExportService`.
+Some are refusals, some are text stored with a record (a notification's title, an event), which need a decision of their own.
+
+### 136. The access report offers the first 500 folders — **S3**
+
+`AccessReportService.listFolderOptions` stops at 500 rows and does not say so; past that a folder cannot be chosen from
+the list. The `folderChooser` component, which the folder webhooks page uses now, reads one level at a time.

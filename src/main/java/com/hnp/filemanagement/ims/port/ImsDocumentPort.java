@@ -67,6 +67,12 @@ public interface ImsDocumentPort {
     DownloadedDocument downloadControlledRevision(int fileDetailsId, int principalId);
 
     /**
+     * The same bytes under the same rule as {@link #downloadControlledRevision}, for the application's own use - to
+     * stamp or to fill. Nobody received the file, so no download is recorded.
+     */
+    byte[] readControlledRevision(int fileDetailsId, int principalId);
+
+    /**
      * Stores a newly generated file (or adds a new version if a file with the same base name already
      * exists in {@code folderId}) through the DMS upload pipeline (write-access, quota, policy,
      * SHA-256, storage write journal, file history).

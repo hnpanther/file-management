@@ -234,6 +234,21 @@ public interface FileDetailsRepository extends JpaRepository<FileDetails, Intege
     List<FileDetails> findByFileInfoIdIn(@Param("fileInfoIds") Collection<Integer> fileInfoIds);
 
     /**
+     * The newest revision of each format of a set of files - what a drive lists: {@code report.docx}
+     * and {@code report.pdf} side by side, however many versions each has had.
+     */
+    @Query(value = """
+            SELECT DISTINCT ON (fd.file_info_id, UPPER(fd.file_extension)) fd.*
+            FROM file_details fd
+            WHERE fd.file_info_id IN (:fileInfoIds)
+            ORDER BY fd.file_info_id, UPPER(fd.file_extension), fd.version DESC, fd.id DESC
+            """, nativeQuery = true)
+    List<FileDetails> findNewestOfEachFormat(@Param("fileInfoIds") Collection<Integer> fileInfoIds);
+
+    /** The revision stored last. */
+    Optional<FileDetails> findFirstByFileInfoIdOrderByIdDesc(int fileInfoId);
+
+    /**
      * One page of a file's revisions, newest first (version DESC, id DESC) with creator and API key fetched
      * in one statement (issue 127). Every fetched association is {@code @ManyToOne}, so SQL pagination applies.
      */

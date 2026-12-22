@@ -48,6 +48,9 @@ public interface FolderRepository extends JpaRepository<Folder, Integer> {
 
     List<Folder> findByParentIdOrderByNameAsc(Integer parentId);
 
+    /** Whether a folder holds any folder - never a reason to read its level. */
+    boolean existsByParentId(Integer parentId);
+
     /** A sibling by name - the uniqueness check before a create or rename, case-insensitive like the column. */
     Optional<Folder> findByParentIdAndNameIgnoreCase(Integer parentId, String name);
 

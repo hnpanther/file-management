@@ -26,6 +26,22 @@ public interface WorkTaskRepository extends JpaRepository<WorkTask, Integer> {
             """)
     List<WorkTask> findInboxForUser(@Param("userId") int userId);
 
+    interface KindCount {
+        String getKind();
+        long getTotal();
+    }
+
+    /** {@link #findInboxForUser} as counts by kind - the navigation bar asks on every page. */
+    @Query("""
+            SELECT t.kind AS kind, COUNT(t) AS total FROM WorkTask t
+            WHERE (t.status = SUBMITTED AND t.verifierUserId = :userId)
+               OR (t.status IN (OPEN, IN_PROGRESS, RETURNED) AND (t.assigneeUserId = :userId
+                   OR EXISTS (SELECT d FROM WorkTaskDelegation d WHERE d.taskId = t.id
+                              AND d.toUserId = :userId AND d.active = true)))
+            GROUP BY t.kind
+            """)
+    List<KindCount> countInboxByKind(@Param("userId") int userId);
+
     @Query("""
             select t from WorkTask t where t.assigneeUserId = :userId
               and t.subjectType = 'CONTROLLED_DOCUMENT' and t.kind in ('DOCUMENT_IMS_CHECK','DOCUMENT_FINALIZE')

@@ -112,7 +112,7 @@ written by Hibernate in the JVM's zone; `created_by` / `updated_by` are foreign 
 the magic-number columns described in [arch.md](arch.md#magic-number-columns).
 
 <!-- generated from information_schema by SchemaDocumentationTest: do not edit below this line -->
-_As of migration `V3.32`. Types and defaults are PostgreSQL's own; every table is in the `public` schema of a `UTF8` database with ICU's root collation ([deployment.md](deployment.md#creating-the-database-and-its-account))._
+_As of migration `V3.33`. Types and defaults are PostgreSQL's own; every table is in the `public` schema of a `UTF8` database with ICU's root collation ([deployment.md](deployment.md#creating-the-database-and-its-account))._
 
 ### `access_review`
 
@@ -672,9 +672,9 @@ _As of migration `V3.32`. Types and defaults are PostgreSQL's own; every table i
 | `folder_id` | `integer` | no |  |  |
 | `include_subfolders` | `boolean` | no | `false` |  |
 | `url` | `varchar(2000)` | no |  |  |
-| `signing_secret` | `varchar(300)` | yes |  |  |
+| `signing_secret` | `varchar(2000)` | yes |  |  |
 | `auth_header_name` | `varchar(200)` | yes |  |  |
-| `auth_header_value` | `varchar(1000)` | yes |  |  |
+| `auth_header_value` | `varchar(6000)` | yes |  |  |
 | `timeout_seconds` | `integer` | no | `30` |  |
 | `enabled` | `boolean` | no | `true` |  |
 | `created_by` | `integer` | no |  |  |
@@ -1736,7 +1736,7 @@ _As of migration `V3.32`. Types and defaults are PostgreSQL's own; every table i
 | `user_id` | `integer` | no |  |  |
 | `webhook_enabled` | `boolean` | no | `false` |  |
 | `webhook_url` | `varchar(1000)` | yes |  |  |
-| `webhook_secret` | `varchar(255)` | yes |  |  |
+| `webhook_secret` | `varchar(2000)` | yes |  |  |
 | `updated_at` | `timestamptz(0)` | no |  |  |
 
 * **primary key** `id`

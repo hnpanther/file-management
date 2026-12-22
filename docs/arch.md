@@ -1208,7 +1208,7 @@ keep their rows and are served as `application/octet-stream` attachments.
 
 ### Bootstrap
 
-`BootstrapConfig`'s runner runs only when `spring.profiles.active=prod`. `DataInitializer`
+`BootstrapConfig`'s runner runs only when the `prod` or the `local` profile is active. `DataInitializer`
 inserts any missing `PermissionEnum` value, creates the `ADMIN` and `USER` roles, brings both to
 their `FixedRole` definition - which is how a permission added in a release reaches ADMIN: the
 seeding inserts its row and the reconcile gives it to ADMIN, in the same start (anything extra of
@@ -1453,7 +1453,7 @@ schema at startup but never modifies it.
 
 | Property | Default in repo | Used by |
 |---|---|---|
-| `spring.profiles.active` | `prod` | gates the admin / permission seeding |
+| `spring.profiles.active` | `local` | gates the admin / permission seeding |
 | `server.port` | `8122` | |
 | `spring.datasource.*` | `jdbc:postgresql://localhost:5434/file_management?sslmode=disable` (the port `compose.yaml` publishes), user/pass `file_management` | |
 | `spring.jpa.hibernate.ddl-auto` | `validate` | |

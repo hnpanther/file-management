@@ -423,13 +423,19 @@ public class ImsControlledDocumentService {
         if (pending.isEmpty()) {
             return List.of();
         }
+        Map<Integer, ImsDocumentRevision> revisions = revisionRepository.findAllById(
+                        pending.stream().map(ImsDocumentApprovalStep::getRevisionId).collect(Collectors.toSet())).stream()
+                .collect(Collectors.toMap(ImsDocumentRevision::getId, r -> r));
+        Map<Integer, ImsControlledDocument> documents = documentRepository.findAllById(
+                        revisions.values().stream().map(ImsDocumentRevision::getDocumentId).collect(Collectors.toSet())).stream()
+                .collect(Collectors.toMap(ImsControlledDocument::getId, d -> d));
         List<PendingApprovalDTO> out = new ArrayList<>();
         for (ImsDocumentApprovalStep step : pending) {
-            ImsDocumentRevision rev = revisionRepository.findById(step.getRevisionId()).orElse(null);
+            ImsDocumentRevision rev = revisions.get(step.getRevisionId());
             if (rev == null || !"IN_REVIEW".equals(rev.getStatus()) || rev.getReviewCycle() != step.getReviewCycle()) {
                 continue;
             }
-            ImsControlledDocument doc = documentRepository.findById(rev.getDocumentId()).orElse(null);
+            ImsControlledDocument doc = documents.get(rev.getDocumentId());
             if (doc == null) {
                 continue;
             }
@@ -766,6 +772,10 @@ public class ImsControlledDocumentService {
         payload.put("revision", rev.getRevisionLabel());
 
         if (newTitle != null && !newTitle.isBlank() && !newTitle.trim().equals(doc.getTitle())) {
+            // The title is the document's, not the draft's: once one is in force, a draft's author alone may not rename it.
+            if ("ACTIVE".equals(doc.getStatus()) && !isImsDocumentCoordinator(principalId)) {
+                throw new InvalidDataException("title of an effective document", "ims.error.titleInForce");
+            }
             payload.put("oldTitle", doc.getTitle());
             payload.put("newTitle", newTitle.trim());
             doc.setTitle(newTitle.trim());
@@ -1275,21 +1285,7 @@ public class ImsControlledDocumentService {
         }
         String from = rev.getStatus();
         Instant now = Instant.now(clock);
-        List<ImsDocumentApprovalStep> active =
-                approvalStepRepository.findByRevisionIdAndReviewCycleOrderByStepOrderAscIdAsc(rev.getId(), rev.getReviewCycle());
-        notificationService.retireRequests(active.stream().map(st -> "doc-approval:" + st.getExternalId()).toList());
-        for (ImsDocumentApprovalStep st : active) {
-            if ("PENDING".equals(st.getStatus()) || "WAITING".equals(st.getStatus())) {
-                st.setStatus("REMOVED");
-                st.setChangeReason(RETURNED_TO_AUTHOR + reason.trim());
-                st.setDecidedAt(now);
-                st.setDecidedByUserId(principalId);
-                st.setUpdatedAt(now);
-                if (st.getWorkTaskId() != null) {
-                    workTaskService.cancelExternally(st.getWorkTaskId(), "برگشت سند به پیش‌نویس: " + reason.trim(), principalId);
-                }
-            }
-        }
+        withdrawOpenSteps(rev, RETURNED_TO_AUTHOR + reason.trim(), principalId, now);
 
         rev.setStatus("DRAFT");
         rev.setReturnedReason(reason.trim());
@@ -1316,6 +1312,25 @@ public class ImsControlledDocumentService {
             notificationService.notifyUser(rev.getCreatedByUserId(), NotificationKind.DOCUMENT_RETURNED,
                     "برگشت سند به پیش‌نویس برای ویرایش: " + doc.getCode() + " (" + rev.getRevisionLabel() + ")",
                     reason.trim(), SUBJECT_TYPE, doc.getId(), docLink, null);
+        }
+    }
+
+    /** Takes the steps nobody has decided yet out of the revision's current cycle: their tasks and notifications close. */
+    private void withdrawOpenSteps(ImsDocumentRevision rev, String reason, int principalId, Instant now) {
+        List<ImsDocumentApprovalStep> cycle =
+                approvalStepRepository.findByRevisionIdAndReviewCycleOrderByStepOrderAscIdAsc(rev.getId(), rev.getReviewCycle());
+        notificationService.retireRequests(cycle.stream().map(st -> "doc-approval:" + st.getExternalId()).toList());
+        for (ImsDocumentApprovalStep st : cycle) {
+            if ("PENDING".equals(st.getStatus()) || "WAITING".equals(st.getStatus())) {
+                st.setStatus("REMOVED");
+                st.setChangeReason(reason);
+                st.setDecidedAt(now);
+                st.setDecidedByUserId(principalId);
+                st.setUpdatedAt(now);
+                if (st.getWorkTaskId() != null) {
+                    workTaskService.cancelExternally(st.getWorkTaskId(), reason, principalId);
+                }
+            }
         }
     }
 
@@ -1347,6 +1362,8 @@ public class ImsControlledDocumentService {
         rev.setStatus("APPROVED");
         rev.setApprovedByUserId(principalId);
         rev.setApprovedAt(now);
+        workTaskService.closeOpenTasksBySubjectAndKind(SUBJECT_TYPE, doc.getId(), TASK_KIND_DRAFT_REVISION,
+                true, note, principalId);
         eventService.record(SUBJECT_TYPE, doc.getId(), "APPROVE_REVISION", from, "APPROVED",
                 principalId, note, Map.of("revision", rev.getRevisionLabel()));
         auditPort.record(EntityEnum.ImsControlledDocument, doc.getId(), ActionEnum.UPDATE_VALUES, principalId,
@@ -1378,7 +1395,7 @@ public class ImsControlledDocumentService {
                     "ims.document.error.notDocx");
         }
 
-        byte[] unsignedBytes = documentPort.downloadControlledRevision(rev.getFileDetailsId(), principalId).bytes();
+        byte[] unsignedBytes = documentPort.readControlledRevision(rev.getFileDetailsId(), principalId);
 
         List<ImsDocumentApprovalStep> approvedSteps = approvalStepRepository
                 .findByRevisionIdAndReviewCycleOrderByStepOrderAscIdAsc(rev.getId(), rev.getReviewCycle())
@@ -1391,7 +1408,7 @@ public class ImsControlledDocumentService {
 
         Set<Integer> signerIds = new HashSet<>();
         for (ImsDocumentApprovalStep st : approvedSteps) {
-            signerIds.add(st.getApproverUserId());
+            signerIds.add(signerOf(st));
         }
         if (signerIds.isEmpty() && rev.getApprovedByUserId() != null) {
             signerIds.add(rev.getApprovedByUserId());
@@ -1406,7 +1423,7 @@ public class ImsControlledDocumentService {
         List<DocxTemplateEngine.SignerStamp> stamps = new ArrayList<>();
         if (!approvedSteps.isEmpty()) {
             for (ImsDocumentApprovalStep st : approvedSteps) {
-                int uid = st.getApproverUserId();
+                int uid = signerOf(st);
                 ImsUserSignatureService.SignatureDTO sig = signatures.get(uid);
                 stamps.add(new DocxTemplateEngine.SignerStamp(
                         st.getStepOrder(),
@@ -1456,6 +1473,11 @@ public class ImsControlledDocumentService {
         auditPort.record(EntityEnum.ImsControlledDocument, doc.getId(), ActionEnum.UPDATE_VALUES, principalId,
                 "STAMP SIGNED CONTROLLED DOCUMENT", "Generate signed docx " + signedName + " for " + doc.getCode());
         return stored;
+    }
+
+    /** Whose signature an approved step carries: who decided it - an administrator may decide in the approver's place. */
+    private static int signerOf(ImsDocumentApprovalStep step) {
+        return step.getDecidedByUserId() != null ? step.getDecidedByUserId() : step.getApproverUserId();
     }
 
     /**
@@ -1543,10 +1565,17 @@ public class ImsControlledDocumentService {
         requirePublisher(principalId);
         ImsControlledDocument doc = lockDocument(docExternalId);
         Instant now = Instant.now(clock);
-        revisionRepository.findByDocumentIdAndStatus(doc.getId(), "EFFECTIVE").ifPresent(prior -> {
-            prior.setStatus("OBSOLETE");
-            prior.setSupersededAt(now);
-        });
+        for (ImsDocumentRevision rev : revisionRepository.findByDocumentIdOrderByRevisionNumberDesc(doc.getId())) {
+            // The one in force and any still on its way: a draft left open could be published and revive the document.
+            if (Set.of("EFFECTIVE", "DRAFT", "PENDING_IMS_CHECK", "IN_REVIEW", "APPROVED").contains(rev.getStatus())) {
+                withdrawOpenSteps(rev, reason.trim(), principalId, now);
+                rev.setStatus("OBSOLETE");
+                rev.setSupersededAt(now);
+            }
+        }
+        for (String kind : List.of(TASK_KIND_IMS_CHECK, TASK_KIND_FINALIZE, TASK_KIND_DRAFT_REVISION)) {
+            workTaskService.closeOpenTasksBySubjectAndKind(SUBJECT_TYPE, doc.getId(), kind, false, reason, principalId);
+        }
         String from = doc.getStatus();
         doc.setStatus("OBSOLETE");
         doc.setUpdatedAt(now);

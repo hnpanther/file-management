@@ -168,7 +168,28 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
 
     @Override
     public byte[] readRevisionBytes(int fileDetailsId, int principalId) {
-        FileDownloadDTO download = fileService.downloadFile(fileDetailsId, principalId);
+        return bytesOf(fileService.downloadFile(fileDetailsId, principalId), fileDetailsId);
+    }
+
+    @Override
+    public byte[] readControlledRevision(int fileDetailsId, int principalId) {
+        return bytesOf(openControlled(requireRevisionWithFile(fileDetailsId), principalId), fileDetailsId);
+    }
+
+    private FileDetails requireRevisionWithFile(int fileDetailsId) {
+        return fileDetailsRepository.findByIdWithFileInfo(fileDetailsId)
+                .orElseThrow(() -> new ResourceNotFoundException("file revision not found, id=" + fileDetailsId));
+    }
+
+    /** Below the IMS root the caller's IMS scope decided already; anywhere else the folder's own access does. */
+    private FileDownloadDTO openControlled(FileDetails details, int principalId) {
+        FileInfo file = details.getFileInfo();
+        return file != null && isInsideImsRoot(file.getFolder())
+                ? fileService.downloadViaShareLink(details.getId())
+                : fileService.downloadFile(details.getId(), principalId);
+    }
+
+    private static byte[] bytesOf(FileDownloadDTO download, int fileDetailsId) {
         try (InputStream in = download.getResource().getInputStream()) {
             return in.readAllBytes();
         } catch (IOException e) {
@@ -178,19 +199,10 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
 
     @Override
     public DownloadedDocument downloadControlledRevision(int fileDetailsId, int principalId) {
-        FileDetails details = fileDetailsRepository.findByIdWithFileInfo(fileDetailsId)
-                .orElseThrow(() -> new ResourceNotFoundException("file revision not found, id=" + fileDetailsId));
+        FileDetails details = requireRevisionWithFile(fileDetailsId);
         FileInfo file = details.getFileInfo();
-        boolean insideIms = file != null && isInsideImsRoot(file.getFolder());
-        FileDownloadDTO download = insideIms
-                ? fileService.downloadViaShareLink(fileDetailsId)
-                : fileService.downloadFile(fileDetailsId, principalId);
-        byte[] bytes;
-        try (InputStream in = download.getResource().getInputStream()) {
-            bytes = in.readAllBytes();
-        } catch (IOException e) {
-            throw new BusinessException("could not read stored revision bytes, id=" + fileDetailsId);
-        }
+        FileDownloadDTO download = openControlled(details, principalId);
+        byte[] bytes = bytesOf(download, fileDetailsId);
         String username = userRepository.findById(principalId).map(u -> u.getUsername()).orElse(null);
         downloadRecorder.record(new DownloadEvent(
                 Instant.now(clock),

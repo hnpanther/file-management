@@ -28,7 +28,7 @@ public class UserNotificationPreference extends AbstractEntity {
     @Column(name = "webhook_url", length = 500)
     private String webhookUrl;
 
-    @Column(name = "webhook_secret", length = 200)
+    @Column(name = "webhook_secret", length = 2000)
     private String webhookSecret;
 
     @Column(name = "updated_at", nullable = false)

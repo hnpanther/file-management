@@ -18,8 +18,10 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.util.unit.DataSize;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -31,6 +33,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
@@ -121,12 +124,34 @@ class WebDavHttpsAndScratchTest extends DatabaseSupport {
 
         Instant now = Instant.parse("2026-12-18T12:00:00Z");
         Clock fixedClock = Clock.fixed(now, ZoneOffset.UTC);
-        WebDavProperties props = new WebDavProperties(true, true, 5000, 24, 3600);
+        WebDavProperties props = new WebDavProperties(true, true, 5000, 24, 3600,
+                DataSize.ofBytes(1000));
         WebDavScratchStore store = new WebDavScratchStore(new UploadTempDirectory(tempDir.toString(), null), props, fixedClock);
 
-        store.putBytes(101, 5, "~$doc.docx", "owner-alice".getBytes(StandardCharsets.UTF_8));
+        put(store, 101, "~$doc.docx", "owner-alice".getBytes(StandardCharsets.UTF_8));
         assertThat(store.find(101, 5, "~$doc.docx")).isPresent();
         assertThat(store.find(202, 5, "~$doc.docx")).isEmpty(); // strict per-user isolation
+
+        // A Persian name longer than a file name may be, once spelled out in hexadecimal.
+        String longName = "گزارش".repeat(16) + ".tmp";
+        put(store, 101, longName, new byte[]{1, 2, 3});
+        assertThat(store.listForFolder(101, 5)).extracting(WebDavScratchStore.ScratchEntry::name).contains(longName);
+
+        // One person's area has a limit; replacing a file counts its old bytes as free, and another's is untouched.
+        put(store, 101, "~big.tmp", new byte[600]);
+        put(store, 101, "~big.tmp", new byte[550]);
+        assertThatThrownBy(() -> put(store, 101, "~more.tmp", new byte[400]))
+                .isInstanceOf(WebDavScratchStore.ScratchQuotaExceeded.class);
+        assertThat(store.find(101, 5, "~more.tmp")).isEmpty();
+        put(store, 202, "~more.tmp", new byte[400]);
+
+        // A lock ends when its time does.
+        String token = store.lock(101, 5, "~$doc.docx", Duration.ofMinutes(5));
+        assertThat(store.lock(101, 5, "~$doc.docx", Duration.ofMinutes(5))).isEqualTo(token);
+        assertThat(store.unlock(101, 5, "~$doc.docx", "another")).isFalse();
+        assertThat(store.unlock(101, 5, "~$doc.docx", token)).isTrue();
+        store.lock(101, 5, "~$doc.docx", Duration.ZERO);
+        assertThat(store.find(101, 5, "~$doc.docx").orElseThrow().lockToken()).isNull();
 
         // Age the file past retention (25h ago) and sweep
         Path userDir = tempDir.resolve("webdav-scratch").resolve("u-101").resolve("f-5");
@@ -137,5 +162,9 @@ class WebDavHttpsAndScratchTest extends DatabaseSupport {
         }
         store.sweepExpired();
         assertThat(store.find(101, 5, "~$doc.docx")).isEmpty();
+    }
+
+    private static void put(WebDavScratchStore store, int userId, String name, byte[] bytes) throws java.io.IOException {
+        store.put(userId, 5, name, new ByteArrayResource(bytes), bytes.length);
     }
 }

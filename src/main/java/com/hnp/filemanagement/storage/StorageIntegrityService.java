@@ -1,5 +1,12 @@
 package com.hnp.filemanagement.storage;
 
+import java.time.Duration;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import com.hnp.filemanagement.audit.domain.ActionEnum;
 import com.hnp.filemanagement.audit.domain.ActionHistoryService;
 import com.hnp.filemanagement.audit.domain.EntityEnum;
@@ -58,6 +65,9 @@ public class StorageIntegrityService {
 
     private final AtomicBoolean running = new AtomicBoolean(false);
     private volatile boolean stopping;
+    /** Two: the second only to learn that the first is still running, and to say so. */
+    private final ExecutorService manualRuns = Executors.newFixedThreadPool(2,
+            Thread.ofPlatform().daemon().name("storage-integrity-", 1).factory());
 
     public StorageIntegrityService(FileDetailsRepository fileDetailsRepository,
                                    StorageIntegrityRunRepository runRepository,
@@ -126,6 +136,33 @@ public class StorageIntegrityService {
     @PreDestroy
     void stop() {
         stopping = true;
+        manualRuns.shutdown();
+    }
+
+    /**
+     * Starts an on-demand check off the request - a full one reads every stored byte, hours of it on a large store -
+     * and waits for it no longer than {@code patience}. The summary if it was done by then, else empty: it goes on, and
+     * the report shows it when it ends.
+     */
+    public Optional<Summary> startManual(int principalId, boolean fullScan, Duration patience) {
+        Future<Summary> run = manualRuns.submit(() -> {
+            try {
+                return runManual(principalId, fullScan);
+            } catch (RuntimeException e) {
+                logger.error("manual storage integrity check failed", e);
+                throw e;
+            }
+        });
+        try {
+            return Optional.of(run.get(patience.toMillis(), TimeUnit.MILLISECONDS));
+        } catch (TimeoutException e) {
+            return Optional.empty();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return Optional.empty();
+        } catch (ExecutionException e) {
+            throw new IllegalStateException("the storage integrity check failed", e.getCause());
+        }
     }
 
     /** Runs one incremental scheduled pass; returns empty if disabled or another run is already active. */

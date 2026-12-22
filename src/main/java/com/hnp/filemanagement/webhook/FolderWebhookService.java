@@ -46,7 +46,7 @@ public class FolderWebhookService {
                            FolderWebhookRule.UploadKind uploadKind, WebhookConditions conditions) {
     }
 
-    public record ResponseView(int id, String externalId, int ruleId, String ruleName, String ruleUrl,
+    public record ResponseView(int id, String externalId, int ruleId, String ruleName,
                                int fileInfoId, int fileDetailsId, String fileName, int version,
                                String status, Integer httpStatus, String responseJson,
                                String errorMessage, String requestedByUsername,
@@ -63,6 +63,7 @@ public class FolderWebhookService {
     private final FolderAccessService folderAccessService;
     private final ActionHistoryService actionHistoryService;
     private final WebhookProperties webhookProperties;
+    private final WebhookSecrets secrets;
     private final FolderWebhookDispatcher dispatcher;
     private final JalaliDate jalaliDate;
     private final Clock clock;
@@ -76,6 +77,7 @@ public class FolderWebhookService {
                                 FolderAccessService folderAccessService,
                                 ActionHistoryService actionHistoryService,
                                 WebhookProperties webhookProperties,
+                                WebhookSecrets secrets,
                                 FolderWebhookDispatcher dispatcher,
                                 JalaliDate jalaliDate,
                                 Clock clock) {
@@ -89,6 +91,7 @@ public class FolderWebhookService {
         this.folderAccessService = folderAccessService;
         this.actionHistoryService = actionHistoryService;
         this.webhookProperties = webhookProperties;
+        this.secrets = secrets;
         this.dispatcher = dispatcher;
         this.jalaliDate = jalaliDate;
         this.clock = clock;
@@ -137,6 +140,12 @@ public class FolderWebhookService {
                 .filter(f -> f.getKind() != FolderKind.ROOT && f.getPath() != null && !f.getPath().startsWith("/0/"))
                 .orElseThrow(() -> new InvalidDataException("folder not found or invalid", "folderWebhook.error.folderNotFound"));
 
+        // A rule sends the files' bytes out, so whoever makes one could have read them. Said as a folder that is not
+        // there: a refusal would name one the person may not know of.
+        if (!folderAccessService.accessFor(principalId).canRead(folder.getPath())) {
+            throw new InvalidDataException("folder not readable, id=" + folderId, "folderWebhook.error.folderNotFound");
+        }
+
         String cleanUrl = url == null ? "" : url.strip();
         URI parsed;
         try {
@@ -158,7 +167,6 @@ public class FolderWebhookService {
         rule.setFolder(folder);
         rule.setIncludeSubfolders(includeSubfolders);
         rule.setUrl(cleanUrl);
-        rule.setSigningSecret(blankToNull(signingSecret, 300));
         if (authHeaderName != null && !authHeaderName.isBlank()) {
             WebhookService.requireHeaderName(authHeaderName.strip());
         }
@@ -167,13 +175,20 @@ public class FolderWebhookService {
             throw new InvalidDataException("invalid header value", "webhook.invalid.authName");
         }
         rule.setAuthHeaderName(blankToNull(authHeaderName, 200));
-        rule.setAuthHeaderValue(blankToNull(authHeaderValue, 1000));
+        String signing = secretOf(signingSecret, 300);
+        String authValue = secretOf(authHeaderValue, 1000);
+        if ((signing != null || authValue != null) && !secrets.configured()) {
+            throw new InvalidDataException("no master key", "webhook.invalid.noMasterKey");
+        }
         rule.setTimeoutSeconds(timeoutSeconds == null ? 30 : Math.clamp(timeoutSeconds, 5, 120));
         rule.setEnabled(true);
         rule.setCreatedBy(userRepository.getReferenceById(principalId));
         rule.setCreatedAt(now);
         rule.setUpdatedAt(now);
         ruleRepository.save(rule);
+        // Sealed for this rule, so only once it has its id.
+        rule.setSigningSecret(signing == null ? null : secrets.sealFolderSigning(rule.getId(), signing));
+        rule.setAuthHeaderValue(authValue == null ? null : secrets.sealFolderAuth(rule.getId(), authValue));
 
         actionHistoryService.saveActionHistory(EntityEnum.FolderWebhookRule, rule.getId(), ActionEnum.CREATE,
                 principalId, "CREATE_FOLDER_WEBHOOK_RULE",
@@ -309,6 +324,18 @@ public class FolderWebhookService {
         }
     }
 
+    /** A secret as typed, or none; one too long is refused - cut, it would sign what the receiver cannot check. */
+    private static String secretOf(String value, int maxLen) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        String s = value.strip();
+        if (s.length() > maxLen) {
+            throw new InvalidDataException("secret too long", "webhook.invalid.secretTooLong", maxLen);
+        }
+        return s;
+    }
+
     private static String blankToNull(String value, int maxLen) {
         if (value == null || value.isBlank()) {
             return null;
@@ -334,7 +361,7 @@ public class FolderWebhookService {
 
     private static ResponseView toResponseView(FileWebhookResponse r) {
         return new ResponseView(
-                r.getId(), r.getExternalId(), r.getRule().getId(), r.getRule().getName(), r.getRule().getUrl(),
+                r.getId(), r.getExternalId(), r.getRule().getId(), r.getRule().getName(),
                 r.getFileInfo().getId(), r.getFileDetails().getId(),
                 r.getFileDetails().getFileName(),
                 r.getFileDetails().getVersion() == null ? 1 : r.getFileDetails().getVersion(),

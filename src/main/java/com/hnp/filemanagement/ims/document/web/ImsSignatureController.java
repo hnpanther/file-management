@@ -86,10 +86,8 @@ public class ImsSignatureController {
     public ResponseEntity<byte[]> signatureImage(@PathVariable("userId") int userId,
                                                  @AuthenticationPrincipal UserDetailsImpl principal) {
         featureGuard.requireEnabled();
-        if (principal.getId() != userId
-                && !identityPort.isAdmin(principal.getId())
-                && !identityPort.hasAuthority(principal.getId(), "IMS_DOCUMENT_PAGE")
-                && !identityPort.hasAuthority(principal.getId(), "IMS_SETTINGS_MANAGE")) {
+        // A signature is what an approval is stamped with: its owner sees it, and the administrator who manages it.
+        if (principal.getId() != userId && !identityPort.isAdmin(principal.getId())) {
             throw new AccessDeniedException("not allowed to view signature of user id=" + userId);
         }
         return signatureService.findByUserId(userId)

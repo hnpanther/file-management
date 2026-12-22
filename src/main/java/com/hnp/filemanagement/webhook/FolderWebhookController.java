@@ -1,7 +1,6 @@
 package com.hnp.filemanagement.webhook;
 
 import com.hnp.filemanagement.identity.security.UserDetailsImpl;
-import com.hnp.filemanagement.report.access.domain.AccessReportService;
 import com.hnp.filemanagement.shared.exception.InvalidDataException;
 import com.hnp.filemanagement.shared.exception.ResourceNotFoundException;
 import com.hnp.filemanagement.shared.util.ExcelWorkbookBuilder;
@@ -31,19 +30,16 @@ public class FolderWebhookController {
 
     private final WebhookFilters filters;
     private final FolderWebhookService folderWebhookService;
-    private final AccessReportService accessReportService;
     private final WebhookProperties webhookProperties;
     private final GlobalGeneralLogging globalGeneralLogging;
     private final UiMessages messages;
 
     public FolderWebhookController(WebhookFilters filters, FolderWebhookService folderWebhookService,
-                                   AccessReportService accessReportService,
                                    WebhookProperties webhookProperties,
                                    GlobalGeneralLogging globalGeneralLogging,
                                    UiMessages messages) {
         this.filters = filters;
         this.folderWebhookService = folderWebhookService;
-        this.accessReportService = accessReportService;
         this.webhookProperties = webhookProperties;
         this.globalGeneralLogging = globalGeneralLogging;
         this.messages = messages;
@@ -62,8 +58,6 @@ public class FolderWebhookController {
         model.addAttribute("actorRoleLabels", WebhookFilters.labels(roles));
         model.addAttribute("actorUnitLabels", WebhookFilters.labels(units));
         model.addAttribute("rules", folderWebhookService.listAllRules());
-        model.addAttribute("folders", accessReportService.listFolderOptions().stream()
-                .filter(f -> f.depth() > 0).toList());
         model.addAttribute("allowedHosts", webhookProperties.allowedHosts());
         return VIEW;
     }

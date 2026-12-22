@@ -147,9 +147,9 @@ public class ImsCapaController {
         featureGuard.requireEnabled();
         ImsCapaService.ActionCaseDTO actionCase = capaService.openCase(externalId, principal.getId());
         model.addAttribute("actionCase", actionCase);
-        model.addAttribute("rootCauses", capaService.listRootCauses(externalId));
+        model.addAttribute("rootCauses", capaService.listRootCauses(externalId, principal.getId()));
         model.addAttribute("tasks", workTaskService.listForSubject(ImsCapaService.SUBJECT_TYPE, actionCase.id()));
-        model.addAttribute("assessments", capaService.listAssessments(externalId));
+        model.addAttribute("assessments", capaService.listAssessments(externalId, principal.getId()));
         model.addAttribute("links", linkService.listForSubject(ImsCapaService.SUBJECT_TYPE, actionCase.id(), principal.getId()));
         model.addAttribute("events", eventService.historyOf(ImsCapaService.SUBJECT_TYPE, actionCase.id()));
         model.addAttribute("users", identityPort.listActiveUsers());
@@ -252,6 +252,7 @@ public class ImsCapaController {
         ImsCapaService.ActionCaseDTO c = capaService.getByExternalId(externalId, principal.getId());
         globalGeneralLogging.detail("link DMS document to CAPA case id=" + c.id());
         try {
+            capaService.requireWriteAccess(externalId, principal.getId());
             linkService.linkDocument(ImsCapaService.SUBJECT_TYPE, c.id(), fileInfoId, fileDetailsId,
                     purpose, rawReference, note, principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.capa.linkAdded"));

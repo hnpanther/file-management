@@ -433,7 +433,7 @@ class ImsWorkflowFixesTest extends DatabaseSupport {
         assertThat(listing.readable()).isTrue();
         var version = templates.listVersions(template.externalId(), admin.getId()).getFirst();
         templates.attachWordTemplate(version.externalId(), "form.docx",
-                templates.generateStarterDocx(version.externalId()), null, admin.getId());
+                templates.generateStarterDocx(version.externalId(), admin.getId()), null, admin.getId());
         var access = folderAccessService.accessFor(admin.getId());
         assertThatThrownBy(() -> folderAccessService.requireWriteAccess(access, folder))
                 .isInstanceOf(AccessDeniedException.class);

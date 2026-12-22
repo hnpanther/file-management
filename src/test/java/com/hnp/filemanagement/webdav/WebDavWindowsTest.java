@@ -42,6 +42,7 @@ class WebDavWindowsTest extends DatabaseSupport {
     @Autowired private RoleRepository roles;
     @Autowired private PermissionRepository permissions;
     @Autowired private PasswordEncoder encoder;
+    @Autowired private org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     @Test
     @DisplayName("Windows WebClient opens an empty dotted home, lists only that home and saves a text file")
@@ -76,6 +77,12 @@ class WebDavWindowsTest extends DatabaseSupport {
             Path saved = home.resolve("sample.txt");
             Files.writeString(saved, "Test document");
             assertThat(Files.readString(saved)).isEqualTo("Test document");
+            // Saved again over itself, as an editor does: one new version, and never an empty one in between.
+            Files.writeString(saved, "Second text, a little longer");
+            assertThat(Files.readString(saved)).isEqualTo("Second text, a little longer");
+            assertThat(jdbc.queryForList("""
+                    SELECT d.version || ':' || d.file_size FROM file_details d JOIN file_info f ON f.id = d.file_info_id
+                    WHERE f.created_by = ? ORDER BY d.id""", String.class, owner.getId())).containsExactly("1:13", "2:28");
             Files.delete(saved);
         } finally {
             netUse(mount, "/delete", "/y");

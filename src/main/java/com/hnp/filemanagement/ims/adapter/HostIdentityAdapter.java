@@ -59,8 +59,7 @@ public class HostIdentityAdapter implements ImsIdentityPort {
 
     @Override
     public List<UserSummary> listActiveUsers() {
-        return userRepository.findAll(Sort.by("username")).stream()
-                .filter(u -> u.getEnabled() == 1)
+        return userRepository.findByEnabledOrderByUsernameAsc(1).stream()
                 .map(HostIdentityAdapter::toSummary)
                 .toList();
     }
@@ -69,8 +68,7 @@ public class HostIdentityAdapter implements ImsIdentityPort {
     public List<UserSummary> searchActiveUsers(String query, int limit) {
         String q = SearchKey.forSearch(query);
         int bounded = Math.max(1, Math.min(limit, 100));
-        return userRepository.findAll(Sort.by("username")).stream()
-                .filter(u -> u.getEnabled() == 1)
+        return userRepository.findByEnabledOrderByUsernameAsc(1).stream()
                 .filter(u -> q.isEmpty()
                         || containsFolded(u.getUsername(), q)
                         || containsFolded(u.getFirstName(), q)
@@ -85,8 +83,7 @@ public class HostIdentityAdapter implements ImsIdentityPort {
 
     @Override
     public List<UserSummary> listUsersByOrgUnit(int orgUnitId) {
-        return userRepository.findAll(Sort.by("username")).stream()
-                .filter(u -> u.getEnabled() == 1 && Integer.valueOf(orgUnitId).equals(u.getOrgUnitId()))
+        return userRepository.findByEnabledAndOrgUnitIdOrderByUsernameAsc(1, orgUnitId).stream()
                 .map(HostIdentityAdapter::toSummary)
                 .toList();
     }
@@ -113,9 +110,7 @@ public class HostIdentityAdapter implements ImsIdentityPort {
 
     @Override
     public boolean isAdmin(int userId) {
-        return userRepository.findByIdWithRoles(userId)
-                .map(u -> u.getRoles().stream().anyMatch(r -> FixedRole.ADMIN.name().equalsIgnoreCase(r.getRoleName())))
-                .orElse(false);
+        return userRepository.holdsRole(userId, FixedRole.ADMIN.roleName());
     }
 
     @Override

@@ -1,5 +1,8 @@
 package com.hnp.filemanagement.notification.domain;
 
+import com.hnp.filemanagement.webhook.WebhookHosts;
+import com.hnp.filemanagement.webhook.WebhookProperties;
+import com.hnp.filemanagement.webhook.WebhookSecrets;
 import com.hnp.filemanagement.notification.persistence.NotificationRepository;
 import com.hnp.filemanagement.notification.persistence.UserNotificationPreferenceRepository;
 import com.hnp.filemanagement.shared.exception.InvalidDataException;
@@ -34,15 +37,21 @@ public class NotificationService {
     private final NotificationRepository repository;
     private final UserNotificationPreferenceRepository preferenceRepository;
     private final NotificationWebhookDispatcher webhookDispatcher;
+    private final WebhookProperties webhookProperties;
+    private final WebhookSecrets webhookSecrets;
     private final Clock clock;
 
     public NotificationService(NotificationRepository repository,
                                UserNotificationPreferenceRepository preferenceRepository,
                                NotificationWebhookDispatcher webhookDispatcher,
+                               WebhookProperties webhookProperties,
+                               WebhookSecrets webhookSecrets,
                                Clock clock) {
         this.repository = repository;
         this.preferenceRepository = preferenceRepository;
         this.webhookDispatcher = webhookDispatcher;
+        this.webhookProperties = webhookProperties;
+        this.webhookSecrets = webhookSecrets;
         this.clock = clock;
     }
 
@@ -69,17 +78,17 @@ public class NotificationService {
 
         preferenceRepository.findByUserId(recipientUserId).ifPresent(pref -> {
             if (pref.isWebhookEnabled() && pref.getWebhookUrl() != null && !pref.getWebhookUrl().isBlank()) {
-                String url = pref.getWebhookUrl();
-                String secret = pref.getWebhookSecret();
+                var target = new NotificationWebhookDispatcher.Target(pref.getId(), recipientUserId,
+                        pref.getWebhookUrl(), pref.getWebhookSecret());
                 if (TransactionSynchronizationManager.isSynchronizationActive()) {
                     TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                         @Override
                         public void afterCommit() {
-                            webhookDispatcher.dispatchAsync(url, secret, dto, recipientUserId);
+                            webhookDispatcher.dispatchAsync(target, dto);
                         }
                     });
                 } else {
-                    webhookDispatcher.dispatchAsync(url, secret, dto, recipientUserId);
+                    webhookDispatcher.dispatchAsync(target, dto);
                 }
             }
         });
@@ -109,9 +118,23 @@ public class NotificationService {
                     throw new InvalidDataException("webhook URL must be a valid http:// or https:// address",
                             "notifications.webhook.error.invalidUrl");
                 }
+                // Anybody has this page: without the list the server would call any address inside the network for them.
+                if (!WebhookHosts.allowed(uri, webhookProperties.allowedHosts())) {
+                    throw new InvalidDataException("webhook host is not allowed", "notifications.webhook.error.hostNotAllowed");
+                }
             } catch (IllegalArgumentException e) {
                 throw new InvalidDataException("webhook URL is not valid", "notifications.webhook.error.invalidUrl");
             }
+        }
+        if (cleanUrl.length() > 500) {
+            throw new InvalidDataException("webhook URL is too long", "notifications.webhook.error.invalidUrl");
+        }
+        String secret = webhookSecret == null || webhookSecret.isBlank() ? null : webhookSecret.trim();
+        if (secret != null && secret.length() > 200) {
+            throw new InvalidDataException("secret too long", "webhook.invalid.secretTooLong", 200);
+        }
+        if (secret != null && !webhookSecrets.configured()) {
+            throw new InvalidDataException("no master key", "webhook.invalid.noMasterKey");
         }
         UserNotificationPreference pref = preferenceRepository.findByUserId(userId).orElseGet(() -> {
             UserNotificationPreference created = new UserNotificationPreference();
@@ -119,12 +142,12 @@ public class NotificationService {
             return created;
         });
         pref.setWebhookEnabled(webhookEnabled);
-        pref.setWebhookUrl(cleanUrl.isEmpty() ? null : truncate(cleanUrl, 500));
-        if (webhookSecret != null && !webhookSecret.isBlank()) {
-            pref.setWebhookSecret(truncate(webhookSecret.trim(), 200));
-        }
+        pref.setWebhookUrl(cleanUrl.isEmpty() ? null : cleanUrl);
         pref.setUpdatedAt(Instant.now(clock));
         preferenceRepository.save(pref);
+        if (secret != null) {
+            pref.setWebhookSecret(webhookSecrets.sealNotification(pref.getId(), secret));
+        }
         return new PreferenceDTO(pref.isWebhookEnabled(), pref.getWebhookUrl(),
                 pref.getWebhookSecret() != null && !pref.getWebhookSecret().isBlank(), pref.getUpdatedAt());
     }

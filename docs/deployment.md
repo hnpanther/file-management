@@ -2414,9 +2414,9 @@ not optional.
 | `-Dfile.encoding=UTF-8` | Every user-visible string here is Persian, and so are most document titles in the database |
 | `-Duser.timezone=Asia/Tehran` | **Only the log's timestamps.** Since 2.2.0 the database stores instants (`TIMESTAMPTZ`) and the pages show them in `FILEMANAGEMENT_TIME_ZONE` (`Asia/Tehran` by default), whatever the JVM's or the server's zone. Leaving the flag out changes nothing stored or shown - only the times in `app_log.log`, which would follow the server's zone |
 
-The `prod` profile is **not** passed on the command line: it is already the default in
-`application.properties`. Passing `--spring.profiles.active=prod` does no harm, but leaving it out is
-not a mistake. Application arguments go **after** `-jar "…jar"` inside `<arguments>`; JVM flags go
+The profile need **not** be passed on the command line: `application.properties` sets `local`, and `local` and
+`prod` alike seed the reference data (`BootstrapConfig`). Passing `--spring.profiles.active=prod` does no harm, but
+leaving it out is not a mistake. Application arguments go **after** `-jar "…jar"` inside `<arguments>`; JVM flags go
 before it:
 
 ```xml
@@ -3494,9 +3494,10 @@ Exposes the DMS folder tree as an RFC 4918 Class 2 WebDAV drive so Windows Explo
 | Variable | Default | Meaning |
 |---|---|---|
 | `FILEMANAGEMENT_WEBDAV_ENABLED` | `true` | Enable or disable `/dav/**` (returns `404` when `false`) |
-| `FILEMANAGEMENT_WEBDAV_REQUIRE_HTTPS` | **`true`** | Refuse plain-HTTP requests with `403`; honours TLS terminated at a reverse proxy via `X-Forwarded-Proto: https` (set `false` only on isolated local development machines) |
+| `FILEMANAGEMENT_WEBDAV_REQUIRE_HTTPS` | **`false`** | **Set `true` in production.** Refuses plain-HTTP requests with `403`; honours TLS terminated at a reverse proxy via `X-Forwarded-Proto: https`. HTTP Basic sends the password with every request, so over plain HTTP anyone on the path reads it |
 | `FILEMANAGEMENT_WEBDAV_MAX_LISTING` | `5000` | Maximum items returned by a single `PROPFIND Depth: 1`; appends `_MORE_ITEMS_TRUNCATED.txt` if capped |
 | `FILEMANAGEMENT_WEBDAV_SCRATCH_RETENTION_HOURS` | `24` | Retention window before abandoned Office/OS scratch files are swept hourly |
+| `FILEMANAGEMENT_WEBDAV_SCRATCH_QUOTA` | `5GB` | The most one user's Office/OS temporary files may hold together, on the upload directory's disk |
 | `FILEMANAGEMENT_WEBDAV_DEFAULT_LOCK_SECONDS` | `3600` | Default RFC 4918 `LOCK` timeout in seconds when the client omits a `Timeout` header |
 
 **Windows client notes (GPO / IT administration):**

@@ -94,6 +94,13 @@ creation aborts the write. Existing stored files are left in place.
 5. **Controlled Document Downloads vs. General DMS Links:**
    * Controlled documents stored under the configured IMS Root Folder are streamed via `GET /ims/documents/{ext}/revisions/{rev}/download` (with `?signed=true` for signed Word copies) after verifying `ImsScopeService.requireRead(...)`, and every download is logged by `DownloadRecorder`.
    * Arbitrary DMS files linked via `ImsDocumentLinkService` outside the IMS Root Folder strictly obey DMS folder access (`DOC-LINK` redaction rule).
+6. **An endpoint permission is not a unit.** Every audit, finding, CAPA and task operation, read or write, asks
+   `ImsScopeService` about the record itself, by id as in the lists. Approving an audit programme takes
+   `IMS_AUDIT_APPROVE`; a CAPA's effectiveness is assessed only once its work is done.
+7. **Tasks.** The person a task binds can ask for a later deadline and not grant it: an extension applies at once only
+   from an administrator, or from a holder of `IMS_CAPA_VERIFY` who is not its assignee and is its verifier or has
+   `WRITE` on its unit. A task that names no verifier is verified under the same unit rule.
+8. **Signature images** are shown to their owner and to an administrator only.
 
 ---
 
@@ -298,8 +305,11 @@ Any authenticated user can receive real-time push notifications to an internal b
 
 1. Open **Notifications (`/notifications`)**.
 2. Under **Personal Notification Webhook Settings**:
-   * Enter Webhook URL: `https://hooks.internal.local/ims/a-saljooghi`
-   * Optional HMAC-SHA256 Secret: `my-shared-secret`
+   * Enter Webhook URL: `https://hooks.internal.local/ims/a-saljooghi` — its host must be in
+     `filemanagement.webhooks.allowed-hosts`, checked on saving and again before each send. **With an empty list no
+     personal webhook works**: any account can fill this form, and it must not become a way to reach the
+     inside of the network.
+   * Optional HMAC-SHA256 Secret: `my-shared-secret` (stored encrypted; needs the master key)
    * Check **Enable webhook notifications** and click **Save**.
 3. Whenever a notification commits for that user, `NotificationWebhookDispatcher` sends an asynchronous HTTP POST:
    * Headers: `Content-Type: application/json; charset=UTF-8`, `X-Notification-Event: USER_NOTIFICATION`, and (when secret is configured) `X-Notification-Signature: sha256=<hex-hmac-sha256>`.
@@ -331,4 +341,5 @@ Any authenticated user can receive real-time push notifications to an internal b
 * `ImsDocumentApprovalAndRootFolderTest` — dedicated IMS root folder protection, multi-approver return/replace/remove, admin-only signatures, Apache POI `.docx` signature stamping.
 * `ImsV329EnhancementsTest` — mandatory IMS root folder error, hierarchical org-unit DMS folders, unit supervisors & member listings, next-code preview, hidden draft DMS search & draft file replacement, multi-stage `SEQUENTIAL` (`ANY` → `SKIPPED` → `WAITING` → `PENDING` → `ALL`) workflow, zero duplicate notifications, top-bar open-task counter, legacy pre-coded upload, Approved IMS Library, default `USER` unit-member visibility & downloads, personnel-code user search, direct audit evidence uploads, and signed personal notification webhook delivery.
 * `ImsWorkflowFixesTest` — regular author uploads/replaces drafts under IMS root with `folder-access.enabled=true` and zero DMS folder grants, strict `DRAFT` stage-setup lock, multi-IMS-manager pooled inbox (`DOCUMENT_IMS_CHECK` / `DOCUMENT_FINALIZE` / `DOCUMENT_DRAFT_REVISION`) and notifications, multi-approver stages (`ANY` then `ALL`), and org-unit member & supervisor removal.
+* `ImsScopeAndLifecycleTest` — audits, CAPA cases and tasks closed to another unit by id, approval and effectiveness rules, what an obsolete document withdraws, who a signed copy names, the title of a document in force, repeating-group checks, signature images.
 * `ImsWebAndNavigationTest` — navigation visibility, RBAC enforcement, and page rendering.

@@ -16,6 +16,9 @@ import java.util.Base64;
 @Component
 public class WebhookSecrets {
 
+    /** What a sealed secret starts with ({@link S3SecretCipher}); anything else was stored before {@code V3.33}. */
+    static final String SEALED = "v1:";
+
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private final S3SecretCipher cipher;
@@ -50,6 +53,37 @@ public class WebhookSecrets {
 
     public String openAuth(int webhookId, String stored) {
         return cipher.decrypt(stored, authId(webhookId));
+    }
+
+    // The secrets of a folder webhook rule and of a person's notification webhook. The rows of before V3.33 hold them
+    // as they were typed until WebhookSecretSealer reaches them, so opening one takes both.
+
+    public String sealFolderSigning(int ruleId, String secret) {
+        return cipher.encrypt(secret, "folder-webhook:" + ruleId + ":signing");
+    }
+
+    public String openFolderSigning(int ruleId, String stored) {
+        return openEither(stored, "folder-webhook:" + ruleId + ":signing");
+    }
+
+    public String sealFolderAuth(int ruleId, String secret) {
+        return cipher.encrypt(secret, "folder-webhook:" + ruleId + ":auth");
+    }
+
+    public String openFolderAuth(int ruleId, String stored) {
+        return openEither(stored, "folder-webhook:" + ruleId + ":auth");
+    }
+
+    public String sealNotification(int preferenceId, String secret) {
+        return cipher.encrypt(secret, "notification-webhook:" + preferenceId);
+    }
+
+    public String openNotification(int preferenceId, String stored) {
+        return openEither(stored, "notification-webhook:" + preferenceId);
+    }
+
+    private String openEither(String stored, String owner) {
+        return stored != null && stored.startsWith(SEALED) ? cipher.decrypt(stored, owner) : stored;
     }
 
     /** The subscription as the sender needs it, its secrets opened - the previous one only while it is honoured. */

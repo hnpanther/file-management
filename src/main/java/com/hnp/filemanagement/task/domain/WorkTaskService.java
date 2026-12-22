@@ -160,7 +160,21 @@ public class WorkTaskService {
     }
 
     public long countOpenInbox(int userId) {
-        return eligibleTasks(taskRepository.findInboxForUser(userId)).size();
+        long open = 0;
+        for (WorkTaskRepository.KindCount count : taskRepository.countInboxByKind(userId)) {
+            boolean counts = switch (count.getKind()) {
+                case "DOCUMENT_FINALIZE" -> isPooledFor(userId, PermissionEnum.IMS_DOCUMENT_PUBLISH);
+                case "DOCUMENT_IMS_CHECK" -> isPooledFor(userId, PermissionEnum.IMS_DOCUMENT_PUBLISH)
+                        || isPooledFor(userId, PermissionEnum.IMS_DOCUMENT_MANAGE);
+                case null, default -> true;
+            };
+            if (counts) open += count.getTotal();
+        }
+        return open;
+    }
+
+    private boolean isPooledFor(int userId, PermissionEnum permission) {
+        return userRepository.findActiveUserIdsWithPermission(permission, FixedRole.ADMIN.roleName()).contains(userId);
     }
 
     private static String taskLink(WorkTask task) {
@@ -295,27 +309,10 @@ public class WorkTaskService {
         return toDto(task, loadUserNames(List.of(task)), now);
     }
 
-    @Transactional
-    public WorkTaskDTO cancelTask(String externalId, String reason, int principalId) {
-        if (reason == null || reason.isBlank()) {
-            throw new InvalidDataException("cancellation reason is required", "ims.error.reasonRequired");
-        }
-        WorkTask task = requireStandaloneTask(externalId);
-        if (task.getStatus().isTerminal()) {
-            throw new BusinessException("task is already terminal: " + task.getStatus());
-        }
-        Instant now = Instant.now(clock);
-        task.setStatus(WorkTaskStatus.CANCELLED);
-        task.setVerificationNote(reason.trim());
-        task.setUpdatedAt(now);
-        actionHistoryService.saveActionHistory(EntityEnum.WorkTask, task.getId(), ActionEnum.UPDATE_VALUES, principalId,
-                "CANCEL WORK TASK", "Cancel task id=" + task.getId() + ": " + reason.trim());
-        return toDto(task, loadUserNames(List.of(task)), now);
-    }
-
     /**
      * Records a deadline extension request. When {@code autoApprove} is true (manager/admin), updates
-     * {@code currentDueAt} immediately while leaving {@code originalDueAt} untouched.
+     * {@code currentDueAt} immediately while leaving {@code originalDueAt} untouched - the caller has then checked
+     * that this person oversees the task. A request is made by who does the task: its assignee or a delegate.
      */
     @Transactional
     public WorkTaskDTO requestExtension(String externalId, Instant newDueAt, String reason,
@@ -326,6 +323,9 @@ public class WorkTaskService {
         WorkTask task = requireStandaloneTask(externalId);
         if (task.getStatus().isTerminal()) {
             throw new BusinessException("cannot extend a completed or cancelled task");
+        }
+        if (!autoApprove) {
+            requireMayExecute(task, principalId, false);
         }
         Instant now = Instant.now(clock);
         WorkTaskExtension ext = new WorkTaskExtension();

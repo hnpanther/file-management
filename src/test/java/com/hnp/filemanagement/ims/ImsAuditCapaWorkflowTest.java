@@ -184,7 +184,7 @@ class ImsAuditCapaWorkflowTest extends DatabaseSupport {
         var round2 = capaService.recordEffectiveness(capa1.externalId(), "EFFECTIVE", 88, null, "کاملاً مؤثر", verifier.getId());
         assertThat(round2.roundNumber()).isEqualTo(2);
         assertThat(capaService.getByExternalId(capa1.externalId(), leadAuditor.getId()).status()).isEqualTo("CLOSED");
-        assertThat(capaService.listAssessments(capa1.externalId())).hasSize(2);
+        assertThat(capaService.listAssessments(capa1.externalId(), leadAuditor.getId())).hasSize(2);
     }
 
     private User saveUser(Role role, String username) {

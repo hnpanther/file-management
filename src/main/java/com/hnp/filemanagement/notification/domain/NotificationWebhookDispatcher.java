@@ -1,5 +1,8 @@
 package com.hnp.filemanagement.notification.domain;
 
+import com.hnp.filemanagement.webhook.WebhookHosts;
+import com.hnp.filemanagement.webhook.WebhookProperties;
+import com.hnp.filemanagement.webhook.WebhookSecrets;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -17,8 +20,10 @@ import java.time.Duration;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Asynchronous per-user notification webhook dispatcher.
@@ -37,27 +42,53 @@ public class NotificationWebhookDispatcher {
             .followRedirects(HttpClient.Redirect.NEVER)
             .build();
 
-    private final ExecutorService executor = Executors.newFixedThreadPool(2, r -> {
+    /** How many may wait: a receiver that hangs must not fill the memory. What is dropped is still in the inbox. */
+    private static final int QUEUE = 1000;
+
+    private final ThreadPoolExecutor executor = new ThreadPoolExecutor(2, 2, 0, TimeUnit.SECONDS,
+            new ArrayBlockingQueue<>(QUEUE), r -> {
         Thread t = new Thread(r, "user-notification-webhook");
         t.setDaemon(true);
         return t;
     });
 
-    public void dispatchAsync(String webhookUrl, String webhookSecret, NotificationDTO notification, int recipientUserId) {
-        if (webhookUrl == null || webhookUrl.isBlank() || notification == null) {
-            return;
-        }
-        executor.submit(() -> sendNow(webhookUrl, webhookSecret, notification, recipientUserId));
+    private final WebhookProperties properties;
+    private final WebhookSecrets secrets;
+
+    public NotificationWebhookDispatcher(WebhookProperties properties, WebhookSecrets secrets) {
+        this.properties = properties;
+        this.secrets = secrets;
     }
 
-    void sendNow(String webhookUrl, String webhookSecret, NotificationDTO notification, int recipientUserId) {
+    /** Where one person's notifications go, the secret as it is stored. Prints neither: an address may carry a token. */
+    public record Target(int preferenceId, int userId, String url, String storedSecret) {
+        @Override
+        public String toString() {
+            return "Target[userId=" + userId + "]";
+        }
+    }
+
+    public void dispatchAsync(Target target, NotificationDTO notification) {
+        if (target.url() == null || target.url().isBlank() || notification == null) {
+            return;
+        }
         try {
-            URI uri = URI.create(webhookUrl.trim());
-            String scheme = uri.getScheme();
-            if (scheme == null || (!scheme.equalsIgnoreCase("http") && !scheme.equalsIgnoreCase("https"))) {
-                log.warn("skipping user notification webhook with unsupported scheme: {}", scheme);
+            executor.execute(() -> sendNow(target, notification));
+        } catch (RejectedExecutionException e) {
+            log.warn("notification webhook dropped, too many are waiting: recipientUserId={}", target.userId());
+        }
+    }
+
+    void sendNow(Target target, NotificationDTO notification) {
+        int recipientUserId = target.userId();
+        try {
+            URI uri = URI.create(target.url().trim());
+            // Asked again at every send: a host taken off the list is called no more, whatever was saved.
+            if (!WebhookHosts.allowed(uri, properties.allowedHosts())) {
+                log.warn("notification webhook not sent, its host is not allowed: recipientUserId={}", recipientUserId);
                 return;
             }
+            String webhookSecret = secrets.openNotification(target.preferenceId(), target.storedSecret());
             Map<String, Object> payload = new LinkedHashMap<>();
             payload.put("event", "USER_NOTIFICATION");
             payload.put("notificationId", notification.externalId());
@@ -84,7 +115,9 @@ public class NotificationWebhookDispatcher {
                 log.warn("user notification webhook returned HTTP {} for recipientUserId={}", resp.statusCode(), recipientUserId);
             }
         } catch (Exception e) {
-            log.warn("user notification webhook delivery failed for recipientUserId={}: {}", recipientUserId, e.getMessage());
+            // Never its message: it may quote the address, and an address may carry a token.
+            log.warn("user notification webhook delivery failed for recipientUserId={}: {}", recipientUserId,
+                    e.getClass().getSimpleName());
         }
     }
 

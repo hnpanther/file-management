@@ -210,6 +210,62 @@ class WebDavEndToEndTest extends DatabaseSupport {
     }
 
     @Test
+    @DisplayName("A missing parent and a hidden one answer alike, a taken name is no new folder, and a copy to a temporary name stays private")
+    void namesAnswerWithoutDisclosing() throws Exception {
+        var auth = httpBasic(alice.getUsername(), RAW_PASS);
+        String base = "/dav/" + sharedRoot.getName();
+        for (String parent : List.of("/Executive", "/NoSuchFolder")) {
+            mockMvc.perform(put(base + parent + "/x.txt").content("text").with(auth)).andExpect(status().isConflict());
+            mockMvc.perform(dav("MKCOL", base + parent + "/New").with(auth)).andExpect(status().isConflict());
+        }
+        mockMvc.perform(dav("MKCOL", base + "/Projects/Kept").with(auth)).andExpect(status().isCreated());
+        mockMvc.perform(dav("MKCOL", base + "/Projects/Kept").with(auth)).andExpect(status().isMethodNotAllowed());
+
+        mockMvc.perform(put(base + "/Projects/note.txt").content("the note").with(auth)).andExpect(status().isCreated());
+        mockMvc.perform(dav("COPY", base + "/Projects/note.txt").with(auth)
+                .header("Destination", "http://localhost" + base + "/Projects/~WRL0009.tmp")).andExpect(status().isCreated());
+        mockMvc.perform(get(base + "/Projects/~WRL0009.tmp").with(auth)).andExpect(status().isOk())
+                .andExpect(content().string("the note"));
+        mockMvc.perform(get(base + "/Projects/~WRL0009.tmp").with(httpBasic(bob.getUsername(), RAW_PASS)))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    @DisplayName("Explorer's empty upload renamed before its bytes come is still an upload to finish, not an empty file")
+    void renamedPlaceholderIsStillAwaited() throws Exception {
+        var auth = httpBasic(alice.getUsername(), RAW_PASS);
+        String base = "/dav/" + sharedRoot.getName() + "/Projects";
+        mockMvc.perform(put(base + "/first.txt").content(new byte[0]).with(auth)).andExpect(status().isCreated());
+        mockMvc.perform(dav("MOVE", base + "/first.txt").with(auth)
+                .header("Destination", "http://localhost" + base + "/second.txt")).andExpect(status().isCreated());
+        assertThat(fileInfoRepository.findByFolderIdAndFileNameWithDetails(writableFolder.getId(), "second")).isEmpty();
+        mockMvc.perform(put(base + "/second.txt").content("now with text").with(auth)).andExpect(status().is2xxSuccessful());
+        mockMvc.perform(get(base + "/second.txt").with(auth)).andExpect(status().isOk())
+                .andExpect(content().string("now with text"));
+    }
+
+    @Test
+    @DisplayName("The drive does not check an unchanged password again, and refuses a changed or disabled account at once")
+    void passwordCheckedOnceButAccountEveryTime() throws Exception {
+        String base = "/dav/" + sharedRoot.getName();
+        var auth = httpBasic(alice.getUsername(), RAW_PASS);
+        mockMvc.perform(dav("PROPFIND", base).with(auth)).andExpect(status().is(207));
+        mockMvc.perform(dav("PROPFIND", base).with(httpBasic(alice.getUsername(), "not it")))
+                .andExpect(status().isUnauthorized());
+
+        jdbc.update("DELETE FROM user_folder WHERE user_id = ?", alice.getId());
+        mockMvc.perform(dav("PROPFIND", base + "/Projects").with(auth)).andExpect(status().isNotFound());
+
+        jdbc.update("UPDATE app_user SET password = ? WHERE id = ?", passwordEncoder.encode("Another#2026!"), alice.getId());
+        mockMvc.perform(dav("PROPFIND", "/dav/").with(auth)).andExpect(status().isUnauthorized());
+        mockMvc.perform(dav("PROPFIND", "/dav/").with(httpBasic(alice.getUsername(), "Another#2026!")))
+                .andExpect(status().is(207));
+        jdbc.update("UPDATE app_user SET enabled = 0 WHERE id = ?", alice.getId());
+        mockMvc.perform(dav("PROPFIND", "/dav/").with(httpBasic(alice.getUsername(), "Another#2026!")))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
     @DisplayName("Drive admission alone grants neither browsing nor upload, scratch or metadata rights")
     void drivePermissionDoesNotReplaceWebPermissions() throws Exception {
         User guest = createUser("davguest_" + suffix, ensureRole("DAV_GUEST_" + suffix, PermissionEnum.WEBDAV_ACCESS));

@@ -101,6 +101,17 @@ public interface UserRepository extends JpaRepository<User, Integer> {
             """)
     long countEnabledHoldersOfRoleOtherThan(@Param("roleName") String roleName, @Param("userId") int userId);
 
+    List<User> findByEnabledOrderByUsernameAsc(int enabled);
+
+    List<User> findByEnabledAndOrgUnitIdOrderByUsernameAsc(int enabled, Integer orgUnitId);
+
+    /** Whether an account holds the named role - without loading the account, its roles or their permissions. */
+    @Query("""
+            SELECT COUNT(u) > 0 FROM User u JOIN u.roles r
+            WHERE u.id = :userId AND UPPER(r.roleName) = UPPER(:roleName)
+            """)
+    boolean holdsRole(@Param("userId") int userId, @Param("roleName") String roleName);
+
     /**
      * Pooled task recipients must hold the permission explicitly and must not be administrators.
      * Single query without lazy graph traversal so Hibernate L1 cache state cannot miss permissions.
