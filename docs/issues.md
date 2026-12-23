@@ -2547,3 +2547,17 @@ The form sent "with the units below" as a checkbox, and the server takes a missi
 cleared the role still reached every unit below. **Fixed** (2026-12-23): the form always sends the choice.
 `ImsPagesTest`. A grant made before this may be wider than was meant: look through the list on
 `/ims/settings/org-units`, which says of each whether it covers what is below.
+
+## Found while adding the content security policy and the channel limits (2026-12-23)
+
+### 141. The upload forms refused everything above 20 MB, whatever the server took — **S2**
+
+The upload form and the new-version form compared a file with 20 MB written in their scripts. With
+`FILEMANAGEMENT_UPLOAD_MAX_FILE_SIZE` raised to 1 GB the server would have taken a larger file and the page never sent it.
+**Fixed** (2026-12-23): the page asks the person's own limits, as the server gave them (`appUploadLimit`).
+`UploadChannelLimitTest`, and tried in a browser.
+
+### 142. The explorer's check of a folder's name was ignored by current browsers — **S4**
+
+The `pattern` of the name box had `/` and `|` bare inside its brackets, which browsers now refuse (they read a pattern
+with the `v` flag) and then check nothing. The server refused such a name all along. **Fixed** (2026-12-23).

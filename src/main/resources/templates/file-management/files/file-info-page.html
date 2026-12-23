@@ -102,7 +102,7 @@
                     <label class="block mb-2 text-sm font-medium" for="description" th:text="#{file.titleDescription}"></label>
                     <input th:value="${file.getDescription()}" th:disabled="${lockedByOther}" class="form-control description" type="text" name="description" id="description">
                     <div class="flex flex-wrap gap-2 mt-3">
-                        <button sec:authorize="hasAuthority('REST_UPDATE_FILE_INFO_DESCRIPTION') || hasAuthority('ADMIN')" onclick="updateFileInfoDescription()" type="button" class="btn btn-primary"
+                        <button sec:authorize="hasAuthority('REST_UPDATE_FILE_INFO_DESCRIPTION') || hasAuthority('ADMIN')" data-file-action="description" type="button" class="btn btn-primary"
                                 th:disabled="${lockedByOther}" th:title="${lockedByOther} ? #{file.lock.status.other(${lock.lockedByUsername()})} : null"
                                 th:text="#{file.saveDescription}"></button>
                     </div>
@@ -131,7 +131,7 @@
                             </select>
                             <input id="lock-reason" type="text" maxlength="250" class="form-control"
                                    th:placeholder="#{file.lock.reasonPlaceholder}" autocomplete="off">
-                            <button type="button" class="btn btn-primary btn-sm w-full" id="btn-checkout" onclick="checkOutFile()">
+                            <button type="button" class="btn btn-primary btn-sm w-full" id="btn-checkout" data-file-action="check-out">
                                 <i class="bi bi-lock" aria-hidden="true"></i>
                                 <span th:text="#{file.lock.checkOut}">قفل برای ویرایش (Check-out)</span>
                             </button>
@@ -151,11 +151,11 @@
                                     <option value="24" selected th:text="#{file.lock.duration.hours(24)}">۲۴ ساعت</option>
                                     <option value="48" th:text="#{file.lock.duration.hours(48)}">۴۸ ساعت</option>
                                 </select>
-                                <button type="button" class="btn btn-secondary btn-sm shrink-0" id="btn-extend-lock" onclick="extendFileLock()">
+                                <button type="button" class="btn btn-secondary btn-sm shrink-0" id="btn-extend-lock" data-file-action="extend-lock">
                                     <span th:text="#{file.lock.extend}">تمدید قفل</span>
                                 </button>
                             </div>
-                            <button type="button" class="btn btn-outline-secondary btn-sm w-full" id="btn-checkin" onclick="checkInFile()">
+                            <button type="button" class="btn btn-outline-secondary btn-sm w-full" id="btn-checkin" data-file-action="check-in">
                                 <i class="bi bi-unlock" aria-hidden="true"></i>
                                 <span th:text="#{file.lock.checkIn}">آزادسازی قفل (Check-in)</span>
                             </button>
@@ -170,7 +170,7 @@
                         <div sec:authorize="hasAuthority('FORCE_UNLOCK_FILE') || hasAuthority('ADMIN')" class="flex flex-col gap-2 mt-3 border-t border-ink-100 pt-3">
                             <input id="force-unlock-reason" type="text" maxlength="250" class="form-control"
                                    th:placeholder="#{file.lock.forceUnlockReason}" autocomplete="off">
-                            <button type="button" class="btn btn-danger-outline btn-sm w-full" id="btn-force-unlock" onclick="forceUnlockFile()">
+                            <button type="button" class="btn btn-danger-outline btn-sm w-full" id="btn-force-unlock" data-file-action="force-unlock">
                                 <i class="bi bi-shield-exclamation" aria-hidden="true"></i>
                                 <span th:text="#{file.lock.forceUnlock}">آزادسازی اضطراری قفل</span>
                             </button>
@@ -189,10 +189,10 @@
                     <div class="flex flex-wrap items-center gap-2 mb-3">
                         <span class="badge" th:classappend="${file.getState() == 0} ? 'badge-success' : ''" th:text="${file.getState() == 0} ? #{state.public} : #{state.private}"></span>
                         <div sec:authorize="hasAuthority('REST_CHANGE_FILE_INFO_STATE') || hasAuthority('ADMIN')">
-                            <button onclick="changeState(0)" th:if="${file.getState() == -1}" type="button" class="btn btn-secondary btn-sm"
+                            <button data-file-action="state" data-state="0" th:if="${file.getState() == -1}" type="button" class="btn btn-secondary btn-sm"
                                     th:disabled="${lockedByOther}" th:title="${lockedByOther} ? #{file.lock.status.other(${lock.lockedByUsername()})} : null"
                                     th:text="#{file.makePublic}"></button>
-                            <button onclick="changeState(-1)" th:if="${file.getState() == 0}" type="button" class="btn btn-secondary btn-sm"
+                            <button data-file-action="state" data-state="-1" th:if="${file.getState() == 0}" type="button" class="btn btn-secondary btn-sm"
                                     th:disabled="${lockedByOther}" th:title="${lockedByOther} ? #{file.lock.status.other(${lock.lockedByUsername()})} : null"
                                     th:text="#{file.makePrivate}"></button>
                         </div>
@@ -211,7 +211,7 @@
                         <span th:text="#{file.createNew}"></span>
                     </a>
                     <div sec:authorize="hasAuthority('REST_DELETE_FILE_INFO') || hasAuthority('ADMIN')" class="border-t border-ink-100 pt-3">
-                        <button type="button" class="btn btn-danger-outline w-full" onclick="deleteFileInfo()"
+                        <button type="button" class="btn btn-danger-outline w-full" data-file-action="delete"
                                 th:disabled="${lockedByOther}" th:title="${lockedByOther} ? #{file.lock.status.other(${lock.lockedByUsername()})} : null">
                             <i class="bi bi-trash3" aria-hidden="true"></i>
                             <span th:text="#{file.deleteCompletely}"></span>
@@ -231,7 +231,7 @@
                 </div>
                 <span class="badge ms-auto" id="revisions-total" th:text="${totalRevisions != null ? totalRevisions : file.getFileDetailsDTOS().size()}"></span>
             </div>
-            <div x-data="shareLinkPanel(SHARE_LINK)" @share-link.window="start($event.detail.id, $event.detail.label)" sec:authorize="hasAuthority('CREATE_SHARE_LINK') || hasAuthority('ADMIN')">
+            <div x-data="shareLinkPanel()" @share-link.window="start($event.detail.id, $event.detail.label)" sec:authorize="hasAuthority('CREATE_SHARE_LINK') || hasAuthority('ADMIN')">
                 <div th:replace="~{fragments.html :: share-link-panel}"></div>
             </div>
             <div th:if="${revisionsPage != null and revisionsPage.page() > 0 and currentRevision != null}"
@@ -311,14 +311,14 @@
                         <summary th:text="#{metadata.ofRevision}">متادیتای این نسخه</summary>
                         <div th:replace="~{fragments.html :: metadata-table(${fd.getMetadata()})}"></div>
                     </details>
-                    <div class="revision-external-id" x-data="{ copied: false }"
+                    <div class="revision-external-id" x-data="copyButton()"
                          sec:authorize="hasAuthority('VIEW_FILE_EXTERNAL_ID') || hasAuthority('ADMIN')">
                         <i class="bi bi-fingerprint" aria-hidden="true"></i>
                         <span th:text="#{field.externalId}">شناسهٔ خارجی</span>
                         <code dir="ltr" th:text="${fd.getExternalId()}"></code>
                         <button type="button" class="revision-external-id-copy" :class="copied && 'is-copied'"
                                 th:attr="data-external-id=${fd.getExternalId()},title=#{action.copyExternalId},aria-label=#{action.copyExternalId}"
-                                @click="appCopy($el.dataset.externalId, $el).then(ok => { copied = ok; if (ok) setTimeout(() => copied = false, 1600) })">
+                                @click="copy($el.dataset.externalId, $el)">
                             <i class="bi" :class="copied ? 'bi-clipboard-check' : 'bi-clipboard'" aria-hidden="true"></i>
                             <span x-show="copied" x-cloak th:text="#{action.copied}">کپی شد</span>
                         </button>
@@ -404,7 +404,7 @@
                             <a sec:authorize="hasAuthority('DOWNLOAD_FILE') || hasAuthority('ADMIN')" th:if="${fd.isPreviewable()}"
                                 th:href="@{'/files/file-info/' + ${file.getId()} + '/file-details/' + ${fd.getId()} + '/download?inline=1'}" target="_blank" rel="noopener"
                                 class="btn btn-sm btn-outline-secondary" type="button" th:text="#{action.preview}">پیش‌نمایش</a>
-                            <button sec:authorize="hasAuthority('REST_DELETE_FILE_DETAILS') || hasAuthority('ADMIN')" th:onclick="deleteFileDetails(/*[[${fd.getId()}]]*/, /*[[${totalRevisions != null ? totalRevisions : file.getFileDetailsDTOS().size()}]]*/)"
+                            <button sec:authorize="hasAuthority('REST_DELETE_FILE_DETAILS') || hasAuthority('ADMIN')" data-file-action="delete-revision" th:data-file-details-id="${fd.getId()}" th:data-revisions="${totalRevisions != null ? totalRevisions : file.getFileDetailsDTOS().size()}"
                                 class="btn btn-sm btn-danger-outline" type="button"
                                 th:disabled="${lockedByOther}" th:title="${lockedByOther} ? #{file.lock.status.other(${lock.lockedByUsername()})} : null"
                                 th:text="#{action.delete}">حذف</button>
@@ -421,7 +421,7 @@
                                 th:title="#{file.lock.status.other(${lock.lockedByUsername()})}"
                                 th:text="#{file.newVersion}">نسخهٔ جدید</button>
                             <button sec:authorize="hasAuthority('REST_CHANGE_STATE_FILE_DETAILS') || hasAuthority('ADMIN')"
-                                class="btn btn-sm btn-outline-secondary" th:onclick="changeFileDetailsState(/*[[${fd.getId()}]]*/, /*[[${fd.getState}]]*/)" type="button"
+                                class="btn btn-sm btn-outline-secondary" data-file-action="revision-state" th:data-file-details-id="${fd.getId()}" th:data-state="${fd.getState()}" type="button"
                                 th:disabled="${lockedByOther}" th:title="${lockedByOther} ? #{file.lock.status.other(${lock.lockedByUsername()})} : null"
                                 th:text="${fd.getState() == 0} ? #{state.public} : #{state.private}"></button>
                             <a th:if="${!lockedByOther}" sec:authorize="hasAuthority('EDIT_FILE_METADATA') || hasAuthority('ADMIN')"
@@ -434,7 +434,7 @@
                             <button sec:authorize="hasAuthority('CREATE_SHARE_LINK') || hasAuthority('ADMIN')"
                                 class="btn btn-sm btn-outline-secondary" type="button"
                                 th:attr="data-file-details-id=${fd.getId()},data-label=${fd.getFileName() + ' v' + fd.getVersion()}"
-                                onclick="window.dispatchEvent(new CustomEvent('share-link', { detail: { id: Number(this.dataset.fileDetailsId), label: this.dataset.label } }))"
+                                data-file-action="share"
                                 th:text="#{shareLink.button.short}">لینک موقت</button>
                         </div>
                     </div>
@@ -526,7 +526,7 @@
 </main>
 <th:block th:replace="~{fragments.html :: scripts}"></th:block>
 
-<script th:inline="javascript">
+<script th:inline="javascript" th:nonce="${cspNonce}">
     const SHARE_LINK = {
         createUrl:        /*[[@{/resource/files/file-details/{id}/share-links}]]*/ "/resource/files/file-details/{id}/share-links",
         maxMinutes:       /*[[${shareLinkRules.maxMinutes()}]]*/ 1440,
@@ -534,6 +534,29 @@
         passwordRequired: /*[[${shareLinkRules.passwordRequired()}]]*/ false,
         copy: { failed: /*[[#{shareLink.failed}]]*/ "failed" }
     };
+
+    /* What the page's buttons do: each names its action, and what it is about, in data- attributes. */
+    document.addEventListener("click", function (event) {
+        const button = event.target.closest("[data-file-action]");
+        if (!button) {
+            return;
+        }
+        const revision = Number(button.dataset.fileDetailsId);
+        switch (button.dataset.fileAction) {
+            case "description": updateFileInfoDescription(); break;
+            case "check-out": checkOutFile(); break;
+            case "extend-lock": extendFileLock(); break;
+            case "check-in": checkInFile(); break;
+            case "force-unlock": forceUnlockFile(); break;
+            case "state": changeState(Number(button.dataset.state)); break;
+            case "delete": deleteFileInfo(); break;
+            case "delete-revision": deleteFileDetails(revision, Number(button.dataset.revisions)); break;
+            case "revision-state": changeFileDetailsState(revision, Number(button.dataset.state)); break;
+            case "share":
+                window.dispatchEvent(new CustomEvent("share-link", { detail: { id: revision, label: button.dataset.label } }));
+                break;
+        }
+    });
 
     function errorDetailOf(xhr, fallback) {
         if (xhr && xhr.responseJSON && xhr.responseJSON.detail) {

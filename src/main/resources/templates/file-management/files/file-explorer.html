@@ -24,7 +24,7 @@
 <body>
 
 <div class="explorer-shell" x-data="fileExplorer()"
-     @keydown.escape.window="treeOpen = false; selectedFile = null; selectedFolder = null">
+     @keydown.escape.window="closePanes()">
 
     <header class="explorer-topbar">
         <button type="button" class="explorer-topbar-button lg:hidden"
@@ -65,7 +65,7 @@
         <!-- backdrop for the two drawers, narrow screens only -->
         <div x-show="treeOpen" x-cloak x-transition.opacity @click="treeOpen = false"
              class="fixed inset-0 z-30 bg-ink-900/40 lg:hidden" aria-hidden="true"></div>
-        <div x-show="selectedFile || selectedFolder" x-cloak x-transition.opacity @click="selectedFile = null; selectedFolder = null"
+        <div x-show="selectedFile || selectedFolder" x-cloak x-transition.opacity @click="clearSelection()"
              class="fixed inset-0 z-30 bg-ink-900/40 xl:hidden" aria-hidden="true"></div>
 
         <!-- ------------------------------------------------------------ folders -->
@@ -246,7 +246,7 @@
                     <label class="explorer-manage-field">
                         <span th:text="#{explorer.manage.name}">نام پوشه (انگلیسی، بدون فاصله)</span>
                         <input type="text" class="form-control technical" dir="ltr" x-model="manage.name"
-                               required maxlength="100" pattern="[^/\\<>:&quot;|?*]+" x-ref="manageName">
+                               required maxlength="100" pattern="[^\/\\<>:&quot;\|?*]+" x-ref="manageName">
                     </label>
                     <label class="explorer-manage-field">
                         <span th:text="#{explorer.manage.label}">عنوان نمایشی</span>
@@ -385,7 +385,7 @@
                 <div class="flex items-center gap-2 px-3 py-2" x-show="!error && searchResults !== null && searchResults.length > 0" x-cloak>
                     <label class="text-xs text-ink-500" for="explorer-search-sort" th:text="#{file.order}">ترتیب نتایج</label>
                     <select id="explorer-search-sort" class="form-control !w-auto !py-1 text-xs" x-model="searchSort"
-                            @change="searchQuery = searchedFor; runSearch()">
+                            @change="searchAgain()">
                         <option th:each="o : ${ {'newest', 'oldest', 'name'} }" th:value="${o}"
                                 th:text="#{'file.order.' + ${o}}">جدیدترین</option>
                     </select>
@@ -502,7 +502,7 @@
                     <template x-for="entry in files" :key="'f' + entry.id">
                         <tr :class="selectedFile && selectedFile.id === entry.id && 'is-selected'"
                             :data-file-row="entry.id"
-                            @click="selectedFile = entry; selectedFolder = null">
+                            @click="selectFile(entry)">
                             <td>
                                 <span class="explorer-cell-name">
                                     <i class="bi bi-file-earmark-text shrink-0 text-ink-400" aria-hidden="true"></i>
@@ -570,7 +570,7 @@
             <div class="explorer-pane-heading">
                 <span th:text="#{explorer.details.title}">جزئیات</span>
                 <button type="button" class="text-ink-400 hover:text-ink-700 xl:hidden"
-                        @click="selectedFile = null; selectedFolder = null" th:aria-label="#{explorer.details.close}">
+                        @click="clearSelection()" th:aria-label="#{explorer.details.close}">
                     <i class="bi bi-x-lg" aria-hidden="true"></i>
                 </button>
             </div>
@@ -716,7 +716,7 @@
                         -->
                         <div class="mt-2" x-show="selectedFile.latestFileDetailsId" x-cloak
                              sec:authorize="hasAuthority('CREATE_SHARE_LINK') || hasAuthority('ADMIN')"
-                             x-data="shareLinkPanel(SHARE_LINK)">
+                             x-data="shareLinkPanel()">
                             <button type="button" class="btn btn-secondary btn-sm w-full"
                                     @click="start(selectedFile.latestFileDetailsId, selectedFile.name + ' v' + selectedFile.lastVersion + ' (' + (selectedFile.latestFormat || '') + ')')">
                                 <i class="bi bi-link-45deg" aria-hidden="true"></i>
@@ -733,7 +733,7 @@
 
 <th:block th:replace="~{fragments.html :: scripts}"></th:block>
 
-<script th:inline="javascript">
+<script th:inline="javascript" th:nonce="${cspNonce}">
     /*
      * All copy comes from messages.properties; th:inline emits each one as a quoted literal, so the
      * expressions must not be wrapped in quotes of their own (docs/ui.md).
@@ -853,6 +853,8 @@
         return response.status === 204 ? null : response.json();
     }
 
+    document.addEventListener("alpine:init", () => Alpine.data("fileExplorer", fileExplorer));
+
     function fileExplorer() {
         return {
             EX: EX,
@@ -900,6 +902,27 @@
                 } else {
                     await this.navigate(INITIAL_FOLDER_ID);
                 }
+            },
+
+            selectFile(entry) {
+                this.selectedFile = entry;
+                this.selectedFolder = null;
+            },
+
+            clearSelection() {
+                this.selectedFile = null;
+                this.selectedFolder = null;
+            },
+
+            closePanes() {
+                this.treeOpen = false;
+                this.clearSelection();
+            },
+
+            /** The same search in another order: of the term on screen, not of what the box holds since. */
+            searchAgain() {
+                this.searchQuery = this.searchedFor;
+                return this.runSearch();
             },
 
             // ------------------------------------------------------------ navigation

@@ -12,6 +12,7 @@ import com.hnp.filemanagement.identity.domain.Role;
 import com.hnp.filemanagement.shared.exception.InvalidDataException;
 import com.hnp.filemanagement.shared.exception.ResourceNotFoundException;
 import com.hnp.filemanagement.identity.persistence.RoleRepository;
+import com.hnp.filemanagement.file.persistence.UploadChannelLimitRepository;
 import com.hnp.filemanagement.file.persistence.UploadPolicyRepository;
 import com.hnp.filemanagement.identity.persistence.UserRepository;
 import org.slf4j.Logger;
@@ -20,6 +21,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.unit.DataSize;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.ArrayList;
@@ -60,6 +62,11 @@ import java.util.Set;
  * while the form was still binding, and its refusal reached the page as "enter the information
  * correctly" - the policy's answer, which says what this person may upload, never got a turn.
  *
+ * <p><b>Each way in may take less</b> (roadmap 13.22): a {@link UploadChannel} may have a largest size of its
+ * own, and it bounds everybody there, administrators and keys with a policy of their own included. So
+ * {@link #effectiveLimitsFor} answers for the request being served: the smallest of the server's cap, the
+ * channel's size and what the paragraphs above come to.
+ *
  * <p><b>The server's own cap.</b> {@code spring.servlet.multipart.max-file-size} is enforced by
  * the container before any of this runs, so a limit above it would never be reached; the page
  * shows the cap and a limit above it is refused on save.
@@ -72,6 +79,7 @@ public class UploadPolicyService {
     private static final long MEGABYTE = 1024L * 1024L;
 
     private final UploadPolicyRepository uploadPolicyRepository;
+    private final UploadChannelLimitRepository channelLimitRepository;
     private final RoleRepository roleRepository;
     private final UserRepository userRepository;
     private final ApiKeyRepository apiKeyRepository;
@@ -84,10 +92,12 @@ public class UploadPolicyService {
     @Value("${spring.servlet.multipart.max-file-size:20MB}")
     private DataSize serverCap;
 
-    public UploadPolicyService(UploadPolicyRepository uploadPolicyRepository, RoleRepository roleRepository,
+    public UploadPolicyService(UploadPolicyRepository uploadPolicyRepository,
+                               UploadChannelLimitRepository channelLimitRepository, RoleRepository roleRepository,
                                UserRepository userRepository, ApiKeyRepository apiKeyRepository,
                                ActionHistoryService actionHistoryService) {
         this.uploadPolicyRepository = uploadPolicyRepository;
+        this.channelLimitRepository = channelLimitRepository;
         this.roleRepository = roleRepository;
         this.userRepository = userRepository;
         this.apiKeyRepository = apiKeyRepository;
@@ -101,9 +111,42 @@ public class UploadPolicyService {
         return serverCap.toBytes() / MEGABYTE;
     }
 
-    /** The server's multipart cap in bytes - what a v2 body, which is not multipart, is bounded by. */
-    public long serverCapBytes() {
-        return serverCap.toBytes();
+    /**
+     * The largest body the request being served may send, of any kind: its channel's size, or the server's cap.
+     * What a body that is not multipart - v2, S3, the drive - is cut off at while it is received.
+     */
+    public long largestBodyBytes() {
+        return ceilingOf(UploadChannel.current());
+    }
+
+    /** The server's cap, or the channel's own size when it is smaller; null is no channel. */
+    private long ceilingOf(UploadChannel channel) {
+        long cap = serverCap.toBytes();
+        return channel == null ? cap : channelLimitRepository.findById(channel)
+                .map(limit -> Math.min(limit.getMaxSizeBytes(), cap)).orElse(cap);
+    }
+
+    /**
+     * A channel as the settings page shows it.
+     *
+     * @param ownMb       the size it was given, or null
+     * @param effectiveMb the size that holds
+     * @param own         whether that is its own, rather than the server's cap
+     */
+    public record ChannelRow(UploadChannel channel, Long ownMb, long effectiveMb, boolean own) {
+    }
+
+    @Transactional(readOnly = true)
+    public List<ChannelRow> channelRows() {
+        Map<UploadChannel, Long> own = new LinkedHashMap<>();
+        channelLimitRepository.findAll().forEach(limit -> own.put(limit.getChannel(), limit.getMaxSizeBytes() / MEGABYTE));
+        List<ChannelRow> rows = new ArrayList<>();
+        for (UploadChannel channel : UploadChannel.values()) {
+            Long mb = own.get(channel);
+            boolean holds = mb != null && mb < serverCapMb();
+            rows.add(new ChannelRow(channel, mb, holds ? mb : serverCapMb(), holds));
+        }
+        return rows;
     }
 
     /** The system-wide limits, extension → bytes, in catalogue order. */
@@ -133,10 +176,26 @@ public class UploadPolicyService {
     /**
      * What this principal may upload: extension → bytes, in catalogue order. Resolved from the
      * roles of the person; for a request with an API key, from the key's own policy, or the
-     * system-wide one when it has none.
+     * system-wide one when it has none - and none of it above what the request's channel takes.
      */
     @Transactional(readOnly = true)
     public Map<String, Long> effectiveLimitsFor(int principalId) {
+        return effectiveLimitsFor(principalId, UploadChannel.current());
+    }
+
+    private Map<String, Long> effectiveLimitsFor(int principalId, UploadChannel channel) {
+        Map<String, Long> limits = policyLimitsFor(principalId);
+        if (channel == null) {
+            return limits;
+        }
+        long ceiling = ceilingOf(channel);
+        Map<String, Long> bounded = new LinkedHashMap<>();
+        limits.forEach((extension, limit) -> bounded.put(extension, Math.min(limit, ceiling)));
+        return bounded;
+    }
+
+    /** The limits of the person or the key, whichever way the file comes in. */
+    private Map<String, Long> policyLimitsFor(int principalId) {
         Integer apiKeyId = ActingApiKey.currentId();
         if (apiKeyId != null) {
             return apiKeyLimits(apiKeyId).orElseGet(this::globalLimits);
@@ -201,15 +260,48 @@ public class UploadPolicyService {
      * what it says is {@link ContentTypes#detect}'s job, asked right after this.
      */
     public void requireAllowed(int principalId, MultipartFile file) {
-        requireAllowed(principalId, file.getOriginalFilename(), file.getSize());
+        requireAllowed(principalId, file.getOriginalFilename(), file.getSize(),
+                file instanceof GeneratedContent ? null : UploadChannel.current());
     }
 
     /** Early admission for a streaming transport. FileService checks the actual bytes again. */
+    @Transactional(readOnly = true)
     public void requireAllowed(int principalId, String name, long size) {
-        int dot = name == null ? -1 : name.lastIndexOf('.');
-        String extension = dot < 0 || dot == name.length() - 1 ? "" : name.substring(dot + 1).toLowerCase(Locale.ROOT);
+        requireAllowed(principalId, name, size, UploadChannel.current());
+    }
 
-        Map<String, Long> limits = effectiveLimitsFor(principalId);
+    /**
+     * Refuses a file larger than its channel takes, whatever its kind and whoever sends it - before it is read,
+     * where reading it is what costs. {@link #requireAllowed} asks it too.
+     */
+    @Transactional(readOnly = true)
+    public void requireSize(String name, long size) {
+        requireSize(name, size, UploadChannel.current());
+    }
+
+    private void requireSize(String name, long size, UploadChannel channel) {
+        long ceiling = ceilingOf(channel);
+        if (size <= ceiling) {
+            return;
+        }
+        logger.info("upload refused: channel={} size={} limit={}", channel, size, ceiling);
+        if (channel != null && channel.isPage()) {
+            throw UploadRefusedException.tooLarge(extensionOf(name), size, ceiling, List.of());
+        }
+        throw new MaxUploadSizeExceededException(ceiling);
+    }
+
+    private static String extensionOf(String name) {
+        int dot = name == null ? -1 : name.lastIndexOf('.');
+        return dot < 0 || dot == name.length() - 1 ? "" : name.substring(dot + 1).toLowerCase(Locale.ROOT);
+    }
+
+    private void requireAllowed(int principalId, String name, long size, UploadChannel channel) {
+        String extension = extensionOf(name);
+        if (channel != null && !channel.isPage()) {
+            requireSize(name, size, channel);
+        }
+        Map<String, Long> limits = effectiveLimitsFor(principalId, channel);
         List<String> allowed = List.copyOf(limits.keySet());
         Long limit = limits.get(extension);
         if (limit == null) {
@@ -223,6 +315,31 @@ public class UploadPolicyService {
     }
 
     // ---------------------------------------------------------------- editing
+
+    /**
+     * Gives the channels these sizes (channel → megabytes); one that is missing or null has none of its own again.
+     */
+    @Transactional
+    public void saveChannelLimits(Map<UploadChannel, Long> limitsMb, int principalId) {
+        List<UploadChannelLimit> limits = new ArrayList<>();
+        for (UploadChannel channel : UploadChannel.values()) {
+            Long mb = limitsMb.get(channel);
+            if (mb == null) {
+                continue;
+            }
+            if (mb < 1 || mb > serverCapMb()) {
+                throw new InvalidDataException("the limit of " + channel + " is " + mb + " MB, not between 1 and the server limit of "
+                        + serverCapMb() + " MB (spring.servlet.multipart.max-file-size)");
+            }
+            limits.add(new UploadChannelLimit(channel, mb * MEGABYTE));
+        }
+        channelLimitRepository.findAll().stream()
+                .filter(limit -> limitsMb.get(limit.getChannel()) == null).forEach(channelLimitRepository::delete);
+        channelLimitRepository.saveAll(limits);
+        actionHistoryService.saveActionHistory(EntityEnum.UploadPolicy, global().getId(), ActionEnum.UPDATE_VALUES,
+                principalId, "UPDATE UPLOAD_CHANNEL_LIMITS", "UPDATE UPLOAD_CHANNEL_LIMITS, MB=" + limits.stream()
+                        .map(limit -> limit.getChannel() + ":" + limit.getMaxSizeBytes() / MEGABYTE).toList());
+    }
 
     /** Replaces the system-wide policy with these limits (extension → megabytes). */
     @Transactional

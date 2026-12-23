@@ -112,7 +112,7 @@ written by Hibernate in the JVM's zone; `created_by` / `updated_by` are foreign 
 the magic-number columns described in [arch.md](arch.md#magic-number-columns).
 
 <!-- generated from information_schema by SchemaDocumentationTest: do not edit below this line -->
-_As of migration `V3.34`. Types and defaults are PostgreSQL's own; every table is in the `public` schema of a `UTF8` database with ICU's root collation ([deployment.md](deployment.md#creating-the-database-and-its-account))._
+_As of migration `V3.35`. Types and defaults are PostgreSQL's own; every table is in the `public` schema of a `UTF8` database with ICU's root collation ([deployment.md](deployment.md#creating-the-database-and-its-account))._
 
 ### `access_review`
 
@@ -1686,6 +1686,15 @@ _As of migration `V3.34`. Types and defaults are PostgreSQL's own; every table i
 * **index** `ix_trash_entry_original_file` (`original_file_info_id`, only where `(original_file_info_id IS NOT NULL)`)
 * **index** `ix_trash_entry_revision` (`file_details_id`, only where `(file_details_id IS NOT NULL)`)
 * **index** `ix_trash_entry_search_name_trgm` (`replace(search_name, ' ', '')`, trigram GIN for `LIKE '%term%'` (`gin_trgm_ops`))
+
+### `upload_channel_limit`
+
+| Column | Type | Null | Default | Notes |
+|---|---|---|---|---|
+| `channel` | `varchar(16)` | no |  |  |
+| `max_size_bytes` | `bigint` | no |  |  |
+
+* **primary key** `channel`
 
 ### `upload_policy`
 

@@ -199,7 +199,7 @@
 </main>
 
 <th:block th:replace="~{fragments.html :: scripts}"></th:block>
-<script>
+<script th:nonce="${cspNonce}">
     document.getElementById("sample").addEventListener("change", function () {
         document.getElementById("sampleFileName").textContent = this.files.length ? this.files[0].name : document.getElementById("sampleFileName").textContent;
     });

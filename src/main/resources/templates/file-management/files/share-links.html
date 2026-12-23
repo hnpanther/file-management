@@ -96,13 +96,15 @@
 </main>
 
 <th:block th:replace="~{fragments.html :: scripts}"></th:block>
-<script th:inline="javascript">
+<script th:inline="javascript" th:nonce="${cspNonce}">
     /*<![CDATA[*/
     const SL = {
         revokeUrl: /*[[@{/resource/share-links/}]]*/ "/resource/share-links/",
         confirmRevoke: /*[[#{shareLinks.confirmRevoke}]]*/ "revoke?",
         failed: /*[[#{shareLinks.revokeFailed}]]*/ "failed"
     };
+
+    document.addEventListener("alpine:init", () => Alpine.data("shareLinksPage", shareLinksPage));
 
     function shareLinksPage() {
         return {

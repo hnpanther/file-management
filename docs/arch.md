@@ -1179,6 +1179,33 @@ The rules:
   the person's own limits and restricts the file picker to them.
 * **The server's cap is the ceiling.** `spring.servlet.multipart.max-file-size` is enforced by the
   container before any of this; a limit above it is refused on save, and the pages show it.
+* **Each way in may have a lower ceiling** (roadmap 13.22, `upload_channel_limit`, `V3.35`): the pages, v1, v2, the
+  drive, S3 and the IMS, on the same settings page. No row is the server's cap. It holds for everybody, the
+  administrator and every key included, and the smallest of the three applies: the server's cap, the channel's limit,
+  the policy's for that kind. **The channel is read from the request's own path** (`UploadChannel.current()`), never
+  from anything the client says. `UploadPolicyService.largestBodyBytes()` is what a receiver bounds a body by while it
+  arrives; `requireAllowed` asks again of the file as stored, a multipart upload's joined parts included. A machine is
+  answered `413` (S3's `EntityTooLarge`), a person in words. What the application writes itself - a filled form, a
+  stamped or labelled copy - is `GeneratedContent` and no channel's.
+
+### The content security policy
+
+Every page is sent with `Content-Security-Policy` (`shared.web.csp`, roadmap 13.24):
+
+```
+default-src 'self'; script-src 'self' 'nonce-...'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;
+object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; report-uri /csp-report
+```
+
+A script that got into a page - in a file's name, a description, a form's answer - does not run: it has no nonce, and
+the nonce is new for every answer. `ContentSecurityPolicy` makes it before the handler runs, puts it in the request as
+`cspNonce` for the templates, and writes the header; an answer with a policy of its own (an inline preview) keeps it.
+`filemanagement.csp.mode` is `enforce`, `report-only` or `off`.
+
+What a browser stopped it posts to `POST /csp-report`, a chain of its own with no session and no CSRF token: anybody may
+post there, so a report is at most 8 KB, always answered `204`, and written to the log as one line per different thing an
+hour, two hundred at most (`CspReports`), without the query string and with a share link's token taken out. How a page is
+written under it: [ui.md](ui.md#what-the-content-security-policy-asks-of-a-page).
 
 ### The content catalogue
 

@@ -252,10 +252,10 @@ class FileUploadAddressingTest extends DatabaseSupport {
                 .andReturn().getResponse().getContentAsString();
 
         assertThat(page)
-                .contains("folderChooser({")
+                .contains("x-data=\"uploadFolderChooser({")
                 .contains("class=\"folder-chooser\"")
                 .contains("name=\"folderId\" id=\"folderId\"")
-                .contains("window.UPLOAD_TARGET_PATH = []")
+                .contains("const UPLOAD_TARGET_PATH = []")
                 .doesNotContain("data-initial-id=\"")
                 .doesNotContain("mainTagFileId")
                 .doesNotContain("id=\"categoryFolder\"");
@@ -289,7 +289,7 @@ class FileUploadAddressingTest extends DatabaseSupport {
 
         assertThat(page)
                 .contains("data-initial-id=\"" + tagFolderId + "\"")
-                .contains("window.UPLOAD_TARGET_PATH = [")
+                .contains("const UPLOAD_TARGET_PATH = [")
                 .contains(chain.tag().getDisplayName())
                 .contains(chain.subCategory().getDisplayName())
                 .contains(chain.category().getDisplayName());
@@ -302,7 +302,7 @@ class FileUploadAddressingTest extends DatabaseSupport {
                         .with(user(principal(adminId, PermissionEnum.ADMIN))))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        assertThat(onRoot).doesNotContain("data-initial-id=\"").contains("window.UPLOAD_TARGET_PATH = []");
+        assertThat(onRoot).doesNotContain("data-initial-id=\"").contains("const UPLOAD_TARGET_PATH = []");
 
         User restricted = userRepository.save(TestData.user());
         restricted.replaceFolderGrants(List.of(new UserFolderGrant(restricted,
@@ -313,7 +313,7 @@ class FileUploadAddressingTest extends DatabaseSupport {
                         .with(user(principal(restricted.getId(), PermissionEnum.CREATE_FILE_PAGE))))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        assertThat(readOnly).doesNotContain("data-initial-id=\"").contains("window.UPLOAD_TARGET_PATH = []");
+        assertThat(readOnly).doesNotContain("data-initial-id=\"").contains("const UPLOAD_TARGET_PATH = []");
     }
 
     @Test

@@ -260,12 +260,13 @@
 </main>
 
 <th:block th:replace="~{fragments.html :: scripts}"></th:block>
-<script th:inline="javascript">
+<script th:inline="javascript" th:nonce="${cspNonce}">
     /*
      * The permission groups on the first tab. A group's box ticks or unticks every member's box;
      * a member ticked by hand updates its group's box - ticked when all are, partly ticked
      * (indeterminate) when some are - and the "n of m" count. Only the members post.
      */
+    document.addEventListener("alpine:init", () => Alpine.data("rolePermissions", window.rolePermissions));
     window.rolePermissions = function () {
         const countText = /*[[#{role.groups.count('{0}', '{1}')}]]*/ "{0} / {1}";
         return {

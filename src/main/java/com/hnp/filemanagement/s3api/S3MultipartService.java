@@ -163,7 +163,7 @@ public class S3MultipartService {
         if (limit == null) {
             throw UploadRefusedException.typeNotAllowed(extension, List.copyOf(limits.keySet()));
         }
-        return Math.min(limit, uploadPolicyService.serverCapBytes());
+        return Math.min(limit, uploadPolicyService.largestBodyBytes());
     }
 
     // ------------------------------------------------------------------ UploadPart

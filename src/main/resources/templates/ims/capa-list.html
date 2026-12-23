@@ -7,7 +7,7 @@
 </head>
 <body>
 <div th:replace="~{navbar.html :: navbar}"></div>
-<main class="container-fluid app-content workspace-page" x-data="{ panel: new URLSearchParams(location.search).get('open') || '' }">
+<main class="container-fluid app-content workspace-page" th:with="open=${param.open}" th:data-panel="${open}" x-data="{ panel: $el.dataset.panel || '' }">
     <header class="ims-header">
         <div>
             <h1 th:text="#{nav.ims.capa}"></h1>

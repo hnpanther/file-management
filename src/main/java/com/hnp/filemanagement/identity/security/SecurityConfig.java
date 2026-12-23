@@ -1,6 +1,7 @@
 package com.hnp.filemanagement.identity.security;
 
 import com.hnp.filemanagement.shared.config.FileManagementProperties;
+import com.hnp.filemanagement.shared.web.csp.ContentSecurityPolicy;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
@@ -117,7 +118,8 @@ public class SecurityConfig {
     @Order(2)
     public SecurityFilterChain securityFilterChain(HttpSecurity httpSecurity, AuthenticationManager authenticationManager,
                                                    PublicFilesAuthorizationManager publicFilesAccess,
-                                                   SessionRegistry sessionRegistry, SignInAudit signInAudit) throws Exception {
+                                                   SessionRegistry sessionRegistry, SignInAudit signInAudit,
+                                                   ContentSecurityPolicy contentSecurityPolicy) throws Exception {
         return httpSecurity
                 .authorizeHttpRequests(
                         auth -> {
@@ -185,7 +187,9 @@ public class SecurityConfig {
                 // link's token is in its path. Spring Security sends the other protective headers
                 // by itself (X-Frame-Options, nosniff, Cache-Control; HSTS over https).
                 .headers(headers -> headers.referrerPolicy(referrer ->
-                        referrer.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.SAME_ORIGIN)))
+                                referrer.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.SAME_ORIGIN))
+                        // Which scripts a page may run (roadmap 13.24).
+                        .addHeaderWriter(contentSecurityPolicy))
                 .exceptionHandling(ex -> ex
                         .accessDeniedPage("/access-denied")
                         // Two entry points, chosen by what made the request (issue 77). A script
@@ -314,6 +318,22 @@ public class SecurityConfig {
                                 PathPatternRequestMatcher.pathPattern("/actuator/health/**"),
                                 PathPatternRequestMatcher.pathPattern("/actuator/info")).permitAll()
                         .anyRequest().denyAll())
+                .build();
+    }
+
+    /**
+     * Where a browser reports what the policy stopped (roadmap 13.24): from any page, the sign-in page and a
+     * share link's too, so open; the browser sends it by itself, with no CSRF token; and with no session, so
+     * that a page reporting in the background never keeps one alive.
+     */
+    @Bean
+    @Order(0)
+    public SecurityFilterChain cspReportSecurityFilterChain(HttpSecurity httpSecurity) throws Exception {
+        return httpSecurity
+                .securityMatcher(ContentSecurityPolicy.REPORT_PATH)
+                .csrf(AbstractHttpConfigurer::disable)
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
                 .build();
     }
 

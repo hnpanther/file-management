@@ -178,6 +178,13 @@ follow it. This file adds only the points worth repeating for an AI assistant wo
   never its creator's roles' or ADMIN's: `UploadPolicyService.effectiveLimitsFor` asks `ActingApiKey`
   first. A policy belongs to one role, one key, or neither (`ck_upload_policy_one_owner`); the
   system-wide one is the row of neither (`findGlobal`) - a new kind of owner keeps that query true.
+* **Each way in has its own size limit** (roadmap 13.22): `UploadChannel.current()` is read from the request's path, and a
+  receiver of bytes bounds them by `UploadPolicyService.largestBodyBytes()` as they arrive. A new way to upload is a channel
+  (or falls to `WEB`); a file the application writes itself is `GeneratedContent`, never held to a channel.
+* **The browser runs only our own scripts** (CSP, roadmap 13.24): no `onclick` / `onchange` / `onsubmit`, a `<script>` in a
+  template carries `th:nonce="${cspNonce}"`, and Alpine is its CSP build - no arrow function, template string or global in an
+  expression, and a component is registered with `Alpine.data`. `CspTemplatesTest`; the rules are in
+  [docs/ui.md](docs/ui.md#what-the-content-security-policy-asks-of-a-page).
 * **A request with an API key runs as the key's creator; the key is recorded beside them** (2.3.0,
   [issue 97](docs/issues.md#97-what-an-api-key-did-was-recorded-as-its-creators-doing-with-nothing-to-say-a-key-did-it--s2)):
   `ActingApiKey.currentId()`. The audit trail takes it by itself; a new way to create a file or a

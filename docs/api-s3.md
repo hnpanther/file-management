@@ -226,7 +226,7 @@ S3's XML (`<Error><Code>…</Code><Message>…</Message><Resource>…</Resource>
 | 400 | `InvalidPart`, `InvalidPartOrder`, `BadDigest` | a multipart completion naming a part not sent or out of order; a part not matching its `Content-MD5` |
 | 409 | `FolderNotEmpty` | a folder deleted with something in it |
 | 412 | `PreconditionFailed` | `If-None-Match: *` and the title is there |
-| 400 | `EntityTooLarge` | above the server's upload cap (as S3 answers it) |
+| 400 | `EntityTooLarge` | above the server's upload cap, or the lower one an administrator set for S3 (as S3 answers it); of a multipart upload, its parts together |
 | 400 | `MetadataTooLarge` | more than 2 KB of `x-amz-meta-*` |
 | 400 | `MalformedXML` | a `DeleteObjects` body that is not S3's `<Delete>`, has a DTD, or names no key or more than 1000 |
 | 501 | `NotImplemented` | what this surface does not do - see below |

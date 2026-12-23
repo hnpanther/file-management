@@ -176,6 +176,8 @@ All properties live in `application.properties` and can be overridden with envir
 Your reverse proxy **must** pass through RFC 4918 methods (`OPTIONS`, `PROPFIND`, `PROPPATCH`, `MKCOL`,
 `COPY`, `MOVE`, `LOCK`, `UNLOCK`, `GET`, `HEAD`, `PUT`, `DELETE`), forward `X-Forwarded-Proto: https`
 and `Destination`, disable request buffering for large uploads, and match `FILEMANAGEMENT_UPLOAD_MAX_FILE_SIZE`.
+The drive may have a lower limit of its own (`/settings/upload`); a file above it is answered `413`, which Explorer shows
+as a file too large.
 
 **Nginx:**
 

@@ -253,7 +253,7 @@ public class WebDavService {
     public SpooledRequestBody receive(List<String> segments, InputStream body, long contentLength,
                                       String contentType) throws IOException {
         return SpooledRequestBody.spool(segments.getLast(), contentType, body, contentLength,
-                uploadPolicy.serverCapBytes(), uploadTempDirectory.path());
+                uploadPolicy.largestBodyBytes(), uploadTempDirectory.path());
     }
 
     /** Stores a body already received; everything {@link #checkPut} asked is asked again, now with its real size. */
@@ -386,8 +386,9 @@ public class WebDavService {
                         && sourceSegments.getLast().equalsIgnoreCase(destName)) {
                     throw new BusinessException("source and destination are identical");
                 }
-                requireUploadTarget(destParent, destName,
-                        source.isScratch() ? source.scratch().size() : source.revision().getFileSize(), user);
+                // Office's backup of what is stored already is no upload: a file larger than the drive takes
+                // today may still be opened, made smaller and saved.
+                requireUploadTarget(destParent, destName, source.isScratch() ? source.scratch().size() : 0, user);
                 if (!overwrite && scratchStore.find(principalId, destParent.getId(), destName).isPresent()) {
                     throw new PreconditionFailedException("destination exists");
                 }
@@ -625,6 +626,7 @@ public class WebDavService {
         if (!FolderService.acceptsFiles(folder)) {
             throw new AccessDeniedException("folder does not accept files");
         }
+        if (size > uploadPolicy.largestBodyBytes()) throw new UploadTooLarge();
         if (folderRepository.findByParentIdAndNameIgnoreCase(folder.getId(), name).isPresent()) {
             throw new BusinessException("a folder already has this name");
         }
@@ -638,7 +640,6 @@ public class WebDavService {
             requireAuthority(user, existing.isPresent() ? PermissionEnum.SAVE_NEW_FILE_DETAILS : PermissionEnum.SAVE_NEW_FILE);
             uploadPolicy.requireAllowed(user.getId(), name, Math.max(0, size));
         }
-        if (size > uploadPolicy.serverCapBytes()) throw new UploadTooLarge();
     }
 
     static final class UploadTooLarge extends RuntimeException {}

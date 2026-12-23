@@ -25,11 +25,64 @@
         </p>
     </header>
 
+    <div class="mx-auto max-w-4xl">
+        <div th:if="${showMessage && valid}" class="alert alert-success mb-5" role="status"
+             id="success_message" th:text="#{message.saved}">اطلاعات با موفقیت ذخیره شد.</div>
+        <div th:if="${showMessage && !valid}" class="alert alert-warning mb-5" role="alert"
+             id="warning_message" th:text="${message}"></div>
+    </div>
+
+    <!-- The largest file each way in takes (roadmap 13.22); an empty box is the server's cap. -->
+    <section class="card mx-auto mb-6 max-w-4xl" aria-labelledby="upload-channels-title">
+        <div class="card-body">
+            <h2 id="upload-channels-title" class="mb-2 text-lg font-semibold" th:text="#{uploadPolicy.channels.title}">سقف حجم هر مسیر</h2>
+            <p class="mb-4 text-sm text-ink-500" th:text="#{uploadPolicy.channels.hint(${serverCapMb})}">
+                خانهٔ خالی یعنی همان سقف سرور.
+            </p>
+            <form th:action="@{/settings/upload/channels}" method="post" id="uploadChannelsForm">
+                <div class="overflow-x-auto">
+                    <table class="table">
+                        <thead>
+                        <tr>
+                            <th th:text="#{uploadPolicy.channels.column.channel}">مسیر</th>
+                            <th th:text="#{uploadPolicy.channels.column.limit}">سقف این مسیر (مگابایت)</th>
+                            <th th:text="#{uploadPolicy.channels.column.effective}">آنچه الان اعمال می‌شود</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <tr th:each="c : ${channels}" th:attr="data-channel=${c.channel()}">
+                            <td>
+                                <label class="font-semibold" th:for="|channel-${c.channel()}|"
+                                       th:text="#{'uploadPolicy.channel.' + ${c.channel()}}">صفحه‌های وب</label>
+                            </td>
+                            <td>
+                                <input type="number" class="form-control technical mx-auto w-28" dir="ltr" min="1" step="1"
+                                       th:id="|channel-${c.channel()}|" th:name="|limit[${c.channel()}]|"
+                                       th:max="${serverCapMb}" th:value="${c.ownMb()}" th:placeholder="${serverCapMb}">
+                            </td>
+                            <td>
+                                <span th:text="#{uploadPolicy.channels.megabytes(${c.effectiveMb()})}">۲۰ مگابایت</span>
+                                <span class="badge" th:text="${c.own()} ? #{uploadPolicy.channels.source.own} : #{uploadPolicy.channels.source.server}">سقف سرور</span>
+                            </td>
+                        </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="form-actions">
+                    <button type="submit" class="btn btn-primary">
+                        <i class="bi bi-check2" aria-hidden="true"></i>
+                        <span th:text="#{action.save}">ذخیره</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </section>
+
     <section class="card mx-auto max-w-4xl" aria-labelledby="upload-policy-title">
         <div class="card-body">
-            <h2 id="upload-policy-title" class="sr-only" th:text="#{uploadPolicy.heading}">قوانین بارگذاری</h2>
+            <h2 id="upload-policy-title" class="mb-2 text-lg font-semibold" th:text="#{uploadPolicy.kinds.title}">نوع فایل‌ها</h2>
 
-            <form th:action="@{/settings/upload}" method="post" id="uploadPolicyForm">
+            <form th:action="@{/settings/upload}" method="post" id="uploadPolicyForm" x-data="{ mode: 'OWN' }">
                 <p class="mb-4 text-sm text-ink-500" th:text="#{uploadPolicy.hint(${serverCapMb})}">
                     نوع‌هایی که تیک دارند قابل بارگذاری‌اند. سقف سرور برای هر فایل ۲۰ مگابایت است.
                 </p>
@@ -37,11 +90,6 @@
                 <div class="overflow-x-auto">
                     <div th:replace="~{fragments.html :: upload-rules(rows=${rows}, allowedName='allowed', maxName='max', serverCapMb=${serverCapMb})}"></div>
                 </div>
-
-                <div th:if="${showMessage && valid}" class="alert alert-success mt-5" role="status"
-                     id="success_message" th:text="#{message.saved}">اطلاعات با موفقیت ذخیره شد.</div>
-                <div th:if="${showMessage && !valid}" class="alert alert-warning mt-5" role="alert"
-                     id="warning_message" th:text="${message}"></div>
 
                 <div class="form-actions">
                     <button type="submit" class="btn btn-primary">

@@ -624,9 +624,9 @@ public class ImsControlledDocumentService {
         int effectiveFolderId = resolveUnitDmsFolderId(ownerUnitId, principalId);
         String cleanRevLabel = (revisionLabel != null && !revisionLabel.isBlank()) ? revisionLabel.trim() : "Rev-01";
         String safeName = buildUploadFileName(code, cleanRevLabel, fileName);
-        ImsDocumentPort.StoredDocument stored = documentPort.storeGeneratedFile(
+        ImsDocumentPort.StoredDocument stored = documentPort.storeUploadedFile(
                 effectiveFolderId, safeName, safeContentType(contentType), fileBytes,
-                "بارگذاری مستقیم سند کدگذاری‌شده " + code + " (" + cleanRevLabel + ")", false, principalId);
+                "بارگذاری مستقیم سند کدگذاری‌شده " + code + " (" + cleanRevLabel + ")", principalId);
 
         Instant now = Instant.now(clock);
         LocalDate effDate = effectiveFrom != null ? effectiveFrom : LocalDate.ofInstant(now, clock.getZone());

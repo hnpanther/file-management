@@ -33,7 +33,7 @@ an artifact at runtime. Every asset is a file in the source tree under `static/`
 | Asset | Version | Served from |
 |---|---:|---|
 | Tailwind CSS (compiled) | 4.3.3 | `static/css/app.css` |
-| Alpine.js | 3.16.3 | `static/vendor/alpine/` |
+| Alpine.js, its **CSP build** | 3.16.3 | `static/vendor/alpine/alpine.csp.min.js` |
 | Bootstrap Icons | 1.13.1 | `static/vendor/bootstrap-icons/` |
 | jQuery *(transitional)* | 4.0.0 | `static/vendor/jquery/` |
 | Select2 *(transitional)* | 4.1.0 | `static/vendor/select2/` |
@@ -139,6 +139,34 @@ JavaScript is gone, so `data-bs-*` attributes do nothing; use Alpine instead:
 
 Always pair `x-show` with `x-cloak`, or the element flashes before Alpine initialises.
 
+### What the content security policy asks of a page
+
+The browser runs only scripts of this site's own files and scripts carrying the answer's nonce (`ContentSecurityPolicy`,
+[arch.md](arch.md#the-content-security-policy)). Written any other way, a script does nothing and says so only in the
+browser's console. So:
+
+* **A script in a page** carries the nonce: `<script th:nonce="${cspNonce}">`. Longer than a few lines, it is better a
+  file in `static/js/`.
+* **No `onclick`, `onchange`, `onsubmit`** or `javascript:` address, nor one put in by a script. A button says what it is
+  with a `data-` attribute and a listener acts on it. `app.js` has the common ones:
+
+  | On the element | Does |
+  |---|---|
+  | `data-confirm="question"` on a button or a form | asks first; refused, nothing is sent |
+  | `data-submit-on-change` on a list | sends its form when another choice is made |
+  | `data-fill="id" data-fill-value="..."` on a button | writes the value into that field |
+
+* **Alpine is the CSP build**: it reads an expression itself instead of handing it to the browser's `eval`. What it
+  does not take: an arrow function, a template string, `?.`, `new`, two statements with a `;`, `+=`
+  and a global name (`window`, `document`, `fetch`, `JSON`). Such logic goes into a method.
+* **A component is registered**, not looked up on `window`: `document.addEventListener("alpine:init", () =>
+  Alpine.data("name", factory))`, in a script that runs before Alpine starts. The simple ones stay in the markup:
+  `x-data="{ open: false }"`.
+* **A style attribute is allowed** (`'unsafe-inline'` for styles only): Alpine's `x-show` and `:style` write them.
+
+`CspTemplatesTest` fails on an inline handler, a script without the nonce, or an expression with what the CSP build
+refuses. `FILEMANAGEMENT_CSP_MODE=report-only` shows on a running service what would be stopped, without stopping it.
+
 `static/js/app.js` holds only what is genuinely global: active-navigation marking, the search-box
 Enter key, `window.appCsrf()` for hand-written requests, and `window.appSessionExpired()`.
 
@@ -168,7 +196,7 @@ Inlining then emits a **quoted, escaped** JavaScript literal, so the expression 
 in quotes of your own:
 
 ```html
-<script th:inline="javascript">
+<script th:inline="javascript" th:nonce="${cspNonce}">
     let contextPath = [[@{/}]];              /* correct   -> "/"   */
     if (confirm([[#{js.confirmDelete}]])) {} /* correct           */
 </script>
@@ -306,8 +334,12 @@ The upload policy is one table, the `upload-rules` fragment in `fragments.html`,
 system-wide policy and by the role page for a role's own: one row per catalogued kind, a checkbox
 that allows it and a number input for its limit in megabytes. On the role page the table follows a
 two-way radio (system-wide / own) through an Alpine `mode` and is disabled while the role is
-governed by the system-wide policy; on the settings page there is no Alpine scope and the same
-binding is inert.
+governed by the system-wide policy; on the settings page the form declares `mode: 'OWN'`, so the
+same binding always enables it. Above it that page has the card of the ways in (`uploadChannelsForm`): a limit for each,
+an empty box for the server's own, and in the last column what holds now and whose limit that is.
+
+The size is checked in the page before anything is sent, by `window.appUploadLimit(file, UPLOAD_LIMITS)`, against the
+limits the server gave the page - never against a figure written in the script.
 
 The content-kinds page (`settings/content-kinds.html`) is three cards: a probe form (one file
 input, posts multipart to `/probe`, re-renders the page with a `probe-result` definition list), the

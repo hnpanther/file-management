@@ -10,6 +10,7 @@ import com.hnp.filemanagement.ims.core.domain.ImsExcelExportService;
 import com.hnp.filemanagement.ims.core.domain.ImsRecordEventService;
 import com.hnp.filemanagement.ims.core.domain.ImsStandardService;
 import com.hnp.filemanagement.ims.core.domain.OrgUnitService;
+import com.hnp.filemanagement.ims.core.web.ImsUploads;
 import com.hnp.filemanagement.ims.document.domain.DocxTemplateEngine;
 import com.hnp.filemanagement.ims.port.ImsDocumentPort;
 import com.hnp.filemanagement.shared.util.ExcelWorkbookBuilder;
@@ -53,6 +54,7 @@ public class ImsAuditController {
     private final ImsExcelExportService excelExportService;
     private final GlobalGeneralLogging globalGeneralLogging;
     private final UiMessages messages;
+    private final ImsUploads uploads;
 
     public ImsAuditController(ImsFeatureGuard featureGuard,
                               ImsAuditService auditService,
@@ -63,7 +65,8 @@ public class ImsAuditController {
                               ImsRecordEventService eventService,
                               ImsExcelExportService excelExportService,
                               GlobalGeneralLogging globalGeneralLogging,
-                              UiMessages messages) {
+                              UiMessages messages,
+                              ImsUploads uploads) {
         this.featureGuard = featureGuard;
         this.auditService = auditService;
         this.capaService = capaService;
@@ -74,6 +77,7 @@ public class ImsAuditController {
         this.excelExportService = excelExportService;
         this.globalGeneralLogging = globalGeneralLogging;
         this.messages = messages;
+        this.uploads = uploads;
     }
 
     @PreAuthorize("hasAuthority('IMS_AUDIT_PAGE') || hasAuthority('ADMIN')")
@@ -320,7 +324,7 @@ public class ImsAuditController {
             if (evidenceFile != null && !evidenceFile.isEmpty()) {
                 ImsDocumentPort.StoredDocument stored = auditService.uploadSessionEvidence(
                         sessionExternalId, evidenceFile.getOriginalFilename(), evidenceFile.getContentType(),
-                        evidenceFile.getBytes(), purpose, rawReference, note, principal.getId());
+                        uploads.bytesOf(evidenceFile), purpose, rawReference, note, principal.getId());
                 linkService.linkDocument(ImsAuditService.SUBJECT_SESSION, s.id(),
                         stored.fileInfoId(), stored.fileDetailsId(), purpose, rawReference, note, principal.getId());
             } else {

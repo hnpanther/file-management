@@ -83,11 +83,11 @@ class FolderClassPagesTest extends DatabaseSupport {
         String page = mockMvc.perform(get("/settings/folder-classes").with(user(principal(admin, PermissionEnum.FOLDER_CLASSES_PAGE))))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(page).contains("folder-classes").contains("Documents").contains("ContractState").doesNotContain("??")
-                .doesNotContain("add-template-row");
+                .doesNotContain("id=\"add-template-row\"");
         String form = mockMvc.perform(get("/settings/folder-classes").with(user(principal(admin,
                         PermissionEnum.FOLDER_CLASSES_PAGE, PermissionEnum.SAVE_FOLDER_CLASS))))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(form).contains("add-template-row").contains("folder-class-bottom-up");
+        assertThat(form).contains("id=\"add-template-row\"").contains("folder-class-bottom-up");
 
         // the edit page of a class offers it in no template row of its own - only as the class of other subfolders
         String edit = mockMvc.perform(get("/settings/folder-classes/" + classes.contract())

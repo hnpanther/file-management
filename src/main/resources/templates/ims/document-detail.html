@@ -147,8 +147,8 @@
                                         <input type="hidden" name="approverUserIds" :value="m.userId">
                                         <label class="ims-field relative min-w-56 flex-1"><span>[[#{ims.ui.approval.person}]]</span>
                                             <input type="text" x-model="m.query" autocomplete="off" class="form-control" th:placeholder="#{ims.ui.person.search}"
-                                                   @input="m.userId = ''; m.selectedLabel = ''; m.results = []" @input.debounce.200ms="searchUser(sIdx, mIdx)"
-                                                   @focus="if (!m.userId) searchUser(sIdx, mIdx)" @keydown.escape="m.results = []" @blur="setTimeout(() => m.results = [], 150)">
+                                                   @input="typed(m)" @input.debounce.200ms="searchUser(sIdx, mIdx)"
+                                                   @focus="m.userId || searchUser(sIdx, mIdx)" @keydown.escape="m.results = []" @blur="closeSoon(m)">
                                             <div x-show="m.results && m.results.length > 0" class="ims-choice-list">
                                                 <template x-for="u in m.results" :key="u.id">
                                                     <button type="button" @click="pickUser(sIdx, mIdx, u)" class="block w-full rounded px-2.5 py-1.5 text-start hover:bg-brand-50" x-text="u.label"></button>

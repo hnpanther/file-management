@@ -128,7 +128,7 @@
                             <h2 th:text="#{ui.user.account}"></h2>
                         </div>
                     </div>
-                    <button sec:authorize="hasAuthority('REST_CHANGE_USER_ENABLED') || hasAuthority('ADMIN')" onclick="changeState()" type="button" class="btn btn-outline-secondary w-full mb-3" th:text="${user.getEnabled() == 1} ? #{user.action.disable} : #{user.action.enable}"></button>
+                    <button sec:authorize="hasAuthority('REST_CHANGE_USER_ENABLED') || hasAuthority('ADMIN')" id="change-user-enabled" type="button" class="btn btn-outline-secondary w-full mb-3" th:text="${user.getEnabled() == 1} ? #{user.action.disable} : #{user.action.enable}"></button>
                     <th:block th:if="${user.getLoginType() == 0}">
                         <p class="text-secondary mb-1" th:text="#{user.loginTypeLabel(#{user.loginType.any})}">نوع ورود: بدون محدودیت</p>
                     </th:block>
@@ -153,11 +153,11 @@
                             class="absolute start-0 z-30 mt-1.5 w-60 overflow-hidden rounded-[var(--radius-card)]
                             border border-ink-200 bg-white p-1 shadow-[var(--shadow-pop)]">
                             <button class="flex w-full items-center rounded-[var(--radius-control)] px-2.5 py-2 text-start text-sm text-ink-700 hover:bg-ink-50"
-                                type="button" @click="open = false; changeLoginType(0)" th:text="#{user.loginType.any}">بدون محدودیت</button>
+                                type="button" @click="open = false" data-login-type="0" th:text="#{user.loginType.any}">بدون محدودیت</button>
                             <button class="flex w-full items-center rounded-[var(--radius-control)] px-2.5 py-2 text-start text-sm text-ink-700 hover:bg-ink-50"
-                                type="button" @click="open = false; changeLoginType(1)" th:text="#{user.loginType.local}">فقط احراز هویت داخلی</button>
+                                type="button" @click="open = false" data-login-type="1" th:text="#{user.loginType.local}">فقط احراز هویت داخلی</button>
                             <button class="flex w-full items-center gap-1 rounded-[var(--radius-control)] px-2.5 py-2 text-start text-sm text-ink-700 hover:bg-ink-50"
-                                type="button" @click="open = false; changeLoginType(2)">
+                                type="button" @click="open = false" data-login-type="2">
                                 <span th:text="#{user.loginTypeOnly}">فقط</span>
                                 <span class="technical" dir="ltr">Active Directory</span>
                             </button>
@@ -180,7 +180,7 @@
             <section th:if="${@webdavNav.enabled()}"
                      sec:authorize="hasAuthority('WEBDAV_ACCESS') || hasAuthority('ADMIN')"
                      class="card" id="webdav-drive-card"
-                     x-data="{ davUrl: window.location.origin + '/dav/', copied: false }">
+                     x-data="driveAddress()">
                 <div class="card-body">
                     <div class="section-heading">
                         <i class="bi bi-hdd-network" aria-hidden="true"></i>
@@ -192,7 +192,7 @@
                     <div class="flex items-center gap-2 mb-2">
                         <code class="technical text-xs bg-ink-50 border border-ink-200 rounded px-2 py-1.5 flex-1 truncate" dir="ltr" x-text="davUrl">/dav/</code>
                         <button type="button" class="btn btn-sm btn-outline-secondary shrink-0"
-                                @click="appCopy(davUrl, $el).then(ok => { copied = ok; if (ok) setTimeout(() => copied = false, 1600) })">
+                                @click="copy(davUrl, $el)">
                             <i class="bi" :class="copied ? 'bi-clipboard-check' : 'bi-clipboard'" aria-hidden="true"></i>
                             <span x-show="!copied" th:text="#{webdav.profile.copy}">کپی آدرس</span>
                             <span x-show="copied" x-cloak th:text="#{action.copied}">کپی شد</span>
@@ -207,7 +207,20 @@
     </div>
 </main>
 <th:block th:replace="~{fragments.html :: scripts}"></th:block>
-<script th:inline="javascript">function changeState() {
+<script th:inline="javascript" th:nonce="${cspNonce}">
+    document.addEventListener("click", function (event) {
+        const button = event.target.closest("#change-user-enabled, [data-login-type]");
+        if (!button) {
+            return;
+        }
+        if (button.dataset.loginType === undefined) {
+            changeState();
+        } else {
+            changeLoginType(button.dataset.loginType);
+        }
+    });
+
+    function changeState() {
         let newVal = $(".enabled").val();
         if(newVal == 1) {
             newVal = 0;

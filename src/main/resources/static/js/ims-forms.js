@@ -66,3 +66,7 @@
         }
     });
 })();
+document.addEventListener('alpine:init', () => {
+    Alpine.data('imsFormDesigner', imsFormDesigner);
+    Alpine.data('imsGroupRows', imsGroupRows);
+});

@@ -91,6 +91,16 @@ public interface ImsDocumentPort {
     StoredDocument storeGeneratedFile(int folderId, String fileNameWithExt, String contentType,
                                       byte[] content, String description, int principalId);
 
+    /** Refuses a file larger than the IMS takes, before it is read (roadmap 13.22). */
+    void requireUploadSize(String fileName, long size);
+
+    /**
+     * Stores a file a person uploaded, as {@link #storeGeneratedFile} stores one the IMS made: only this one is
+     * held to the size the IMS takes.
+     */
+    StoredDocument storeUploadedFile(int folderId, String fileNameWithExt, String contentType,
+                                     byte[] content, String description, int principalId);
+
     /** Stores a file in DMS with explicit control over whether it is hidden from DMS search while DRAFT. */
     StoredDocument storeGeneratedFile(int folderId, String fileNameWithExt, String contentType,
                                       byte[] content, String description, boolean hiddenFromSearch, int principalId);

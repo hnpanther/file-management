@@ -4,6 +4,7 @@ import com.hnp.filemanagement.identity.security.UserDetailsImpl;
 import com.hnp.filemanagement.ims.ImsFeatureGuard;
 import com.hnp.filemanagement.ims.core.domain.ImsExcelExportService;
 import com.hnp.filemanagement.ims.core.web.ImsPagination;
+import com.hnp.filemanagement.ims.core.web.ImsUploads;
 import com.hnp.filemanagement.ims.document.domain.DocxTemplateEngine;
 import com.hnp.filemanagement.ims.document.domain.ImsFormTemplateService;
 import com.hnp.filemanagement.shared.util.ExcelWorkbookBuilder;
@@ -49,17 +50,20 @@ public class ImsFormTemplateController {
     private final ImsExcelExportService excelExportService;
     private final GlobalGeneralLogging globalGeneralLogging;
     private final UiMessages messages;
+    private final ImsUploads uploads;
 
     public ImsFormTemplateController(ImsFeatureGuard featureGuard,
                                      ImsFormTemplateService templateService,
                                      ImsExcelExportService excelExportService,
                                      GlobalGeneralLogging globalGeneralLogging,
-                                     UiMessages messages) {
+                                     UiMessages messages,
+                                     ImsUploads uploads) {
         this.featureGuard = featureGuard;
         this.templateService = templateService;
         this.excelExportService = excelExportService;
         this.globalGeneralLogging = globalGeneralLogging;
         this.messages = messages;
+        this.uploads = uploads;
     }
 
     @PreAuthorize("hasAuthority('IMS_DOCUMENT_PAGE') || hasAuthority('ADMIN')")
@@ -159,7 +163,7 @@ public class ImsFormTemplateController {
         globalGeneralLogging.detail("upload Word .docx template version=" + versionExternalId);
         try {
             ImsFormTemplateService.TemplateVersionDTO v = templateService.attachWordTemplate(
-                    versionExternalId, docxFile.getOriginalFilename(), docxFile.getBytes(),
+                    versionExternalId, docxFile.getOriginalFilename(), uploads.bytesOf(docxFile),
                     null, principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.template.docxUploaded", v.detectedPlaceholders().size()));
         } catch (RuntimeException e) {

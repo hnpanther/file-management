@@ -143,7 +143,7 @@
 
 <th:block th:replace="~{fragments.html :: scripts}"></th:block>
 
-<script th:inline="javascript">
+<script th:inline="javascript" th:nonce="${cspNonce}">
     /* Attribute bindings cannot use [[...]] inlining, so the copy is handed to Alpine here. */
     const TREE = {
         expand:            [[#{tree.expand}]],
@@ -174,8 +174,11 @@
         }
     }
 
+    document.addEventListener("alpine:init", () => Alpine.data("fileTree", fileTree));
+
     function fileTree() {
         return {
+            TREE: TREE,
             rows: [],
             loading: false,
             error: "",

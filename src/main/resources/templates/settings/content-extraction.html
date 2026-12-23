@@ -96,7 +96,7 @@
                   sec:authorize="hasAuthority('RETRY_CONTENT_EXTRACTION') || hasAuthority('ADMIN')"
                   th:action="@{/settings/content-extraction/retry-failed}" method="post" class="mb-3">
                 <button type="submit" class="btn btn-outline-secondary btn-sm"
-                        th:attr="data-confirm=#{contentExtraction.retryAllConfirm}" onclick="return confirm(this.dataset.confirm)">
+                        th:attr="data-confirm=#{contentExtraction.retryAllConfirm}">
                     <i class="bi bi-arrow-repeat" aria-hidden="true"></i>
                     <span th:text="#{contentExtraction.retryAll}">همه را دوباره بخوان</span>
                 </button>

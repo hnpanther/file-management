@@ -262,7 +262,8 @@ the traversal cases in `ValidationUtilTest` are the ones never to relax.
   with hundreds of `cannot find symbol`. Do not remove it.
 * **A `@Component` is constructed whether or not its feature is enabled.** Give every `@Value`
   placeholder for an optional feature a default, or the app will not start without it.
-* **The UI is Tailwind + Alpine, not Bootstrap.** `data-bs-*` attributes do nothing. Page
+* **The UI is Tailwind + Alpine (its CSP build), not Bootstrap**, and the browser runs no inline handler
+  ([docs/ui.md](docs/ui.md#what-the-content-security-policy-asks-of-a-page)). `data-bs-*` attributes do nothing. Page
   bodies are still Bootstrap 3-era markup kept alive by a compatibility layer in
   `src/main/frontend/app.css`; convert them to utilities and delete the matching block.
 * **Never load an asset from `/webjars/`.** Everything lives under `static/vendor/` or

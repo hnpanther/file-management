@@ -42,13 +42,13 @@
 </head>
 <body>
 <th:block th:fragment="scripts">
-    <script th:src="@{/vendor/alpine/alpine.min.js}" defer></script>
+    <script th:src="@{/vendor/alpine/alpine.csp.min.js}" defer></script>
     <script th:src="@{/vendor/jquery/jquery.min.js}"></script>
     <script th:src="@{/js/app.js}"></script>
 </th:block>
 
 <th:block th:fragment="scripts-select">
-    <script th:src="@{/vendor/alpine/alpine.min.js}" defer></script>
+    <script th:src="@{/vendor/alpine/alpine.csp.min.js}" defer></script>
     <script th:src="@{/vendor/jquery/jquery.min.js}"></script>
     <script th:src="@{/vendor/select2/select2.min.js}"></script>
     <script th:src="@{/js/app.js}"></script>
@@ -270,8 +270,8 @@
 <!--
   The rules table. One row per catalogued kind: a checkbox that allows it, and its limit in whole
   megabytes. On the role page the whole table follows a mode radio and is disabled while the
-  role is governed by the system-wide policy: the Alpine scope that owns `mode` is the role
-  page's, and on the settings page there is no such scope, so the binding is inert there.
+  role is governed by the system-wide policy: every page that shows the table opens an Alpine scope
+  with `mode`; the settings page's is always `OWN`.
 -->
 <table th:fragment="upload-rules(rows, allowedName, maxName, serverCapMb)" class="table upload-rules">
     <thead>
@@ -287,7 +287,7 @@
         <td>
             <input type="checkbox" th:id="|${allowedName}-${r.extension}|" th:checked="${r.allowed}"
                    th:name="${allowedName}" th:value="${r.extension}"
-                   x-bind:disabled="typeof mode !== 'undefined' && mode !== 'OWN'">
+                   x-bind:disabled="mode !== 'OWN'">
         </td>
         <td>
             <label class="technical font-semibold" dir="ltr" th:for="|${allowedName}-${r.extension}|"
@@ -297,7 +297,7 @@
         <td>
             <input type="number" class="form-control technical w-28" dir="ltr" min="1" step="1"
                    th:max="${serverCapMb}" th:name="|${maxName}[${r.extension}]|" th:value="${r.maxMb}"
-                   x-bind:disabled="typeof mode !== 'undefined' && mode !== 'OWN'">
+                   x-bind:disabled="mode !== 'OWN'">
         </td>
     </tr>
     </tbody>
@@ -333,8 +333,7 @@
 -->
 <div th:fragment="metadata-editor(initial, hint, field)" class="metadata-editor"
      th:attr="data-initial=${initial},data-invalid=#{metadata.editor.invalid},data-not-flat=#{metadata.editor.notFlat},data-duplicate=#{metadata.editor.duplicate}"
-     x-data="metadataEditor({ initial: $el.dataset.initial, copy: { invalid: $el.dataset.invalid, notFlat: $el.dataset.notFlat, duplicate: $el.dataset.duplicate } })"
-     x-init="$el.closest('form') && $el.closest('form').addEventListener('submit', (event) => check(event))">
+     x-data="metadataEditor({ initial: $el.dataset.initial, copy: { invalid: $el.dataset.invalid, notFlat: $el.dataset.notFlat, duplicate: $el.dataset.duplicate } })">
     <input type="hidden" th:name="${field}" :value="value">
     <div class="flex flex-wrap items-center gap-2 mb-2">
         <span class="text-sm font-medium" th:text="#{metadata.editor.title}">متادیتا</span>

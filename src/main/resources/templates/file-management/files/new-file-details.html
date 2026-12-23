@@ -114,7 +114,9 @@
 </main>
 
 <th:block th:replace="~{fragments.html :: scripts}"></th:block>
-<script th:inline="javascript">
+<script th:inline="javascript" th:nonce="${cspNonce}">
+    /* What this person may upload here: extension → megabytes. The server asks it again. */
+    const UPLOAD_LIMITS = /*[[${uploadLimits}]]*/ {};
     $(function () {
         $("#multipartFile").on("change", function () {
             const selectedName = this.files && this.files.length ? this.files[0].name : [[#{file.upload.none}]];
@@ -124,8 +126,9 @@
 
     $("#fileForm").on("submit", function () {
         const fileInput = this.querySelector("input[name='multipartFile']");
-        if (fileInput.files && fileInput.files.length && (fileInput.files[0].size / (1024 * 1024)) > 20) {
-            alert([[#{js.fileTooLarge}]]);
+        const largest = fileInput.files && fileInput.files.length && window.appUploadLimit(fileInput.files[0], UPLOAD_LIMITS);
+        if (largest) {
+            alert([[#{js.fileTooLarge}]].replace("{0}", largest));
             return false;
         }
         return true;

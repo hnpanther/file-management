@@ -182,6 +182,7 @@
      * parent scope to react to.
      */
     window.folderChooser = function (config) {
+        var initialId = Number(config.initialId) || null;    // a data- attribute gives it as text
         return {
             crumbs: [],        // the way down to `current`, root first
             current: null,     // the folder on screen: {id, title, kind}
@@ -194,14 +195,14 @@
 
             init: function () {
                 var initialPath = config.initialPath || [];
-                if (config.initialId) {
+                if (initialId) {
                     this.chosen = {
-                        id: config.initialId,
+                        id: initialId,
                         title: initialPath.length ? initialPath[initialPath.length - 1].title : "",
                         path: initialPath.map(function (c) { return c.title; }).join(" / ")
                     };
                 }
-                this.open(config.initialId || null);
+                this.open(initialId);
             },
 
             open: async function (folderId) {
@@ -313,7 +314,8 @@
      * config: { createUrl: "/resource/files/file-details/{id}/share-links", maxMinutes,
      *           defaultMinutes, passwordRequired, copy: {failed, copied} }
      */
-    window.shareLinkPanel = function (config) {
+    window.shareLinkPanel = function () {
+        var config = SHARE_LINK;    // the page's own script says it
         return {
             open: false,
             subject: null,      // {fileDetailsId, label}
@@ -808,6 +810,10 @@
             error: "",
 
             init: function () {
+                var form = this.$el.closest("form");
+                if (form) {
+                    form.addEventListener("submit", this.check.bind(this));
+                }
                 var initial = (config.initial || "").trim();
                 this.text = initial;
                 if (!initial) {
@@ -1173,6 +1179,71 @@
             }
         };
     };
+
+    /**
+     * The limit a chosen file is above, in megabytes, or null: {@code limits} is extension → megabytes. A kind
+     * that is not in it is left to the server, which says which kinds are.
+     */
+    window.appUploadLimit = function (file, limits) {
+        var megabytes = limits[file.name.split(".").pop().toLowerCase()];
+        return megabytes && file.size > megabytes * 1024 * 1024 ? megabytes : null;
+    };
+
+    /** A button that copies a text and says so for a moment: {@code copy($el.dataset.text, $el)}. */
+    window.copyButton = function () {
+        return {
+            copied: false,
+            copy: async function (text, button) {
+                this.copied = await window.appCopy(text, button);
+                if (this.copied) {
+                    var self = this;
+                    setTimeout(function () { self.copied = false; }, 1600);
+                }
+            }
+        };
+    };
+
+    /** The address of the network drive on this server, with its copy button. */
+    window.driveAddress = function () {
+        return Object.assign(window.copyButton(), { davUrl: window.location.origin + "/dav/" });
+    };
+
+    /*
+     * What a page asks for in an attribute rather than in an onclick, which the content security policy
+     * stops (docs/ui.md): data-confirm on a button or a form asks first, data-submit-on-change sends a
+     * list's form as it is chosen from, and data-fill with data-fill-value writes into the field it names.
+     */
+    document.addEventListener("click", function (event) {
+        var asked = event.target.closest("[data-confirm]:not(form)");
+        if (asked && !window.confirm(asked.dataset.confirm)) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            return;
+        }
+        var filler = event.target.closest("[data-fill]");
+        if (filler) {
+            document.getElementById(filler.dataset.fill).value = filler.dataset.fillValue;
+        }
+    }, true);
+    document.addEventListener("submit", function (event) {
+        if (event.target.matches("form[data-confirm]") && !window.confirm(event.target.dataset.confirm)) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+        }
+    }, true);
+    document.addEventListener("change", function (event) {
+        if (event.target.matches("[data-submit-on-change]")) {
+            event.target.form.submit();
+        }
+    });
+
+    /* Alpine's CSP build knows no global names: a component is one it was told of. */
+    document.addEventListener("alpine:init", function () {
+        ["folderChooser", "shareLinkPanel", "searchFolderChooser", "metadataEditor", "jalaliDatePicker",
+            "copyButton", "driveAddress"].forEach(function (name) {
+            window.Alpine.data(name, window[name]);
+        });
+    });
 
     window.initFolderGrantTrees = function () {
         document.querySelectorAll("[data-folder-grant-tree]").forEach(initFolderGrantTree);

@@ -80,7 +80,7 @@ class UserEnablingTest extends DatabaseSupport {
                         .accept(MediaType.TEXT_HTML))
                 .andExpect(status().isOk())
                 .andExpect(content().string(Matchers.containsString("data-user-id=\"" + subjectId + "\"")))
-                .andExpect(content().string(Matchers.containsString("changeUserEnabled(")));
+                .andExpect(content().string(Matchers.containsString("data-user-action=\"enabled\"")));
 
         // Without the permission the state is still visible - it is a fact about the account -
         // but the control that changes it is not offered.

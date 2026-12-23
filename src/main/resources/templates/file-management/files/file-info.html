@@ -36,7 +36,7 @@
                     <input class="form-control" type="search" name="search" id="search" th:value="${search}"
                            th:placeholder="#{placeholder.searchFiles}" autocomplete="off">
                     <label class="sr-only" for="file-list-sort" th:text="#{file.order}">ترتیب نتایج</label>
-                    <select class="form-control !w-auto" name="sort" id="file-list-sort" onchange="this.form.submit()">
+                    <select class="form-control !w-auto" name="sort" id="file-list-sort" data-submit-on-change>
                         <option th:each="o : ${ {'newest', 'oldest', 'name'} }" th:value="${o}" th:selected="${sort == o}"
                                 th:text="#{'file.order.' + ${o}}">جدیدترین</option>
                     </select>

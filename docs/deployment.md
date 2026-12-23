@@ -143,6 +143,10 @@ The server's cap on one file is **20 MB** unless it is set. Three variables:
 | `FILEMANAGEMENT_UPLOAD_MAX_REQUEST_SIZE` | `21MB` | the whole request - the file plus the form's other fields, a few hundred bytes; keep it a little above the file cap (`1025MB` for `1GB`) |
 | `FILEMANAGEMENT_UPLOAD_TEMP_DIR` | *(Tomcat's own - below)* | where an upload is written while it arrives |
 
+**A lower limit for one way in** - the web pages, v1, v2, the network drive, S3, the IMS - is set in the application, on
+`/settings/upload`, and holds at once. It can only be lower than `FILEMANAGEMENT_UPLOAD_MAX_FILE_SIZE`; an empty box is
+that cap.
+
 > **Set all three on every installation that takes large files** - production included:
 >
 > ```ini
@@ -804,6 +808,22 @@ permissions given to a role no longer open anything.
 
 What people will notice: a file whose IMS revision was superseded or withdrawn carries «منسوخ» in the explorer, the
 searches and its page; the searches and the IMS lists show the newest first, with an order to choose.
+
+**The content security policy.** Every page now tells the browser to run only this application's own scripts. Nothing has
+to be set. A proxy in front that writes something into the pages (a banner, a monitoring script) would see it stopped,
+and so would a browser extension that adds a script; the log then says, for example:
+
+```
+content security policy: script-src-elem stopped cdn.example.org on /ims
+```
+
+To look first and stop nothing, start with `FILEMANAGEMENT_CSP_MODE=report-only`, use the application for a week or two,
+read those lines (`content security policy:`), and then take the variable out. The default is `enforce`; `off` sends no
+header. If a page misbehaves after the upgrade, `report-only` and a restart give it back at once.
+**If the proxy sends a `Content-Security-Policy` of its own, take it out there**: a browser applies both.
+
+**The ways in have limits of their own** (`V3.35`, an empty table): nothing changes until one is set on
+`/settings/upload` ([Large uploads](#large-uploads)).
 
 ### Upgrading from 2.18.0 to 2.19.0 — webhooks
 

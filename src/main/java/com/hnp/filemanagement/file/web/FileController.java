@@ -16,7 +16,6 @@ import com.hnp.filemanagement.shared.web.PageResponse;
 import com.hnp.filemanagement.shared.exception.DuplicateResourceException;
 import com.hnp.filemanagement.shared.exception.InvalidDataException;
 import com.hnp.filemanagement.folder.domain.QuotaExceededException;
-import com.hnp.filemanagement.file.domain.UploadRefusedException;
 import com.hnp.filemanagement.file.domain.FileHistoryService;
 import com.hnp.filemanagement.file.domain.FileService;
 import com.hnp.filemanagement.file.domain.UploadPolicyService;
@@ -143,14 +142,10 @@ public class FileController {
     }
 
     /**
-     * What a refused upload says to the person who sent it: the policy's answer, the refusal's own
-     * message when it has one ({@link InvalidDataException#getMessageCode()}), and the generic
+     * What a refused upload says to the person who sent it: the refusal's own message when it has one ({@link InvalidDataException#getMessageCode()}), and the generic
      * sentence only for what a person could not have caused - a hidden field that does not add up.
      */
     private String reasonOf(InvalidDataException e) {
-        if (e instanceof UploadRefusedException refused) {
-            return uploadRefusedMessage(refused);
-        }
         return e.getMessageCode()
                 .map(code -> messages.get(code, e.getMessageArguments()))
                 .orElseGet(() -> messages.get("form.invalid"));
@@ -177,16 +172,6 @@ public class FileController {
             labels.add(label);
         }
         return labels.isEmpty() ? messages.get("form.invalid") : messages.get("form.fill", String.join(messages.get("form.listSeparator"), labels));
-    }
-
-    private String uploadRefusedMessage(UploadRefusedException e) {
-        if (e.getReason() == UploadRefusedException.Reason.TOO_LARGE) {
-            return messages.get("upload.refused.tooLarge", UploadPolicyService.megabytesOf(e.getSizeBytes()),
-                    e.getExtension(), UploadPolicyService.megabytesOf(e.getLimitBytes()));
-        }
-        return e.getAllowed().isEmpty()
-                ? messages.get("upload.refused.nothingAllowed")
-                : messages.get("upload.refused.typeNotAllowed", e.getExtension(), String.join(", ", e.getAllowed()));
     }
 
     /**
@@ -268,9 +253,6 @@ public class FileController {
             } catch (QuotaExceededException e) {
                 globalGeneralLogging.detail("QuotaExceededException:" + e.getMessage());
                 message = quotaExceededMessage(e);
-            } catch (UploadRefusedException e) {
-                globalGeneralLogging.detail("UploadRefusedException:" + e.getMessage());
-                message = uploadRefusedMessage(e);
             } catch (InvalidDataException e) {
                 globalGeneralLogging.detail("InvalidDataException:" + e.getMessage());
                 message = reasonOf(e);
@@ -547,10 +529,6 @@ public class FileController {
                 fileUploadDTO.setVersion(fileUploadDTO.getVersion() -1);
                 globalGeneralLogging.detail("QuotaExceededException:" + e.getMessage());
                 message = quotaExceededMessage(e);
-            } catch (UploadRefusedException e) {
-                fileUploadDTO.setVersion(fileUploadDTO.getVersion() -1);
-                globalGeneralLogging.detail("UploadRefusedException:" + e.getMessage());
-                message = uploadRefusedMessage(e);
             } catch (InvalidDataException e) {
                 fileUploadDTO.setVersion(fileUploadDTO.getVersion() -1);
                 globalGeneralLogging.detail("InvalidDataException:" + e.getMessage());

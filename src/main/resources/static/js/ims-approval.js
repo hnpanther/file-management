@@ -45,6 +45,15 @@ function imsStageApproverBuilder() {
                 this.stages[sIdx].members.splice(mIdx, 1);
             }
         },
+        typed(m) {
+            m.userId = '';
+            m.selectedLabel = '';
+            m.results = [];
+        },
+        // Not at once: the click on a name in the list takes the focus from the box first.
+        closeSoon(m) {
+            setTimeout(() => { m.results = []; }, 150);
+        },
         searchUser(sIdx, mIdx) {
             const m = this.stages[sIdx].members[mIdx];
             const query = m.query;
@@ -66,3 +75,4 @@ function imsStageApproverBuilder() {
         }
     };
 }
+document.addEventListener('alpine:init', () => Alpine.data('imsStageApproverBuilder', imsStageApproverBuilder));

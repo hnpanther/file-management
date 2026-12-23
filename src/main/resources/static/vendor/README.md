@@ -8,7 +8,7 @@ state of `~/.m2` and with no network access at any point.
 
 | Asset | Version | Licence | Upstream |
 |---|---:|---|---|
-| Alpine.js (`alpine/alpine.min.js`) | 3.16.3 | MIT | https://alpinejs.dev |
+| Alpine.js, CSP build (`alpine/alpine.csp.min.js`) | 3.16.3 | MIT | https://alpinejs.dev/advanced/csp |
 | jQuery (`jquery/jquery.min.js`) | 4.0.0 | MIT | https://jquery.com |
 | Select2 (`select2/`) | 4.1.0 | MIT | https://select2.org |
 | Bootstrap Icons (`bootstrap-icons/`) | 1.13.1 | MIT | https://icons.getbootstrap.com |
@@ -20,6 +20,9 @@ under SIL OFL 1.1; its licence file sits beside it.
 the font files keep their `fonts/` subdirectory.
 
 ## Updating
+
+Alpine.js is `dist/cdn.min.js` of the npm package `@alpinejs/csp`, never of `alpinejs`: the ordinary build
+evaluates its expressions with `eval`, which the content security policy stops (`docs/ui.md`).
 
 Assets were extracted from the corresponding WebJars. To refresh one, take the file out of the
 published package for the new version, replace it here, and update the version in this table and

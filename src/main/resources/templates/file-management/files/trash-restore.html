@@ -48,7 +48,7 @@
                      th:attr="data-initial-id=${folderId}"
                      x-data="folderChooser({
                         url: $el.dataset.foldersUrl,
-                        initialId: $el.dataset.initialId ? Number($el.dataset.initialId) : null,
+                        initialId: $el.dataset.initialId,
                         initialPath: [],
                         rootTitle: $el.dataset.rootTitle,
                         selectRoot: false,

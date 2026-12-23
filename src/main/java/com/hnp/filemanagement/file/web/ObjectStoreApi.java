@@ -263,7 +263,7 @@ public class ObjectStoreApi {
         String objectName = key.substring(key.lastIndexOf('/') + 1);
         ObjectMetadataDTO stored;
         try (SpooledRequestBody body = SpooledRequestBody.spool(objectName, contentType, request.getInputStream(),
-                request.getContentLengthLong(), uploadPolicyService.serverCapBytes(), uploadTempDirectory.path())) {
+                request.getContentLengthLong(), uploadPolicyService.largestBodyBytes(), uploadTempDirectory.path())) {
             stored = objectStoreService.put(bucket, key, body, userDetails.getId());
         }
 

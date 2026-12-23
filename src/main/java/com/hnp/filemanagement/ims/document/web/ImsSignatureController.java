@@ -1,6 +1,7 @@
 package com.hnp.filemanagement.ims.document.web;
 
 import com.hnp.filemanagement.identity.security.UserDetailsImpl;
+import com.hnp.filemanagement.ims.core.web.ImsUploads;
 import com.hnp.filemanagement.ims.ImsFeatureGuard;
 import com.hnp.filemanagement.ims.document.domain.ImsUserSignatureService;
 import com.hnp.filemanagement.ims.port.ImsIdentityPort;
@@ -36,17 +37,20 @@ public class ImsSignatureController {
     private final ImsIdentityPort identityPort;
     private final GlobalGeneralLogging globalGeneralLogging;
     private final UiMessages messages;
+    private final ImsUploads uploads;
 
     public ImsSignatureController(ImsFeatureGuard featureGuard,
                                   ImsUserSignatureService signatureService,
                                   ImsIdentityPort identityPort,
                                   GlobalGeneralLogging globalGeneralLogging,
-                                  UiMessages messages) {
+                                  UiMessages messages,
+                                  ImsUploads uploads) {
         this.featureGuard = featureGuard;
         this.signatureService = signatureService;
         this.identityPort = identityPort;
         this.globalGeneralLogging = globalGeneralLogging;
         this.messages = messages;
+        this.uploads = uploads;
     }
 
     @PreAuthorize("hasAuthority('ADMIN')")
@@ -60,7 +64,7 @@ public class ImsSignatureController {
         featureGuard.requireEnabled();
         globalGeneralLogging.detail("admin upload IMS signature targetUserId=" + targetUserId);
         try {
-            signatureService.saveSignature(targetUserId, displayTitle, file.getBytes(), principal.getId());
+            signatureService.saveSignature(targetUserId, displayTitle, uploads.bytesOf(file), principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.signature.saved"));
         } catch (IOException | RuntimeException e) {
             flash.addFlashAttribute("imsError", messages.error(e));

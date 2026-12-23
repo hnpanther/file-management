@@ -674,10 +674,10 @@ public class ImsAuditService {
         Integer folderId = resolveAuditUnitFolder(s.getAuditedUnitId(), "Audits", principalId);
         String cleanFileName = s.getCode() + "-" + fileName.trim().replaceAll("[\\\\/:*?\"<>|]", "-");
         String safeType = (contentType == null || contentType.isBlank()) ? "application/octet-stream" : contentType;
-        ImsDocumentPort.StoredDocument stored = documentPort.storeGeneratedFile(
+        ImsDocumentPort.StoredDocument stored = documentPort.storeUploadedFile(
                 folderId, cleanFileName, safeType, bytes,
                 "مستند شواهد ممیزی " + s.getCode() + (note != null && !note.isBlank() ? " — " + note.trim() : ""),
-                false, principalId);
+                principalId);
         eventService.record(SUBJECT_SESSION, s.getId(), "UPLOAD_EVIDENCE", s.getStatus(), s.getStatus(),
                 principalId, note, Map.of("file", stored.fileName(), "fileDetailsId", stored.fileDetailsId()));
         auditPort.record(EntityEnum.ImsAuditSession, s.getId(), ActionEnum.UPDATE_VALUES, principalId,

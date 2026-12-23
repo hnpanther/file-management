@@ -86,8 +86,7 @@
                     </table>
                 </div>
                 <!-- One more row, as many times as wanted: a copy of an empty one, from the template below. -->
-                <button type="button" class="btn btn-sm btn-outline-secondary mt-2" id="add-template-row"
-                        onclick="addTemplateRow()">
+                <button type="button" class="btn btn-sm btn-outline-secondary mt-2" id="add-template-row">
                     <i class="bi bi-plus" aria-hidden="true"></i>
                     <span th:text="#{folderClass.field.addRow}">ردیف دیگر</span>
                 </button>
@@ -180,7 +179,7 @@
                                 <form th:if="${c.folders() == 0}" sec:authorize="hasAuthority('DELETE_FOLDER_CLASS') || hasAuthority('ADMIN')"
                                       th:action="@{/settings/folder-classes/{id}/delete(id=${c.id()})}" method="post" class="inline">
                                     <button type="submit" class="btn btn-danger btn-sm"
-                                            th:attr="data-confirm=#{folderClass.deleteConfirm}" onclick="return confirm(this.dataset.confirm)">
+                                            th:attr="data-confirm=#{folderClass.deleteConfirm}">
                                         <i class="bi bi-trash" aria-hidden="true"></i>
                                         <span th:text="#{action.delete}">حذف</span>
                                     </button>
@@ -196,12 +195,12 @@
 </main>
 
 <th:block th:replace="~{fragments.html :: scripts}"></th:block>
-<script>
-    function addTemplateRow() {
+<script th:nonce="${cspNonce}">
+    document.getElementById('add-template-row')?.addEventListener('click', function () {
         const row = document.getElementById('template-row').content.firstElementChild.cloneNode(true);
         document.querySelector('#folder-class-template tbody').appendChild(row);
         row.querySelector('input').focus();
-    }
+    });
 </script>
 </body>
 </html>

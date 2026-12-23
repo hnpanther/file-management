@@ -70,7 +70,7 @@ class UiResourceTest {
     @Test
     void everyVendoredAssetIsPresentAndNonEmpty() throws IOException {
         List<String> required = List.of(
-                "alpine/alpine.min.js",
+                "alpine/alpine.csp.min.js",
                 "jquery/jquery.min.js",
                 "select2/select2.min.js",
                 "select2/select2.min.css",
@@ -93,7 +93,7 @@ class UiResourceTest {
 
         assertTrue(fragments.contains("/css/app.css"), "the compiled Tailwind stylesheet");
         assertTrue(fragments.contains("/vendor/bootstrap-icons/bootstrap-icons.min.css"));
-        assertTrue(fragments.contains("/vendor/alpine/alpine.min.js"));
+        assertTrue(fragments.contains("/vendor/alpine/alpine.csp.min.js"));
         assertTrue(fragments.contains("/vendor/jquery/jquery.min.js"));
         assertTrue(fragments.contains("/vendor/select2/select2.min.css"));
         assertTrue(fragments.contains("/vendor/select2/select2.min.js"));

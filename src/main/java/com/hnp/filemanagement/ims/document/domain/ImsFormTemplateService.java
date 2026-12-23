@@ -325,7 +325,7 @@ public class ImsFormTemplateService {
         // Validate .docx structure and extract placeholders BEFORE storing bytes.
         DocxTemplateEngine.ExtractedPlaceholders extracted = docxEngine.extractPlaceholders(docxBytes);
         String safeFileName = template.getTemplateKey() + "-template-v" + version.getVersionNumber() + ".docx";
-        ImsDocumentPort.StoredDocument stored = documentPort.storeGeneratedFile(
+        ImsDocumentPort.StoredDocument stored = documentPort.storeUploadedFile(
                 folderId, safeFileName, DocxTemplateEngine.DOCX_CONTENT_TYPE, docxBytes,
                 "Word template for " + template.getTitle() + " v" + version.getVersionNumber(), principalId);
 

@@ -81,8 +81,8 @@
                      th:attr="data-initial-id=${form.folderId()},data-initial-title=${form.folderTitle()}"
                      x-data="folderChooser({
                         url: $el.dataset.foldersUrl,
-                        initialId: $el.dataset.initialId ? Number($el.dataset.initialId) : null,
-                        initialPath: $el.dataset.initialTitle ? [{ id: Number($el.dataset.initialId), title: $el.dataset.initialTitle }] : [],
+                        initialId: $el.dataset.initialId,
+                        initialPath: $el.dataset.initialTitle ? [{ title: $el.dataset.initialTitle }] : [],
                         rootTitle: $el.dataset.rootTitle,
                         selectRoot: true,
                         copy: { loadFailed: $el.dataset.loadFailed, more: $el.dataset.more }
@@ -277,7 +277,7 @@
                                 <form sec:authorize="hasAuthority('SAVE_WEBHOOK') || hasAuthority('ADMIN')"
                                       th:action="@{/settings/webhooks/{id}/rotate-secret(id=${w.id()})}" method="post" class="inline">
                                     <button type="submit" class="btn btn-outline-secondary btn-sm"
-                                            th:attr="data-confirm=#{webhook.rotateConfirm}" onclick="return confirm(this.dataset.confirm)">
+                                            th:attr="data-confirm=#{webhook.rotateConfirm}">
                                         <i class="bi bi-key" aria-hidden="true"></i>
                                         <span th:text="#{webhook.action.rotate}">رمز تازه</span>
                                     </button>
@@ -285,7 +285,7 @@
                                 <form sec:authorize="hasAuthority('DELETE_WEBHOOK') || hasAuthority('ADMIN')"
                                       th:action="@{/settings/webhooks/{id}/delete(id=${w.id()})}" method="post" class="inline">
                                     <button type="submit" class="btn btn-danger btn-sm"
-                                            th:attr="data-confirm=#{webhook.deleteConfirm}" onclick="return confirm(this.dataset.confirm)">
+                                            th:attr="data-confirm=#{webhook.deleteConfirm}">
                                         <i class="bi bi-trash" aria-hidden="true"></i>
                                         <span th:text="#{action.delete}">حذف</span>
                                     </button>

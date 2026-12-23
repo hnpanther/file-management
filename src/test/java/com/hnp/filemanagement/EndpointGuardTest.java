@@ -45,6 +45,8 @@ class EndpointGuardTest extends DatabaseSupport {
             // checked in ShareLinkService.
             "ShareLinkController#landing",
             "ShareLinkController#download",
+            // A browser's report of what the content security policy stopped, from any page, signed in or not.
+            "CspReportController#report",
             // Spring Boot's error page, served to whoever reached the application.
             "BasicErrorController#error",
             "BasicErrorController#errorHtml");

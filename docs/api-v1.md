@@ -295,7 +295,7 @@ Every failure is an RFC 9457 problem document, `application/problem+json`:
 
 `detail` is English and meant for a log, not for a person. A client should branch on the status
 code - `400`, `401`, `403` (no permission, or no access to that file's folder), `404`, `409`,
-`412` (a metadata write whose condition failed), `413` (above the upload cap), `503` - and not on
+`412` (a metadata write whose condition failed), `413` (above the upload cap - the server's, or the lower one an administrator set for v1), `503` - and not on
 the wording, which may change.
 
 **`503 Service Unavailable` means "send it again later"** (2.7.1): the request was fine, and the

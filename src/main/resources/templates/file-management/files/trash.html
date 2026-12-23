@@ -118,7 +118,7 @@
                                th:text="#{trash.restoreElsewhere}">بازگرداندن به جای دیگر…</a>
                             <form sec:authorize="hasAuthority('PURGE_TRASH') || hasAuthority('ADMIN')" method="post" class="inline"
                                   th:action="@{/files/trash/{id}/purge(id=${e.id()})}"
-                                  th:attr="data-confirm=#{trash.purge.confirm}" onsubmit="return confirm(this.dataset.confirm)">
+                                  th:attr="data-confirm=#{trash.purge.confirm}">
                                 <button type="submit" class="btn btn-sm btn-outline-danger trash-purge">
                                     <i class="bi bi-x-octagon" aria-hidden="true"></i>
                                     <span th:text="#{trash.purge}">پاک‌کردن برای همیشه</span>
@@ -164,7 +164,7 @@
                    th:text="#{trash.purgeOlder.found(${@reportFormat.count(olderPreview.entries())}, ${@reportFormat.bytes(olderPreview.bytes())}, ${olderThan})}">۳ مورد</p>
                 <p th:if="${olderPreview.entries() == 0}" th:text="#{trash.purgeOlder.none(${olderThan})}">موردی نیست</p>
                 <form th:if="${olderPreview.entries() > 0}" method="post" th:action="@{/files/trash/purge-older}"
-                      th:attr="data-confirm=#{trash.purgeOlder.confirmQuestion}" onsubmit="return confirm(this.dataset.confirm)">
+                      th:attr="data-confirm=#{trash.purgeOlder.confirmQuestion}">
                     <input type="hidden" name="olderThan" th:value="${olderThan}">
                     <button type="submit" class="btn btn-outline-danger" th:text="#{trash.purgeOlder.confirm}">پاک‌کردن</button>
                 </form>

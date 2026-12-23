@@ -91,10 +91,9 @@
                         -->
                     <div class="form-group md:col-span-2 destination-section"
                         th:attr="data-initial-id=${file.getFolderId()}"
-                        x-data="folderChooser({
+                        x-data="uploadFolderChooser({
                         url: $el.dataset.foldersUrl,
-                        initialId: $el.dataset.initialId ? Number($el.dataset.initialId) : null,
-                        initialPath: window.UPLOAD_TARGET_PATH || [],
+                        initialId: $el.dataset.initialId,
                         rootTitle: $el.dataset.rootTitle,
                         selectRoot: false,
                         copy: { loadFailed: $el.dataset.loadFailed, more: $el.dataset.more }
@@ -150,9 +149,13 @@
 </main>
 
 <th:block th:replace="~{fragments.html :: scripts}"></th:block>
-<script th:inline="javascript">
+<script th:inline="javascript" th:nonce="${cspNonce}">
+    /* What this person may upload here: extension → megabytes. The server asks it again. */
+    const UPLOAD_LIMITS = /*[[${uploadLimits}]]*/ {};
     /* The folders above the target the form opened on, for the chooser's first state; empty otherwise. */
-    window.UPLOAD_TARGET_PATH = /*[[${file.getFolderPath()}]]*/ [];
+    const UPLOAD_TARGET_PATH = /*[[${file.getFolderPath()}]]*/ [];
+    document.addEventListener("alpine:init", () => Alpine.data("uploadFolderChooser",
+        config => window.folderChooser({ ...config, initialPath: UPLOAD_TARGET_PATH || [] })));
 
     $(function () {
         $("#multipartFile").on("change", function () {
@@ -189,8 +192,9 @@
         if (!fileInput || !fileInput.files || fileInput.files.length === 0) {
             return true;
         }
-        if ((fileInput.files[0].size / (1024 * 1024)) > 20) {
-            alert([[#{js.fileTooLarge}]]);
+        const largest = window.appUploadLimit(fileInput.files[0], UPLOAD_LIMITS);
+        if (largest) {
+            alert([[#{js.fileTooLarge}]].replace("{0}", largest));
             return false;
         }
         return true;

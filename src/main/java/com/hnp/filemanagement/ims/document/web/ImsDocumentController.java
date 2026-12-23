@@ -8,6 +8,7 @@ import com.hnp.filemanagement.ims.core.domain.ImsConfidentiality;
 import com.hnp.filemanagement.ims.core.domain.ImsExcelExportService;
 import com.hnp.filemanagement.ims.core.domain.OrgUnitService;
 import com.hnp.filemanagement.ims.core.web.ImsPagination;
+import com.hnp.filemanagement.ims.core.web.ImsUploads;
 import com.hnp.filemanagement.ims.document.domain.ImsControlledDocumentService;
 import com.hnp.filemanagement.ims.port.ImsDocumentPort;
 import com.hnp.filemanagement.ims.port.ImsIdentityPort;
@@ -53,6 +54,7 @@ public class ImsDocumentController {
     private final ImsExcelExportService excelExportService;
     private final GlobalGeneralLogging globalGeneralLogging;
     private final UiMessages messages;
+    private final ImsUploads uploads;
 
     public ImsDocumentController(ImsFeatureGuard featureGuard,
                                  ImsControlledDocumentService documentService,
@@ -61,7 +63,8 @@ public class ImsDocumentController {
                                  ImsIdentityPort identityPort,
                                  ImsExcelExportService excelExportService,
                                  GlobalGeneralLogging globalGeneralLogging,
-                                 UiMessages messages) {
+                                 UiMessages messages,
+                                 ImsUploads uploads) {
         this.featureGuard = featureGuard;
         this.documentService = documentService;
         this.documentLists = documentLists;
@@ -70,6 +73,7 @@ public class ImsDocumentController {
         this.excelExportService = excelExportService;
         this.globalGeneralLogging = globalGeneralLogging;
         this.messages = messages;
+        this.uploads = uploads;
     }
 
     @PreAuthorize("hasAuthority('IMS_DOCUMENT_PAGE') || hasAuthority('IMS_DOCUMENT_SUBMIT_DRAFT') || hasAuthority('ADMIN')")
@@ -170,7 +174,7 @@ public class ImsDocumentController {
             if (documentFile != null && !documentFile.isEmpty()) {
                 created = documentService.createWithUpload(
                         documentType, customCode, title, ownerUnitId,
-                        documentFile.getOriginalFilename(), documentFile.getContentType(), documentFile.getBytes(),
+                        documentFile.getOriginalFilename(), documentFile.getContentType(), uploads.bytesOf(documentFile),
                         reviewCycleMonths, confidentiality, principal.getId());
             } else {
                 created = documentService.create(
@@ -202,7 +206,7 @@ public class ImsDocumentController {
         globalGeneralLogging.detail("register legacy pre-coded IMS document code=" + existingCode);
         try {
             LocalDate effDate = (effectiveFrom == null || effectiveFrom.isBlank()) ? null : LocalDate.parse(effectiveFrom.trim());
-            byte[] bytes = documentFile == null ? null : documentFile.getBytes();
+            byte[] bytes = documentFile == null ? null : uploads.bytesOf(documentFile);
             String fileName = documentFile == null ? null : documentFile.getOriginalFilename();
             String contentType = documentFile == null ? null : documentFile.getContentType();
             ImsControlledDocumentService.ControlledDocumentDTO created = documentService.registerLegacyEffectiveDocument(
@@ -269,7 +273,7 @@ public class ImsDocumentController {
         try {
             if (documentFile != null && !documentFile.isEmpty()) {
                 documentService.addRevisionWithUpload(externalId, documentFile.getOriginalFilename(),
-                        documentFile.getContentType(), documentFile.getBytes(), changeSummary, principal.getId());
+                        documentFile.getContentType(), uploads.bytesOf(documentFile), changeSummary, principal.getId());
             } else {
                 documentService.addRevision(externalId, fileDetailsId, changeSummary, principal.getId());
             }
@@ -295,7 +299,7 @@ public class ImsDocumentController {
         try {
             if (documentFile != null && !documentFile.isEmpty()) {
                 documentService.updateDraftRevisionWithUpload(externalId, revExternalId, newTitle,
-                        documentFile.getOriginalFilename(), documentFile.getContentType(), documentFile.getBytes(),
+                        documentFile.getOriginalFilename(), documentFile.getContentType(), uploads.bytesOf(documentFile),
                         changeSummary, principal.getId());
             } else if (newTitle != null && !newTitle.isBlank()) {
                 documentService.updateDraftRevisionWithUpload(externalId, revExternalId, newTitle,

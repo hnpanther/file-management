@@ -7,7 +7,7 @@
 </head>
 <body>
 <div th:replace="~{navbar.html :: navbar}"></div>
-<main class="container-fluid app-content workspace-page" x-data="{ panel: new URLSearchParams(location.search).get('open') || '' }">
+<main class="container-fluid app-content workspace-page" th:with="open=${param.open}" th:data-panel="${open}" x-data="{ panel: $el.dataset.panel || '' }">
     <header class="ims-header">
         <div>
             <h1 th:text="#{nav.ims.documents}"></h1>
@@ -31,17 +31,7 @@
     <section sec:authorize="hasAuthority('IMS_DOCUMENT_MANAGE') || hasAuthority('IMS_DOCUMENT_SUBMIT_DRAFT') || hasAuthority('ADMIN')"
              class="ims-panel" x-show="panel === 'new'" x-cloak
              th:attr="data-code=${nextCodePreview},data-unit=${userUnitId}"
-             x-data="{
-                docType: 'PR', unitId: $el.dataset.unit || '', nextCode: $el.dataset.code || '',
-                refreshCode() {
-                    const params = new URLSearchParams({ documentType: this.docType });
-                    if (this.unitId) params.set('ownerUnitId', this.unitId);
-                    fetch('/ims/documents/next-code?' + params, { headers: { Accept: 'application/json' } })
-                        .then(r => r.ok ? r.json() : null)
-                        .then(d => { if (d && d.nextCode) this.nextCode = d.nextCode; })
-                        .catch(() => {});
-                }
-             }">
+             x-data="imsNewDocument($el.dataset)">
         <div th:replace="~{ims/parts.html :: panel-head(#{ims.ui.document.new}, #{ims.ui.document.new.hint})}"></div>
         <form th:action="@{/ims/documents}" method="post" enctype="multipart/form-data" class="ims-form">
             <label class="ims-field is-wide"><span class="is-required">[[#{ims.ui.title}]]</span>
@@ -51,7 +41,7 @@
                     <th:block th:replace="~{ims/parts.html :: options('docType', ${ {'PR','WI','BL','FR','PL','ST'} }, 'PR')}"></th:block>
                 </select></label>
             <label class="ims-field"><span>[[#{ims.ui.unit.owner}]]</span>
-                <select name="ownerUnitId" class="form-control" @change="unitId = $event.target.value; refreshCode()">
+                <select name="ownerUnitId" class="form-control" @change="chooseUnit($event.target.value)">
                     <option sec:authorize="hasAuthority('ADMIN')" value="">[[#{ims.ui.unit.all}]]</option>
                     <option sec:authorize="!hasAuthority('ADMIN')" th:if="${#lists.isEmpty(writeUnits)}" value="" disabled>[[#{ims.ui.unit.none}]]</option>
                     <th:block th:replace="~{ims/parts.html :: units(${writeUnits}, ${userUnitId})}"></th:block>
@@ -160,6 +150,7 @@
     </section>
 </main>
 <th:block th:replace="~{fragments.html :: scripts}"></th:block>
+<script th:src="@{/js/ims-document.js}"></script>
 <th:block th:replace="~{ims/parts.html :: scripts}"></th:block>
 </body>
 </html>

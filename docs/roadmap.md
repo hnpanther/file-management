@@ -47,7 +47,9 @@ MySQL decommissioned 2026-09-30.)
 **Done on 2026-12-23, not released**: **the IMS lists paged by the database**
 ([8.24](#824-the-ims-lists-paged-by-the-database--done-2026-12-23)), the owner's priority of 2026-12-22 - so the old documents can be
 imported in bulk - and **the pages of the IMS redone** ([ui.md](ui.md#the-pages-of-the-ims)). One migration (`V3.34`),
-which fills the new search columns.
+which fills the new search columns. And on the same day: **the content security policy, enforced**
+([13.24](#1324-the-csp-header-on-every-page--done-2026-12-23)), and **a limit for each way an upload comes in**
+([13.22](#1322-upload-size-limits-by-channel--done-2026-12-23), `V3.35`).
 
 **Next: deploy 2.17.0 - folder classes** ([Phase 14](#phase-14--folder-classes-a-type-on-each-folder-and-access-by-type-2170-agreed-2026-10-17),
 [deployment.md](deployment.md#upgrading-from-2161-to-2170--folder-classes)): one migration (`V3.17`) that gives no
@@ -58,8 +60,8 @@ host, and once the backfill is done measure the tables and look at the failures 
 lexicon gate) is wanted.
 
 **Planned for large files** (no release assigned) — [13.21](#1321-large-file-transfers)
-brings bounded-memory transfers to WebDAV and IMS, then considers resumable uploads for the web and API.
-[13.22](#1322-upload-size-limits-by-channel) adds optional per-channel limits under the server ceiling.
+brings bounded-memory transfers to the IMS, watches the temporary disk, then considers resumable uploads for the web
+and API.
 
 **Assessed on 2026-12-22**, no code and no release assigned: what the content search still misses and in which order to
 add it ([11.7](#what-the-search-still-misses--117-reviewed-2026-12-22-not-started)), and whether to grow towards
@@ -73,8 +75,7 @@ configuration on 2.19.0's webhooks
 ([13.20](#1320-spreadsheets-handed-to-n8n-an-upload-starts-a-workflow-its-result-comes-back--planned-2026-12-17)).
 
 **Asked on 2026-12-22 for the future**, no code: signing in with a one-time code and / or through OIDC
-([13.23](#1323-other-ways-to-sign-in-otp-and-oidc--asked-2026-12-22-not-started)), and the CSP header on every page
-([13.24](#1324-the-csp-header-on-every-page--asked-2026-12-22-to-be-looked-into-not-started)).
+([13.23](#1323-other-ways-to-sign-in-otp-and-oidc--asked-2026-12-22-not-started)).
 
 Written on 2026-12-22, for the release after 2.19.0: **`/api/**` takes an API key only** - every client that signs in
 with a password needs its key first ([deployment.md](deployment.md#upgrading-from-2190-to-the-next-release--the-api-takes-a-key-only));
@@ -5751,14 +5752,15 @@ a day, on top of 13.3.
 
 ### 13.21 Large file transfers
 
-**Planned.** WebDAV currently buffers entire files in memory in `WebDavService.readUpload` and parts of
-the Office scratch workflow. Several IMS handlers also call `MultipartFile.getBytes()`. Raising the
-server limit alone cannot make these paths handle a 5 GiB file. A Java byte array cannot hold it.
+**Planned; smaller than when it was written** (looked at again 2026-12-23). The pages, v1, v2, S3 and - since the review
+of `feat/document-store` - the network drive write an upload to a temporary file as it arrives, with no database
+connection held, and store it from there. What still holds a whole file in memory is **the IMS**: its forms
+(`ImsUploads.bytesOf`), its downloads and what it stores (`ImsDocumentPort` passes `byte[]`). A Java byte array ends at
+2 GiB, and a few people at once with files of hundreds of megabytes would fill the heap long before. Until this is done, a
+limit for the IMS alone ([13.22](#1322-upload-size-limits-by-channel--done-2026-12-23)) is the protection.
 
-1. **Share the existing upload infrastructure.** Extract the reusable parts of v2's `SpooledRequestBody`
-   for WebDAV PUT, COPY, Office temporary files and MOVE operations that commit a new revision. Stream
-   scratch reads too. Preserve zero-byte Explorer placeholders, private scratch ownership, Office locks
-   and a single revision per completed save. Keep ordinary moves as metadata operations.
+1. **Share the existing upload infrastructure** - *done for the drive*: `SpooledRequestBody` for its PUT, streams for COPY,
+   MOVE and Office's temporary files. Left: a test at the sizes below, since none has been above a few megabytes.
 2. **Keep the network transfer outside the database transaction.** Check authorization and declared
    length first. Stream to private temporary storage with a bounded buffer and a 64-bit byte counter,
    enforcing the limit even without a reliable Content-Length. Before commit, recheck permissions,
@@ -5781,9 +5783,15 @@ connection use during slow uploads. Test disconnects, disk exhaustion, restart, 
 and competing edits. Verify checksums and the absence of partial revisions or duplicate webhooks.
 Test Windows Explorer and Office separately. Document Windows WebClient, proxy and timeout limits.
 
-### 13.22 Upload size limits by channel
+### 13.22 Upload size limits by channel — **done 2026-12-23**
 
-**Planned after 13.21.** Allow administrators to lower the maximum file size independently for the
+**Done**, before 13.21 rather than after it: a limit is what protects the server until the IMS streams. The table
+`upload_channel_limit` (`V3.35`), the card on `/settings/upload`, `UploadChannel` and
+`UploadPolicyService.largestBodyBytes()` ([arch.md](arch.md#the-upload-policy)); `UploadChannelLimitTest` tries each
+channel at its limit and one byte above, with and without a declared length, and a multipart upload by its sum. A resumable
+upload, when there is one, is its channel's. As it was asked:
+
+Allow administrators to lower the maximum file size independently for the
 web UI, REST v1, REST v2, WebDAV, S3 and IMS. Each unset channel inherits the global file ceiling.
 Existing installations retain their current limits until an override is configured.
 
@@ -5825,7 +5833,15 @@ To decide first: which provider, if any; which claim names an account here (an u
 an unknown person is given an account or refused; whether the provider's groups give roles, or roles stay managed here;
 who must use a second factor; and what becomes of the direct Active Directory sign-in.
 
-### 13.24 The CSP header on every page — asked 2026-12-22, **to be looked into, not started**
+### 13.24 The CSP header on every page — **done 2026-12-23**
+
+**Done, enforced from the start**, with `FILEMANAGEMENT_CSP_MODE=report-only` for whoever wants to look first
+([deployment.md](deployment.md#upgrading-from-2190-to-the-next-release--the-api-takes-a-key-only)). Scripts in the pages
+carry a nonce, the `on...` attributes are listeners, Alpine is its CSP build ([ui.md](ui.md#what-the-content-security-policy-asks-of-a-page)),
+and reports go to `POST /csp-report` and from there to the log ([arch.md](arch.md#the-content-security-policy)). Every kind of
+page and its buttons were driven in a browser with the policy on. **Left**: styles still take `'unsafe-inline'`, which
+Alpine's `x-show` needs; and with OIDC (13.23) `form-action` must name the provider if a sign-out posts to it. As it was
+planned:
 
 `Content-Security-Policy` tells the browser which scripts, styles and frames a page may load. Spring Security sends the
 other protective headers already (`X-Frame-Options`, `nosniff`, HSTS over https; `Referrer-Policy` is set in

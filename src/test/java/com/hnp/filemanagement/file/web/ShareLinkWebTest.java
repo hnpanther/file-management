@@ -252,23 +252,23 @@ class ShareLinkWebTest extends DatabaseSupport {
 
         mockMvc.perform(get("/files/explorer").with(user(principal(adminId, PermissionEnum.FILE_EXPLORER_PAGE, PermissionEnum.CREATE_SHARE_LINK))).accept(MediaType.TEXT_HTML))
                 .andExpect(status().isOk())
-                .andExpect(content().string(Matchers.containsString("shareLinkPanel(SHARE_LINK)")))
+                .andExpect(content().string(Matchers.containsString("x-data=\"shareLinkPanel()\"")))
                 .andExpect(content().string(Matchers.containsString("maxMinutes:       30")));
         mockMvc.perform(get("/files/explorer").with(user(principal(adminId, PermissionEnum.FILE_EXPLORER_PAGE))).accept(MediaType.TEXT_HTML))
                 .andExpect(status().isOk())
-                .andExpect(content().string(Matchers.not(Matchers.containsString("shareLinkPanel(SHARE_LINK)"))));
+                .andExpect(content().string(Matchers.not(Matchers.containsString("x-data=\"shareLinkPanel()\""))));
 
         mockMvc.perform(get("/files/file-info/{id}", revision.getFileInfoId())
                         // The revision row's actions cell is the downloader's; the share button sits in it.
                         .with(user(principal(adminId, PermissionEnum.FILE_INFO_PAGE, PermissionEnum.DOWNLOAD_FILE, PermissionEnum.CREATE_SHARE_LINK))).accept(MediaType.TEXT_HTML))
                 .andExpect(status().isOk())
                 .andExpect(content().string(Matchers.containsString("data-file-details-id=\"" + revision.getId() + "\"")))
-                .andExpect(content().string(Matchers.containsString("shareLinkPanel(SHARE_LINK)")));
+                .andExpect(content().string(Matchers.containsString("x-data=\"shareLinkPanel()\"")));
         mockMvc.perform(get("/files/file-info/{id}", revision.getFileInfoId())
                         .with(user(principal(adminId, PermissionEnum.FILE_INFO_PAGE, PermissionEnum.DOWNLOAD_FILE))).accept(MediaType.TEXT_HTML))
                 .andExpect(status().isOk())
                 .andExpect(content().string(Matchers.not(Matchers.containsString("data-file-details-id="))))
-                .andExpect(content().string(Matchers.not(Matchers.containsString("shareLinkPanel(SHARE_LINK)"))));
+                .andExpect(content().string(Matchers.not(Matchers.containsString("x-data=\"shareLinkPanel()\""))));
     }
 
     @Test

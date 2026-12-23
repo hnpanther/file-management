@@ -125,7 +125,7 @@ public class S3Controller {
         String objectName = key.substring(key.lastIndexOf('/') + 1);
         S3ObjectService.Stored stored;
         try (SpooledRequestBody body = SpooledRequestBody.spool(objectName, contentType, payload(request, context),
-                declared, uploadPolicyService.serverCapBytes(), uploadTempDirectory.path())) {
+                declared, uploadPolicyService.largestBodyBytes(), uploadTempDirectory.path())) {
             stored = objectService.put(bucket, key, body, ifNoneMatch, metadata, context.apiKey(), userDetails.getId());
         }
         return ResponseEntity.ok()

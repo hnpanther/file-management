@@ -9,6 +9,8 @@ import com.hnp.filemanagement.file.domain.FileDownloadDTO;
 import com.hnp.filemanagement.file.domain.FileInfo;
 import com.hnp.filemanagement.file.domain.FileInfoDTO;
 import com.hnp.filemanagement.file.domain.FileService;
+import com.hnp.filemanagement.file.domain.GeneratedContent;
+import com.hnp.filemanagement.file.domain.UploadPolicyService;
 import com.hnp.filemanagement.file.domain.FileUploadDTO;
 import com.hnp.filemanagement.file.persistence.FileDetailsRepository;
 import com.hnp.filemanagement.file.persistence.FileInfoRepository;
@@ -62,6 +64,7 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
 
     private final ImsTrashPurgeGuard references;
     private final FileService fileService;
+    private final UploadPolicyService uploadPolicyService;
     private final FileInfoRepository fileInfoRepository;
     private final FileDetailsRepository fileDetailsRepository;
     private final FolderService folderService;
@@ -74,6 +77,7 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
 
     public DmsDocumentAdapter(ImsTrashPurgeGuard references,
                               FileService fileService,
+                              UploadPolicyService uploadPolicyService,
                               FileInfoRepository fileInfoRepository,
                               FileDetailsRepository fileDetailsRepository,
                               FolderService folderService,
@@ -85,6 +89,7 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
                               Clock clock) {
         this.references = references;
         this.fileService = fileService;
+        this.uploadPolicyService = uploadPolicyService;
         this.fileInfoRepository = fileInfoRepository;
         this.fileDetailsRepository = fileDetailsRepository;
         this.folderService = folderService;
@@ -269,7 +274,26 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
     @Transactional
     public StoredDocument storeGeneratedFile(int folderId, String fileNameWithExt, String contentType,
                                              byte[] content, String description, boolean hiddenFromSearch, int principalId) {
-        MultipartFile multipart = new InMemoryMultipartFile("multipartFile", fileNameWithExt, contentType, content);
+        return storeOrAddVersion(folderId, fileNameWithExt, new GeneratedFile(fileNameWithExt, contentType, content),
+                description, hiddenFromSearch, principalId);
+    }
+
+    @Override
+    public void requireUploadSize(String fileName, long size) {
+        uploadPolicyService.requireSize(fileName, size);
+    }
+
+    @Override
+    @Transactional
+    public StoredDocument storeUploadedFile(int folderId, String fileNameWithExt, String contentType,
+                                            byte[] content, String description, int principalId) {
+        return storeOrAddVersion(folderId, fileNameWithExt,
+                new InMemoryMultipartFile("multipartFile", fileNameWithExt, contentType, content),
+                description, false, principalId);
+    }
+
+    private StoredDocument storeOrAddVersion(int folderId, String fileNameWithExt, MultipartFile multipart,
+                                             String description, boolean hiddenFromSearch, int principalId) {
         String baseName = FileNames.withoutExtension(fileNameWithExt);
         Folder targetFolder = folderRepository.findById(folderId).orElse(null);
         requireManagedTarget(targetFolder);
@@ -469,7 +493,14 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
     }
 
     /** Lightweight production-safe in-memory MultipartFile for storing generated documents via FileService. */
-    private static final class InMemoryMultipartFile implements MultipartFile {
+    /** A file the IMS made itself. */
+    private static final class GeneratedFile extends InMemoryMultipartFile implements GeneratedContent {
+        private GeneratedFile(String originalFilename, String contentType, byte[] bytes) {
+            super("multipartFile", originalFilename, contentType, bytes);
+        }
+    }
+
+    private static class InMemoryMultipartFile implements MultipartFile {
         private final String name;
         private final String originalFilename;
         private final String contentType;

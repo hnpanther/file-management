@@ -111,11 +111,11 @@
                             <input id="content-search-type" class="form-control" type="text" name="type" th:value="${types}"
                                    dir="ltr" maxlength="200" placeholder="pdf, docx" autocomplete="off">
                             <div class="flex flex-wrap gap-1 mt-1">
-                                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="document.getElementById('content-search-type').value='pdf'">PDF</button>
-                                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="document.getElementById('content-search-type').value='doc, docx'">Word</button>
-                                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="document.getElementById('content-search-type').value='xls, xlsx, csv'">Excel</button>
-                                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="document.getElementById('content-search-type').value='ppt, pptx'">PowerPoint</button>
-                                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="document.getElementById('content-search-type').value='jpg, jpeg, png, gif'" th:text="#{contentSearch.type.images}">تصویر</button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" data-fill="content-search-type" data-fill-value="pdf">PDF</button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" data-fill="content-search-type" data-fill-value="doc, docx">Word</button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" data-fill="content-search-type" data-fill-value="xls, xlsx, csv">Excel</button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" data-fill="content-search-type" data-fill-value="ppt, pptx">PowerPoint</button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" data-fill="content-search-type" data-fill-value="jpg, jpeg, png, gif" th:text="#{contentSearch.type.images}">تصویر</button>
                             </div>
                         </div>
                         <div class="history-filter">

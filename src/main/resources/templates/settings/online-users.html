@@ -102,7 +102,7 @@
                                 <input type="hidden" name="search" th:if="${!#strings.isEmpty(online.search())}" th:value="${online.search()}">
                                 <input type="hidden" name="page" th:if="${online.page() > 0}" th:value="${online.page()}">
                                 <button type="submit" class="btn btn-sm btn-danger-outline"
-                                        th:attr="data-confirm=#{onlineUsers.confirmAll}" onclick="return confirm(this.dataset.confirm)">
+                                        th:attr="data-confirm=#{onlineUsers.confirmAll}">
                                     <i class="bi bi-box-arrow-left" aria-hidden="true"></i>
                                     <span th:text="${u.holdsCurrent()} ? #{onlineUsers.endOthers} : #{onlineUsers.endAll}">خروج از همهٔ نشست‌ها</span>
                                 </button>
@@ -126,7 +126,7 @@
                                 <input type="hidden" name="search" th:if="${!#strings.isEmpty(online.search())}" th:value="${online.search()}">
                                 <input type="hidden" name="page" th:if="${online.page() > 0}" th:value="${online.page()}">
                                 <button type="submit" class="btn btn-sm btn-danger-outline"
-                                        th:attr="data-confirm=#{onlineUsers.confirm}" onclick="return confirm(this.dataset.confirm)">
+                                        th:attr="data-confirm=#{onlineUsers.confirm}">
                                     <i class="bi bi-box-arrow-left" aria-hidden="true"></i>
                                     <span th:text="#{onlineUsers.end}">پایان نشست</span>
                                 </button>
