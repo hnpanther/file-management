@@ -76,15 +76,15 @@ public class ObjectStoreApi {
     private final DownloadAudit downloadAudit;
     private final UploadPolicyService uploadPolicyService;
     /** Where a PUT body is spooled - the same directory a form's file part is written to. */
-    private final UploadTempDirectory uploadTempDirectory;
+    private final UploadSpace uploadSpace;
 
     public ObjectStoreApi(GlobalGeneralLogging globalGeneralLogging, ObjectStoreService objectStoreService,
-                          UploadPolicyService uploadPolicyService, UploadTempDirectory uploadTempDirectory,
+                          UploadPolicyService uploadPolicyService, UploadSpace uploadSpace,
                           DownloadAudit downloadAudit) {
         this.globalGeneralLogging = globalGeneralLogging;
         this.objectStoreService = objectStoreService;
         this.uploadPolicyService = uploadPolicyService;
-        this.uploadTempDirectory = uploadTempDirectory;
+        this.uploadSpace = uploadSpace;
         this.downloadAudit = downloadAudit;
     }
 
@@ -263,7 +263,7 @@ public class ObjectStoreApi {
         String objectName = key.substring(key.lastIndexOf('/') + 1);
         ObjectMetadataDTO stored;
         try (SpooledRequestBody body = SpooledRequestBody.spool(objectName, contentType, request.getInputStream(),
-                request.getContentLengthLong(), uploadPolicyService.largestBodyBytes(), uploadTempDirectory.path())) {
+                request.getContentLengthLong(), uploadPolicyService.largestBodyBytes(), uploadSpace)) {
             stored = objectStoreService.put(bucket, key, body, userDetails.getId());
         }
 

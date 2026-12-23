@@ -20,7 +20,7 @@ import java.nio.file.Path;
  * <p>{@code FILEMANAGEMENT_UPLOAD_TEMP_DIR} ({@code spring.servlet.multipart.location}) when it is
  * set: created here if it does not exist, and the start refused if it cannot be written - Tomcat
  * would otherwise refuse the first upload into a missing directory, long after the deployment.
- * Unset, it is Tomcat's own temporary directory for this application, which Spring Boot creates
+ * Unset, {@code application.properties} puts it below the working directory. With the property itself empty it is Tomcat's own temporary directory for this application, which Spring Boot creates
  * under {@code java.io.tmpdir} ({@code tomcat.8122.…/work/Tomcat/localhost/ROOT}) and removes on a
  * clean stop - on the system drive, and for a Windows service somewhere under {@code C:\Windows}.
  * Either way the start says where, once, so nobody has to guess.
@@ -32,10 +32,12 @@ public class UploadTempDirectory {
 
     private final Path path;
     private final String source;
+    private final boolean configured;
 
     public UploadTempDirectory(@Value("${spring.servlet.multipart.location:}") String location,
                                ServletContext servletContext) throws IOException {
-        if (location != null && !location.isBlank()) {
+        this.configured = location != null && !location.isBlank();
+        if (configured) {
             this.path = Path.of(location).toAbsolutePath().normalize();
             Files.createDirectories(path);
             if (!Files.isWritable(path)) {
@@ -51,6 +53,11 @@ public class UploadTempDirectory {
             this.path = Path.of(System.getProperty("java.io.tmpdir"));
             this.source = "java.io.tmpdir, because FILEMANAGEMENT_UPLOAD_TEMP_DIR is not set";
         }
+    }
+
+    /** Whether it is a directory given to this application, rather than the container's or the machine's own. */
+    boolean configured() {
+        return configured;
     }
 
     /** The directory an upload in flight is written to. */

@@ -1,14 +1,16 @@
 package com.hnp.filemanagement.ims.core.web;
 
+import com.hnp.filemanagement.ims.port.ImsContent;
 import com.hnp.filemanagement.ims.port.ImsDocumentPort;
 import org.springframework.stereotype.Component;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.io.InputStream;
 
 /**
- * Reads a file a person uploaded in the IMS. It is read whole, into memory, so its size is asked first: a file
- * above what the IMS takes costs no memory (roadmap 13.22). It is asked again as it is stored.
+ * A file a person uploaded in the IMS. It stays where the server wrote it as it arrived and is read from there
+ * (roadmap 13.21); a file above what the IMS takes is refused here, and asked about again as it is stored.
  */
 @Component
 public class ImsUploads {
@@ -19,8 +21,16 @@ public class ImsUploads {
         this.documentPort = documentPort;
     }
 
-    public byte[] bytesOf(MultipartFile file) throws IOException {
+    public ImsContent contentOf(MultipartFile file) {
         documentPort.requireUploadSize(file.getOriginalFilename(), file.getSize());
-        return file.getBytes();
+        return new ImsContent(file.getSize(), file);
+    }
+
+    /** A small file whole - an image kept in the database - and never more than a byte past {@code limit}. */
+    public byte[] smallBytesOf(MultipartFile file, int limit) throws IOException {
+        documentPort.requireUploadSize(file.getOriginalFilename(), file.getSize());
+        try (InputStream in = file.getInputStream()) {
+            return in.readNBytes(limit + 1);
+        }
     }
 }

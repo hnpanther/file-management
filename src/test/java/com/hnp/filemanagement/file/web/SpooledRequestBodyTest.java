@@ -21,6 +21,10 @@ class SpooledRequestBodyTest {
     @TempDir
     Path directory;
 
+    private UploadSpace space() {
+        return new UploadSpace(directory, 0, () -> Long.MAX_VALUE / 2);
+    }
+
     @Test
     @DisplayName("the body is written to a file, read back from it, and the file is deleted on close")
     void spoolsAndCleansUp() throws IOException {
@@ -28,7 +32,7 @@ class SpooledRequestBodyTest {
 
         Path spooled;
         try (SpooledRequestBody body = SpooledRequestBody.spool("a.txt", null,
-                new ByteArrayInputStream(content), content.length, 1024, directory)) {
+                new ByteArrayInputStream(content), content.length, 1024, space())) {
             assertThat(body.getSize()).isEqualTo(content.length);
             assertThat(body.getContentType()).isEqualTo("application/octet-stream");
             try (InputStream in = body.getInputStream()) {
@@ -52,7 +56,7 @@ class SpooledRequestBodyTest {
             }
         };
 
-        assertThatThrownBy(() -> SpooledRequestBody.spool("a.bin", null, neverRead, 2048, 1024, directory))
+        assertThatThrownBy(() -> SpooledRequestBody.spool("a.bin", null, neverRead, 2048, 1024, space()))
                 .isInstanceOf(MaxUploadSizeExceededException.class);
         try (var files = Files.list(directory)) {
             assertThat(files).isEmpty();
@@ -65,7 +69,7 @@ class SpooledRequestBodyTest {
         byte[] tooLong = new byte[3 * 1024];
 
         assertThatThrownBy(() -> SpooledRequestBody.spool("a.bin", null,
-                new ByteArrayInputStream(tooLong), -1, 1024, directory))
+                new ByteArrayInputStream(tooLong), -1, 1024, space()))
                 .isInstanceOf(MaxUploadSizeExceededException.class);
         try (var files = Files.list(directory)) {
             assertThat(files).isEmpty();
@@ -75,7 +79,7 @@ class SpooledRequestBodyTest {
     @Test
     @DisplayName("no body is an empty file, not an error - the upload path refuses it as it refuses an empty form")
     void noBodyIsEmpty() throws IOException {
-        try (SpooledRequestBody body = SpooledRequestBody.spool("a.txt", "text/plain", null, -1, 1024, directory)) {
+        try (SpooledRequestBody body = SpooledRequestBody.spool("a.txt", "text/plain", null, -1, 1024, space())) {
             assertThat(body.isEmpty()).isTrue();
             assertThat(body.getContentType()).isEqualTo("text/plain");
         }

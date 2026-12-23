@@ -2561,3 +2561,55 @@ The upload form and the new-version form compared a file with 20 MB written in t
 
 The `pattern` of the name box had `/` and `|` bare inside its brackets, which browsers now refuse (they read a pattern
 with the `v` flag) and then check nothing. The server refused such a name all along. **Fixed** (2026-12-23).
+
+## Found while making the large files stream (2026-12-23)
+
+### 143. With a relative temporary directory, forms were written somewhere else — **S3**
+
+Tomcat resolves a relative `spring.servlet.multipart.location` against a temporary directory of its own, not against where
+the application runs. With a relative `FILEMANAGEMENT_UPLOAD_TEMP_DIR` - and with none, since its default became
+`./TempFiles/upload_temp/` on 2026-09-30 - the start named one directory and every form went to another, usually on the
+system drive; the deployment guide still described the older default. An absolute one, as the guide asks for, was never
+affected. **Fixed**
+(2026-12-23): `UploadMultipartConfig` makes it absolute. `UploadSpaceWebTest`.
+
+### 144. Anybody could have the server write a form to its disk — **S2**
+
+The server writes the files of a form as soon as something reads a parameter of it, and the CSRF check does, before anything
+asks who is there: a form with a file, sent to any page by nobody signed in, was written whole - up to the request's cap,
+as often as they liked - and only then refused. **Fixed** (2026-12-23): `UploadSpaceFilter` answers it with the sign-in
+page and writes nothing. `UploadSpaceWebTest`.
+
+### 145. The import of people from Excel reads the whole workbook into memory — **S3**
+
+`UserExcelService` opened the workbook with POI from the uploaded file, whatever its size up to the server's cap; with the
+cap at 1 GB one such file could fill the heap - POI holds 12 to 20 times what the file unpacks to, and a workbook of 31 KB
+took 38 MB. Only a person who may create users reaches it. **Fixed** (2026-12-23): 10 MB, packed or unpacked - some 13,000
+people - asked before POI opens it; one workbook is in memory at a time, and it is closed before the first person is made.
+`UserExcelImportLimitTest`.
+
+### 146. Of the first files sent to a new folder at the same time, all but one failed — **S2**
+
+The first file of a folder makes the folder's tag, inside the transaction that also stores the bytes. A second upload that
+arrived before that one committed made the same tag, waited for it at the unique index and then failed with a 500 - its
+whole file sent for nothing. With small files the window was milliseconds; with one of several gigabytes it is as long as
+the disk takes. Found by `LargeFileScaleTest`. **Fixed** (2026-12-23): the insert is `ON CONFLICT DO NOTHING`, and the tag
+that is there is used (`TagRepository.insertUnlessThere`). `UploadSpaceWebTest`. What stays: the second upload is stored
+once the first is, so the very first files of a folder go one after another.
+
+### 147. A client that asked before sending never read the refusal — **S3**
+
+The S3 SDKs and curl send `Expect: 100-continue` with a larger body and wait to be told to go on. Tomcat told them so at once,
+before the application had looked at the request; a refusal then came while they were sending, and Tomcat closed the
+connection on them: "connection aborted" where the answer was `EntityTooLarge` or `ServiceUnavailable`. **Fixed**
+(2026-12-23): the go-ahead is sent once the body is read (`UploadMultipartConfig`). `UploadSpaceWebTest`.
+
+### 148. Completing a large S3 upload outlasted the client, which was told the upload did not exist — **S2**
+
+Putting the parts of 5 GiB together took 54 s with the storage on an SSD, and nothing was sent meanwhile. The AWS SDK gives up
+after 30 s of silence and sends the completion again; that one waited for the first, found the upload gone and answered
+`NoSuchUpload`: the client reported a failure of a file that was stored, and would send the 5 GiB again as a new version.
+Found by `LargeFileScaleTest`. **Fixed** (2026-12-23): a completion at work for more than
+`filemanagement.s3-api.multipart.keep-alive-seconds` (10) begins its answer and sends a line feed that often, as S3 does; a
+refusal after that is an `<Error>` in the `200` (`S3KeepAlive`). `S3KeepAliveTest`. What stays: any other upload is answered
+once its file is stored, so its client and the proxy wait that long ([deployment.md](deployment.md#large-uploads)).

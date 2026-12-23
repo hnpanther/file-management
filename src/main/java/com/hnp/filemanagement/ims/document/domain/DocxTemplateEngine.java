@@ -73,7 +73,11 @@ public class DocxTemplateEngine {
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
     private static final int MAX_ZIP_ENTRIES = 500;
-    private static final long MAX_UNCOMPRESSED_BYTES = 25L * 1024 * 1024;
+    /**
+     * The largest Word file opened here, as it is stored and with everything in it unpacked: it is worked on whole,
+     * in memory (roadmap 13.21). A larger one is stored and sent like any file; it is only not filled or stamped.
+     */
+    public static final int MAX_BYTES = 25 * 1024 * 1024;
     private static final String DEFAULT_RTL_FONT = "Tahoma";
 
     private static final Pattern PLACEHOLDER = Pattern.compile("\\{\\{\\s*([a-zA-Z0-9_.-]+)\\s*}}");
@@ -606,6 +610,11 @@ public class DocxTemplateEngine {
         }
     }
 
+    static InvalidDataException tooLarge() {
+        return new InvalidDataException("Word file larger than " + MAX_BYTES + " bytes, packed or unpacked",
+                "ims.document.error.wordTooLarge", MAX_BYTES / (1024 * 1024));
+    }
+
     private static void validateArchiveSafety(byte[] bytes) {
         if (bytes == null || bytes.length < 4) {
             throw new InvalidDataException("invalid docx archive", "ims.template.error.invalidDocx");
@@ -632,9 +641,8 @@ public class DocxTemplateEngine {
                     int read;
                     while ((read = zis.read(buf)) != -1) {
                         totalBytes += read;
-                        if (totalBytes > MAX_UNCOMPRESSED_BYTES) {
-                            throw new InvalidDataException("docx archive exceeds maximum uncompressed size",
-                                    "ims.template.error.invalidDocx");
+                        if (totalBytes > MAX_BYTES) {
+                            throw tooLarge();
                         }
                     }
                 }

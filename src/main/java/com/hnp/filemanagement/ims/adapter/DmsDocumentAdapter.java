@@ -1,8 +1,6 @@
 package com.hnp.filemanagement.ims.adapter;
 
 import com.hnp.filemanagement.file.domain.DownloadChannel;
-import com.hnp.filemanagement.file.domain.DownloadEvent;
-import com.hnp.filemanagement.file.domain.DownloadRecorder;
 import com.hnp.filemanagement.file.domain.FileDetails;
 import com.hnp.filemanagement.file.domain.FileDetailsDTO;
 import com.hnp.filemanagement.file.domain.FileDownloadDTO;
@@ -14,12 +12,13 @@ import com.hnp.filemanagement.file.domain.UploadPolicyService;
 import com.hnp.filemanagement.file.domain.FileUploadDTO;
 import com.hnp.filemanagement.file.persistence.FileDetailsRepository;
 import com.hnp.filemanagement.file.persistence.FileInfoRepository;
+import com.hnp.filemanagement.file.web.DownloadAudit;
 import com.hnp.filemanagement.folder.domain.Folder;
 import com.hnp.filemanagement.folder.domain.FolderAccess;
 import com.hnp.filemanagement.folder.domain.FolderAccessService;
 import com.hnp.filemanagement.folder.domain.FolderService;
 import com.hnp.filemanagement.folder.persistence.FolderRepository;
-import com.hnp.filemanagement.identity.persistence.UserRepository;
+import com.hnp.filemanagement.ims.port.ImsContent;
 import com.hnp.filemanagement.ims.port.ImsDocumentPort;
 import com.hnp.filemanagement.settings.domain.AppSettingService;
 import com.hnp.filemanagement.shared.exception.BusinessException;
@@ -30,13 +29,11 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
-import java.time.Clock;
-import java.time.Instant;
+import java.nio.file.StandardCopyOption;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -71,9 +68,7 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
     private final FolderRepository folderRepository;
     private final FolderAccessService folderAccessService;
     private final AppSettingService appSettingService;
-    private final DownloadRecorder downloadRecorder;
-    private final UserRepository userRepository;
-    private final Clock clock;
+    private final DownloadAudit downloadAudit;
 
     public DmsDocumentAdapter(ImsTrashPurgeGuard references,
                               FileService fileService,
@@ -84,9 +79,7 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
                               FolderRepository folderRepository,
                               FolderAccessService folderAccessService,
                               AppSettingService appSettingService,
-                              DownloadRecorder downloadRecorder,
-                              UserRepository userRepository,
-                              Clock clock) {
+                              DownloadAudit downloadAudit) {
         this.references = references;
         this.fileService = fileService;
         this.uploadPolicyService = uploadPolicyService;
@@ -96,9 +89,7 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
         this.folderRepository = folderRepository;
         this.folderAccessService = folderAccessService;
         this.appSettingService = appSettingService;
-        this.downloadRecorder = downloadRecorder;
-        this.userRepository = userRepository;
-        this.clock = clock;
+        this.downloadAudit = downloadAudit;
     }
 
     @Override
@@ -205,13 +196,26 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
     }
 
     @Override
-    public byte[] readRevisionBytes(int fileDetailsId, int principalId) {
-        return bytesOf(fileService.downloadFile(fileDetailsId, principalId), fileDetailsId);
+    public byte[] readControlledRevision(int fileDetailsId, int principalId, int maxBytes) {
+        FileDetails details = requireRevisionWithFile(fileDetailsId);
+        FileDownloadDTO download = openControlled(details, principalId);
+        if (details.getFileSize() > maxBytes) {
+            throw tooLargeToWorkOn(fileDetailsId, maxBytes);
+        }
+        try (InputStream in = download.getResource().getInputStream()) {
+            byte[] bytes = in.readNBytes(maxBytes + 1);
+            if (bytes.length > maxBytes) {
+                throw tooLargeToWorkOn(fileDetailsId, maxBytes);
+            }
+            return bytes;
+        } catch (IOException e) {
+            throw new BusinessException("could not read stored revision bytes, id=" + fileDetailsId);
+        }
     }
 
-    @Override
-    public byte[] readControlledRevision(int fileDetailsId, int principalId) {
-        return bytesOf(openControlled(requireRevisionWithFile(fileDetailsId), principalId), fileDetailsId);
+    private static InvalidDataException tooLargeToWorkOn(int fileDetailsId, int maxBytes) {
+        return new InvalidDataException("revision id=" + fileDetailsId + " is larger than " + maxBytes + " bytes",
+                "ims.document.error.wordTooLarge", UploadPolicyService.megabytesOf(maxBytes));
     }
 
     private FileDetails requireRevisionWithFile(int fileDetailsId) {
@@ -227,40 +231,13 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
                 : fileService.downloadFile(details.getId(), principalId);
     }
 
-    private static byte[] bytesOf(FileDownloadDTO download, int fileDetailsId) {
-        try (InputStream in = download.getResource().getInputStream()) {
-            return in.readAllBytes();
-        } catch (IOException e) {
-            throw new BusinessException("could not read stored revision bytes, id=" + fileDetailsId);
-        }
-    }
-
     @Override
     public DownloadedDocument downloadControlledRevision(int fileDetailsId, int principalId) {
-        FileDetails details = requireRevisionWithFile(fileDetailsId);
-        FileInfo file = details.getFileInfo();
-        FileDownloadDTO download = openControlled(details, principalId);
-        byte[] bytes = bytesOf(download, fileDetailsId);
-        String username = userRepository.findById(principalId).map(u -> u.getUsername()).orElse(null);
-        downloadRecorder.record(new DownloadEvent(
-                Instant.now(clock),
-                DownloadChannel.PAGE,
-                file != null ? file.getId() : 0,
-                fileDetailsId,
-                download.getFileName(),
-                details.getVersion(),
-                file != null && file.getFolder() != null ? file.getFolder().getId() : null,
-                principalId,
-                username,
-                null,
-                null,
-                null
-        ));
-        return new DownloadedDocument(
-                download.getFileName(),
+        FileDownloadDTO download = openControlled(requireRevisionWithFile(fileDetailsId), principalId);
+        downloadAudit.served(download, DownloadChannel.PAGE);
+        return new DownloadedDocument(download.getFileName(),
                 download.getContentType() != null ? download.getContentType() : "application/octet-stream",
-                bytes
-        );
+                download.getResource());
     }
 
     @Override
@@ -286,9 +263,8 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
     @Override
     @Transactional
     public StoredDocument storeUploadedFile(int folderId, String fileNameWithExt, String contentType,
-                                            byte[] content, String description, int principalId) {
-        return storeOrAddVersion(folderId, fileNameWithExt,
-                new InMemoryMultipartFile("multipartFile", fileNameWithExt, contentType, content),
+                                            ImsContent content, String description, int principalId) {
+        return storeOrAddVersion(folderId, fileNameWithExt, new ImsFile(fileNameWithExt, contentType, content),
                 description, false, principalId);
     }
 
@@ -329,11 +305,10 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
 
     @Override
     @Transactional
-    public StoredDocument storeNewDraft(int folderId, String name, String contentType, byte[] bytes,
+    public StoredDocument storeNewDraft(int folderId, String name, String contentType, ImsContent content,
                                         String description, int principalId) {
-        MultipartFile multipart = new InMemoryMultipartFile("multipartFile", name, contentType, bytes);
         requireManagedTarget(folderRepository.findById(folderId).orElse(null));
-        return createFile(folderId, multipart, description, true, principalId);
+        return createFile(folderId, new ImsFile(name, contentType, content), description, true, principalId);
     }
 
     private StoredDocument createFile(int folderId, MultipartFile multipart, String description,
@@ -492,34 +467,43 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
         );
     }
 
-    /** Lightweight production-safe in-memory MultipartFile for storing generated documents via FileService. */
-    /** A file the IMS made itself. */
-    private static final class GeneratedFile extends InMemoryMultipartFile implements GeneratedContent {
-        private GeneratedFile(String originalFilename, String contentType, byte[] bytes) {
-            super("multipartFile", originalFilename, contentType, bytes);
+    /** A file of the IMS as the upload path takes one: read from its source as it is stored, never held here. */
+    private static class ImsFile implements MultipartFile {
+        private final String fileName;
+        private final String contentType;
+        private final ImsContent content;
+
+        private ImsFile(String fileName, String contentType, ImsContent content) {
+            this.fileName = fileName;
+            this.contentType = contentType;
+            this.content = content;
+        }
+
+        @Override public String getName() { return "multipartFile"; }
+        @Override public String getOriginalFilename() { return fileName; }
+        @Override public String getContentType() { return contentType; }
+        @Override public boolean isEmpty() { return content.size() == 0; }
+        @Override public long getSize() { return content.size(); }
+        @Override public InputStream getInputStream() throws IOException { return content.open(); }
+
+        /** Part of the interface, and not used by the upload path. */
+        @Override public byte[] getBytes() throws IOException {
+            try (InputStream in = content.open()) {
+                return in.readAllBytes();
+            }
+        }
+
+        @Override public void transferTo(File dest) throws IOException {
+            try (InputStream in = content.open()) {
+                Files.copy(in, dest.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            }
         }
     }
 
-    private static class InMemoryMultipartFile implements MultipartFile {
-        private final String name;
-        private final String originalFilename;
-        private final String contentType;
-        private final byte[] bytes;
-
-        private InMemoryMultipartFile(String name, String originalFilename, String contentType, byte[] bytes) {
-            this.name = name;
-            this.originalFilename = originalFilename;
-            this.contentType = contentType;
-            this.bytes = bytes == null ? new byte[0] : bytes;
+    /** A file the IMS made itself. */
+    private static final class GeneratedFile extends ImsFile implements GeneratedContent {
+        private GeneratedFile(String fileName, String contentType, byte[] bytes) {
+            super(fileName, contentType, ImsContent.of(bytes));
         }
-
-        @Override public String getName() { return name; }
-        @Override public String getOriginalFilename() { return originalFilename; }
-        @Override public String getContentType() { return contentType; }
-        @Override public boolean isEmpty() { return bytes.length == 0; }
-        @Override public long getSize() { return bytes.length; }
-        @Override public byte[] getBytes() { return bytes.clone(); }
-        @Override public InputStream getInputStream() { return new ByteArrayInputStream(bytes); }
-        @Override public void transferTo(File dest) throws IOException { Files.write(dest.toPath(), bytes); }
     }
 }

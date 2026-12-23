@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.shared.web;
 
+import com.hnp.filemanagement.file.domain.UploadSpaceException;
 import com.hnp.filemanagement.file.domain.FileLockedException;
 import com.hnp.filemanagement.shared.exception.BusinessException;
 import com.hnp.filemanagement.shared.exception.DependencyResourceException;
@@ -124,6 +125,18 @@ public class GlobalExceptionHandler {
         return respond(request, HttpStatus.SERVICE_UNAVAILABLE,
                 detail(request, "error.storageUnavailable", "the file storage is not available; try again shortly"),
                 "StorageUnavailable");
+    }
+
+    /** No temporary room for an upload now (roadmap 13.21): a 503 worth repeating, like a store that does not answer. */
+    @ExceptionHandler(UploadSpaceException.class)
+    public Object noUploadSpace(UploadSpaceException e, @AuthenticationPrincipal UserDetailsImpl principal,
+                                HttpServletRequest request, HttpServletResponse response) {
+
+        log(principal, request, "UploadSpaceException: " + e.getMessage(), HttpStatus.SERVICE_UNAVAILABLE);
+        response.setHeader(HttpHeaders.RETRY_AFTER, String.valueOf(UploadSpaceException.RETRY_AFTER_SECONDS));
+        return respond(request, HttpStatus.SERVICE_UNAVAILABLE,
+                detail(request, "error.uploadSpace", "the server has no temporary room for this upload now; try again in a minute"),
+                "UploadSpace");
     }
 
     /**

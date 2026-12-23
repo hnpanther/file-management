@@ -10,11 +10,13 @@ import com.hnp.filemanagement.ims.core.domain.OrgUnitService;
 import com.hnp.filemanagement.ims.core.web.ImsPagination;
 import com.hnp.filemanagement.ims.core.web.ImsUploads;
 import com.hnp.filemanagement.ims.document.domain.ImsControlledDocumentService;
+import com.hnp.filemanagement.ims.port.ImsContent;
 import com.hnp.filemanagement.ims.port.ImsDocumentPort;
 import com.hnp.filemanagement.ims.port.ImsIdentityPort;
 import com.hnp.filemanagement.shared.util.ExcelWorkbookBuilder;
 import com.hnp.filemanagement.shared.web.GlobalGeneralLogging;
 import com.hnp.filemanagement.shared.web.UiMessages;
+import org.springframework.core.io.Resource;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -32,7 +34,6 @@ import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -174,7 +175,7 @@ public class ImsDocumentController {
             if (documentFile != null && !documentFile.isEmpty()) {
                 created = documentService.createWithUpload(
                         documentType, customCode, title, ownerUnitId,
-                        documentFile.getOriginalFilename(), documentFile.getContentType(), uploads.bytesOf(documentFile),
+                        documentFile.getOriginalFilename(), documentFile.getContentType(), uploads.contentOf(documentFile),
                         reviewCycleMonths, confidentiality, principal.getId());
             } else {
                 created = documentService.create(
@@ -183,7 +184,7 @@ public class ImsDocumentController {
             }
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.document.created", created.code()));
             return "redirect:/ims/documents/" + created.externalId();
-        } catch (IOException | RuntimeException e) {
+        } catch (RuntimeException e) {
             flash.addFlashAttribute("imsError", messages.error(e));
             return "redirect:/ims/documents";
         }
@@ -206,15 +207,15 @@ public class ImsDocumentController {
         globalGeneralLogging.detail("register legacy pre-coded IMS document code=" + existingCode);
         try {
             LocalDate effDate = (effectiveFrom == null || effectiveFrom.isBlank()) ? null : LocalDate.parse(effectiveFrom.trim());
-            byte[] bytes = documentFile == null ? null : uploads.bytesOf(documentFile);
+            ImsContent content = documentFile == null ? null : uploads.contentOf(documentFile);
             String fileName = documentFile == null ? null : documentFile.getOriginalFilename();
             String contentType = documentFile == null ? null : documentFile.getContentType();
             ImsControlledDocumentService.ControlledDocumentDTO created = documentService.registerLegacyEffectiveDocument(
                     documentType, existingCode, title, ownerUnitId, revisionLabel, effDate,
-                    reviewCycleMonths, confidentiality, fileName, contentType, bytes, principal.getId());
+                    reviewCycleMonths, confidentiality, fileName, contentType, content, principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.document.legacyRegistered", created.code()));
             return "redirect:/ims/documents/" + created.externalId();
-        } catch (IOException | RuntimeException e) {
+        } catch (RuntimeException e) {
             flash.addFlashAttribute("imsError", messages.error(e));
             return "redirect:/ims/documents";
         }
@@ -247,7 +248,7 @@ public class ImsDocumentController {
 
     @PreAuthorize("hasAuthority('IMS_DOCUMENT_PAGE') || hasAuthority('IMS_APPROVED_DOCS_PAGE') || hasAuthority('IMS_INBOX_PAGE') || hasAuthority('IMS_DOCUMENT_SUBMIT_DRAFT') || hasAuthority('ADMIN')")
     @GetMapping("/{externalId}/revisions/{revExternalId}/download")
-    public ResponseEntity<byte[]> downloadRevision(@PathVariable("externalId") String externalId,
+    public ResponseEntity<Resource> downloadRevision(@PathVariable("externalId") String externalId,
                                                    @PathVariable("revExternalId") String revExternalId,
                                                    @RequestParam(name = "signed", defaultValue = "false") boolean signed,
                                                    @AuthenticationPrincipal UserDetailsImpl principal) {
@@ -257,7 +258,7 @@ public class ImsDocumentController {
         headers.setContentType(MediaType.parseMediaType(dl.contentType()));
         headers.setContentDisposition(ContentDisposition.attachment()
                 .filename(dl.fileName(), StandardCharsets.UTF_8).build());
-        return ResponseEntity.ok().headers(headers).body(dl.bytes());
+        return ResponseEntity.ok().headers(headers).body(dl.content());
     }
 
     @PreAuthorize("hasAuthority('IMS_DOCUMENT_MANAGE') || hasAuthority('IMS_DOCUMENT_SUBMIT_DRAFT') || hasAuthority('ADMIN')")
@@ -273,12 +274,12 @@ public class ImsDocumentController {
         try {
             if (documentFile != null && !documentFile.isEmpty()) {
                 documentService.addRevisionWithUpload(externalId, documentFile.getOriginalFilename(),
-                        documentFile.getContentType(), uploads.bytesOf(documentFile), changeSummary, principal.getId());
+                        documentFile.getContentType(), uploads.contentOf(documentFile), changeSummary, principal.getId());
             } else {
                 documentService.addRevision(externalId, fileDetailsId, changeSummary, principal.getId());
             }
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.document.revisionAdded"));
-        } catch (IOException | RuntimeException e) {
+        } catch (RuntimeException e) {
             flash.addFlashAttribute("imsError", messages.error(e));
         }
         return "redirect:/ims/documents/" + externalId;
@@ -299,7 +300,7 @@ public class ImsDocumentController {
         try {
             if (documentFile != null && !documentFile.isEmpty()) {
                 documentService.updateDraftRevisionWithUpload(externalId, revExternalId, newTitle,
-                        documentFile.getOriginalFilename(), documentFile.getContentType(), uploads.bytesOf(documentFile),
+                        documentFile.getOriginalFilename(), documentFile.getContentType(), uploads.contentOf(documentFile),
                         changeSummary, principal.getId());
             } else if (newTitle != null && !newTitle.isBlank()) {
                 documentService.updateDraftRevisionWithUpload(externalId, revExternalId, newTitle,
@@ -308,7 +309,7 @@ public class ImsDocumentController {
                 documentService.updateDraftRevision(externalId, revExternalId, fileDetailsId, changeSummary, principal.getId());
             }
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.document.draftUpdated"));
-        } catch (IOException | RuntimeException e) {
+        } catch (RuntimeException e) {
             flash.addFlashAttribute("imsError", messages.error(e));
         }
         return "redirect:/ims/documents/" + externalId;

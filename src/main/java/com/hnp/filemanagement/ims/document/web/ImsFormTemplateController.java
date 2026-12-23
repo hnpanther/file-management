@@ -29,7 +29,6 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -158,12 +157,12 @@ public class ImsFormTemplateController {
                                      @PathVariable("versionExternalId") String versionExternalId,
                                      @RequestParam("docxFile") MultipartFile docxFile,
                                      @AuthenticationPrincipal UserDetailsImpl principal,
-                                     RedirectAttributes flash) throws IOException {
+                                     RedirectAttributes flash) {
         featureGuard.requireEnabled();
         globalGeneralLogging.detail("upload Word .docx template version=" + versionExternalId);
         try {
             ImsFormTemplateService.TemplateVersionDTO v = templateService.attachWordTemplate(
-                    versionExternalId, docxFile.getOriginalFilename(), uploads.bytesOf(docxFile),
+                    versionExternalId, docxFile.getOriginalFilename(), uploads.contentOf(docxFile),
                     null, principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.template.docxUploaded", v.detectedPlaceholders().size()));
         } catch (RuntimeException e) {

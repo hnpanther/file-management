@@ -7,11 +7,12 @@ import com.hnp.filemanagement.file.domain.FileDownloadDTO;
 import com.hnp.filemanagement.file.domain.UploadPolicyService;
 import com.hnp.filemanagement.file.web.DownloadAudit;
 import com.hnp.filemanagement.file.web.SpooledRequestBody;
-import com.hnp.filemanagement.file.web.UploadTempDirectory;
+import com.hnp.filemanagement.file.web.UploadSpace;
 import com.hnp.filemanagement.identity.security.UserDetailsImpl;
 import com.hnp.filemanagement.shared.metadata.MetadataRules;
 import com.hnp.filemanagement.shared.web.GlobalGeneralLogging;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -35,6 +36,7 @@ import java.io.InputStream;
 import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.HexFormat;
@@ -64,23 +66,25 @@ public class S3Controller {
 
     private final S3ObjectService objectService;
     private final UploadPolicyService uploadPolicyService;
-    private final UploadTempDirectory uploadTempDirectory;
+    private final UploadSpace uploadSpace;
     private final DownloadAudit downloadAudit;
     private final GlobalGeneralLogging globalGeneralLogging;
     private final MetadataRules metadataRules;
     private final S3MultipartService multipartService;
+    private final S3MultipartProperties multipartProperties;
 
     public S3Controller(S3ObjectService objectService, UploadPolicyService uploadPolicyService,
-                        UploadTempDirectory uploadTempDirectory, DownloadAudit downloadAudit,
+                        UploadSpace uploadSpace, DownloadAudit downloadAudit,
                         GlobalGeneralLogging globalGeneralLogging, MetadataRules metadataRules,
-                        S3MultipartService multipartService) {
+                        S3MultipartService multipartService, S3MultipartProperties multipartProperties) {
         this.objectService = objectService;
         this.uploadPolicyService = uploadPolicyService;
-        this.uploadTempDirectory = uploadTempDirectory;
+        this.uploadSpace = uploadSpace;
         this.downloadAudit = downloadAudit;
         this.globalGeneralLogging = globalGeneralLogging;
         this.metadataRules = metadataRules;
         this.multipartService = multipartService;
+        this.multipartProperties = multipartProperties;
     }
 
     /** {@code PutObject}, or a folder's {@code key/} with an empty body. */
@@ -125,7 +129,7 @@ public class S3Controller {
         String objectName = key.substring(key.lastIndexOf('/') + 1);
         S3ObjectService.Stored stored;
         try (SpooledRequestBody body = SpooledRequestBody.spool(objectName, contentType, payload(request, context),
-                declared, uploadPolicyService.largestBodyBytes(), uploadTempDirectory.path())) {
+                declared, uploadPolicyService.largestBodyBytes(), uploadSpace)) {
             stored = objectService.put(bucket, key, body, ifNoneMatch, metadata, context.apiKey(), userDetails.getId());
         }
         return ResponseEntity.ok()
@@ -280,7 +284,7 @@ public class S3Controller {
                                        @PathVariable("key") String rawKey,
                                        @RequestHeader(value = HttpHeaders.CONTENT_TYPE, required = false) String contentType,
                                        @RequestHeader(value = HttpHeaders.IF_NONE_MATCH, required = false) String ifNoneMatch,
-                                       HttpServletRequest request) throws IOException {
+                                       HttpServletRequest request, HttpServletResponse response) throws IOException {
         String key = keyOf(rawKey);
         if (key.isEmpty() || key.endsWith("/")) {
             return notImplemented(request);
@@ -297,12 +301,18 @@ public class S3Controller {
             byte[] body = readBounded(request, context, MAX_COMPLETE_BODY);
             List<S3Xml.CompletedPart> parts = S3Xml.readComplete(body);
             globalGeneralLogging.detail("s3 complete multipart upload bucket=" + bucket + ", key=" + key + ", parts=" + parts.size());
-            S3ObjectService.Stored stored = multipartService.complete(bucket, key, request.getParameter("uploadId"), parts,
-                    ifNoneMatch, context.apiKey(), userDetails.getId());
+            S3ObjectService.Stored stored;
+            // Closed before anything is answered, a refusal too: S3ExceptionHandler writes after it.
+            try (S3KeepAlive waiting = S3KeepAlive.during(request, response,
+                    Duration.ofSeconds(multipartProperties.keepAliveSeconds()))) {
+                stored = multipartService.complete(bucket, key, request.getParameter("uploadId"), parts,
+                        ifNoneMatch, context.apiKey(), userDetails.getId());
+            }
             return ResponseEntity.ok()
                     .contentType(MediaType.APPLICATION_XML)
                     .header("x-amz-version-id", stored.versionId())
-                    .body(S3Xml.completed(request.getRequestURL().toString(), bucket, key, eTagOf(stored.checksumSha256())));
+                    .body(S3KeepAlive.rest(request, S3Xml.completed(request.getRequestURL().toString(), bucket, key,
+                            eTagOf(stored.checksumSha256()))));
         }
         return notImplemented(request);
     }

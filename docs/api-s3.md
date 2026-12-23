@@ -159,11 +159,13 @@ aborted. Nothing to configure in the client.
 * **A completion** names its parts in ascending order (`InvalidPartOrder`), each with the `ETag` it was
   answered (`InvalidPart` otherwise); parts not named are discarded. A refused completion leaves the
   upload as it was, to complete again or abort; two completions at once make one object, the other is
-  `NoSuchUpload`.
+  `NoSuchUpload`. **One that takes longer than 10 s** (`keep-alive-seconds`; some 11 to 16 s for each GB on an SSD) is answered as S3
+  answers it: `200` at once, line feeds while it works, then the result - or an `<Error>`, so a client reads the body and not
+  the status alone, as the SDKs do. That answer has no `x-amz-version-id` header.
 
 Not served: `UploadPartCopy` (a part copied from another object), `ListMultipartUploads` with a
 `delimiter` - each a `501`. A server whose upload temporary directory is not kept across a restart
-(`FILEMANAGEMENT_UPLOAD_TEMP_DIR` unset: Tomcat's own, new at every start) loses the parts in
+(a container without a volume for it) loses the parts in
 progress: their completion is `InvalidPart`, and the client sends the file again.
 
 A body shorter than the `Content-Length` it declared - the connection lost mid-part, or mid-`PUT` -
@@ -230,7 +232,7 @@ S3's XML (`<Error><Code>…</Code><Message>…</Message><Resource>…</Resource>
 | 400 | `MetadataTooLarge` | more than 2 KB of `x-amz-meta-*` |
 | 400 | `MalformedXML` | a `DeleteObjects` body that is not S3's `<Delete>`, has a DTD, or names no key or more than 1000 |
 | 501 | `NotImplemented` | what this surface does not do - see below |
-| 503 | `ServiceUnavailable` | the storage is failing; try again |
+| 503 | `ServiceUnavailable` | the storage is failing, or the server has no temporary room for the body or part now; try again |
 
 ## Where it differs from S3
 

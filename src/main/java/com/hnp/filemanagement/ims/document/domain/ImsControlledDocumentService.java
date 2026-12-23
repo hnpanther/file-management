@@ -11,6 +11,7 @@ import com.hnp.filemanagement.ims.document.persistence.ImsControlledDocumentRepo
 import com.hnp.filemanagement.ims.document.persistence.ImsDocumentApprovalStepRepository;
 import com.hnp.filemanagement.ims.document.persistence.ImsDocumentRevisionRepository;
 import com.hnp.filemanagement.ims.port.ImsAuditPort;
+import com.hnp.filemanagement.ims.port.ImsContent;
 import com.hnp.filemanagement.ims.port.ImsDocumentPort;
 import com.hnp.filemanagement.ims.port.ImsIdentityPort;
 import com.hnp.filemanagement.notification.domain.NotificationKind;
@@ -498,17 +499,17 @@ public class ImsControlledDocumentService {
     @Transactional
     public ControlledDocumentDTO createWithUpload(String documentType, String customCode, String title,
                                                   Integer ownerUnitId, String fileName, String contentType,
-                                                  byte[] fileBytes, int reviewCycleMonths,
+                                                  ImsContent content, int reviewCycleMonths,
                                                   ImsConfidentiality confidentiality, int principalId) {
         return createInternal(documentType, customCode, title, ownerUnitId,
-                null, null, fileName, contentType, fileBytes,
+                null, null, fileName, contentType, content,
                 reviewCycleMonths, confidentiality, principalId);
     }
 
     private ControlledDocumentDTO createInternal(String documentType, String customCode, String title,
                                                  Integer ownerUnitId,
                                                  Integer fileInfoId, Integer initialFileDetailsId,
-                                                 String uploadFileName, String uploadContentType, byte[] uploadBytes,
+                                                 String uploadFileName, String uploadContentType, ImsContent upload,
                                                  int reviewCycleMonths, ImsConfidentiality confidentiality,
                                                  int principalId) {
         String type = documentType == null ? "PR" : documentType.trim().toUpperCase();
@@ -544,10 +545,10 @@ public class ImsControlledDocumentService {
 
         Integer effectiveFileInfoId = fileInfoId;
         Integer effectiveDetailsId = initialFileDetailsId;
-        if (uploadBytes != null && uploadBytes.length > 0) {
+        if (!ImsContent.isMissing(upload)) {
             String safeName = buildUploadFileName(code, "Rev-01", uploadFileName);
             ImsDocumentPort.StoredDocument stored = documentPort.storeNewDraft(
-                    effectiveFolderId, safeName, safeContentType(uploadContentType), uploadBytes,
+                    effectiveFolderId, safeName, safeContentType(uploadContentType), upload,
                     "پیش‌نویس اولیه سند کنترل‌شده " + code, principalId);
             effectiveFileInfoId = stored.fileInfoId();
             effectiveDetailsId = stored.fileDetailsId();
@@ -595,7 +596,7 @@ public class ImsControlledDocumentService {
                                                                  String title, int ownerUnitId,
                                                                  String revisionLabel, LocalDate effectiveFrom,
                                                                  int reviewCycleMonths, ImsConfidentiality confidentiality,
-                                                                 String fileName, String contentType, byte[] fileBytes,
+                                                                 String fileName, String contentType, ImsContent content,
                                                                  int principalId) {
         String type = documentType == null ? "PR" : documentType.trim().toUpperCase();
         if (!VALID_TYPES.contains(type)) {
@@ -608,7 +609,7 @@ public class ImsControlledDocumentService {
         if (title == null || title.isBlank()) {
             throw new InvalidDataException("document title is required", "ims.error.requiredField");
         }
-        if (fileBytes == null || fileBytes.length == 0 || fileName == null || fileName.isBlank()) {
+        if (ImsContent.isMissing(content) || fileName == null || fileName.isBlank()) {
             throw new InvalidDataException("document file is required for legacy upload",
                     "ims.document.error.fileRequired");
         }
@@ -625,7 +626,7 @@ public class ImsControlledDocumentService {
         String cleanRevLabel = (revisionLabel != null && !revisionLabel.isBlank()) ? revisionLabel.trim() : "Rev-01";
         String safeName = buildUploadFileName(code, cleanRevLabel, fileName);
         ImsDocumentPort.StoredDocument stored = documentPort.storeUploadedFile(
-                effectiveFolderId, safeName, safeContentType(contentType), fileBytes,
+                effectiveFolderId, safeName, safeContentType(contentType), content,
                 "بارگذاری مستقیم سند کدگذاری‌شده " + code + " (" + cleanRevLabel + ")", principalId);
 
         Instant now = Instant.now(clock);
@@ -697,12 +698,12 @@ public class ImsControlledDocumentService {
     /** Adds a new {@code DRAFT} revision with a directly uploaded file stored in the unit's DMS folder (hidden while DRAFT). */
     @Transactional
     public RevisionDTO addRevisionWithUpload(String docExternalId, String fileName, String contentType,
-                                             byte[] fileBytes, String changeSummary, int principalId) {
-        return addRevisionInternal(docExternalId, null, fileName, contentType, fileBytes, changeSummary, principalId);
+                                             ImsContent content, String changeSummary, int principalId) {
+        return addRevisionInternal(docExternalId, null, fileName, contentType, content, changeSummary, principalId);
     }
 
     private RevisionDTO addRevisionInternal(String docExternalId, Integer fileDetailsId,
-                                            String uploadFileName, String uploadContentType, byte[] uploadBytes,
+                                            String uploadFileName, String uploadContentType, ImsContent upload,
                                             String changeSummary, int principalId) {
         ImsControlledDocument doc = lockDocument(docExternalId);
         requireRevisionAuthor(doc, principalId);
@@ -717,12 +718,12 @@ public class ImsControlledDocumentService {
         String nextLabel = String.format("Rev-%02d", nextNum);
 
         Integer effectiveDetailsId = fileDetailsId;
-        if (uploadBytes != null && uploadBytes.length > 0) {
+        if (!ImsContent.isMissing(upload)) {
             int folderId = resolveUnitDmsFolderId(doc.getOwnerUnitId(), principalId);
             doc.setFolderId(folderId);
             String safeName = buildUploadFileName(doc.getCode(), nextLabel, uploadFileName);
             ImsDocumentPort.StoredDocument stored = documentPort.storeNewDraft(
-                    folderId, safeName, safeContentType(uploadContentType), uploadBytes,
+                    folderId, safeName, safeContentType(uploadContentType), upload,
                     "پیش‌نویس بازنگری " + nextLabel + " سند " + doc.getCode(), principalId);
             effectiveDetailsId = stored.fileDetailsId();
             if (doc.getFileInfoId() == null) {
@@ -769,14 +770,14 @@ public class ImsControlledDocumentService {
     @Transactional
     public void updateDraftRevisionWithUpload(String docExternalId, String revExternalId,
                                               String newTitle, String fileName, String contentType,
-                                              byte[] fileBytes, String changeSummary, int principalId) {
+                                              ImsContent content, String changeSummary, int principalId) {
         updateDraftRevisionInternal(docExternalId, revExternalId, newTitle, null,
-                fileName, contentType, fileBytes, changeSummary, principalId);
+                fileName, contentType, content, changeSummary, principalId);
     }
 
     private void updateDraftRevisionInternal(String docExternalId, String revExternalId,
                                              String newTitle, Integer fileDetailsId,
-                                             String uploadFileName, String uploadContentType, byte[] uploadBytes,
+                                             String uploadFileName, String uploadContentType, ImsContent upload,
                                              String changeSummary, int principalId) {
         ImsControlledDocument doc = lockDocument(docExternalId);
         ImsDocumentRevision rev = requireRevision(doc, revExternalId);
@@ -797,7 +798,7 @@ public class ImsControlledDocumentService {
             doc.setUpdatedAt(Instant.now(clock));
         }
 
-        if (uploadBytes != null && uploadBytes.length > 0) {
+        if (!ImsContent.isMissing(upload)) {
             Integer oldDetailsId = rev.getFileDetailsId();
             Integer oldFileInfoId = null;
             if (oldDetailsId != null) {
@@ -825,7 +826,7 @@ public class ImsControlledDocumentService {
             doc.setFolderId(folderId);
             String safeName = buildUploadFileName(doc.getCode(), rev.getRevisionLabel(), uploadFileName);
             ImsDocumentPort.StoredDocument stored = documentPort.storeNewDraft(
-                    folderId, safeName, safeContentType(uploadContentType), uploadBytes,
+                    folderId, safeName, safeContentType(uploadContentType), upload,
                     "جایگزینی فایل پیش‌نویس " + doc.getCode() + " (" + rev.getRevisionLabel() + ")", principalId);
             rev.setFileDetailsId(stored.fileDetailsId());
             if (doc.getFileInfoId() == null) {
@@ -1508,7 +1509,8 @@ public class ImsControlledDocumentService {
                     "ims.document.error.notDocx");
         }
 
-        byte[] unsignedBytes = documentPort.readControlledRevision(rev.getFileDetailsId(), principalId);
+        byte[] unsignedBytes = documentPort.readControlledRevision(
+                rev.getFileDetailsId(), principalId, DocxTemplateEngine.MAX_BYTES);
 
         List<ImsDocumentApprovalStep> approvedSteps = approvalStepRepository
                 .findByRevisionIdAndReviewCycleOrderByStepOrderAscIdAsc(rev.getId(), rev.getReviewCycle())

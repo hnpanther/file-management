@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.ims;
 
+import com.hnp.filemanagement.ims.port.ImsContent;
 import com.hnp.filemanagement.shared.exception.InvalidDataException;
 import org.springframework.security.access.AccessDeniedException;
 import com.hnp.filemanagement.ims.document.domain.ImsFormTemplateService;
@@ -170,12 +171,12 @@ class ImsWorkflowFixesTest extends DatabaseSupport {
         var auth = user(userDetailsService.loadUserByUsername(manager.getUsername()));
         byte[] bytes = docxTemplateEngine.createSimpleRtlDocx("Test", "v1", Map.of("a", "b"), null, null);
         var doc = documentService.createWithUpload("WI", null, "Production", unit.id(),
-                "production.docx", DocxTemplateEngine.DOCX_CONTENT_TYPE, bytes, 12,
+                "production.docx", DocxTemplateEngine.DOCX_CONTENT_TYPE, ImsContent.of(bytes), 12,
                 ImsConfidentiality.ORDINARY, author.getId());
         var rev = documentService.listRevisions(doc.externalId(), author.getId()).getFirst();
         mockMvc.perform(get("/ims/documents/{id}", doc.externalId()).with(auth)).andExpect(status().isOk());
         assertThatThrownBy(() -> documentService.updateDraftRevisionWithUpload(doc.externalId(), rev.externalId(),
-                null, "changed.docx", DocxTemplateEngine.DOCX_CONTENT_TYPE, bytes, "edit", manager.getId()))
+                null, "changed.docx", DocxTemplateEngine.DOCX_CONTENT_TYPE, ImsContent.of(bytes), "edit", manager.getId()))
                 .isInstanceOf(AccessDeniedException.class);
         documentService.sendDraftToImsCheck(doc.externalId(), rev.externalId(), "check", author.getId());
         assertThat(documentService.listDocumentInboxItemsForUser(manager.getId()))
@@ -205,7 +206,7 @@ class ImsWorkflowFixesTest extends DatabaseSupport {
         int author = regularAuthor.getId();
         var doc = documentService.createWithUpload("WI", null, "Review", unit.id(), "one.docx",
                 DocxTemplateEngine.DOCX_CONTENT_TYPE,
-                docxTemplateEngine.createSimpleRtlDocx("Review", "v1", Map.of(), null, null),
+                ImsContent.of(docxTemplateEngine.createSimpleRtlDocx("Review", "v1", Map.of(), null, null)),
                 12, ImsConfidentiality.ORDINARY, author);
         var rev = documentService.listRevisions(doc.externalId(), author).getFirst();
         documentService.sendDraftToImsCheck(doc.externalId(), rev.externalId(), null, author);
@@ -242,7 +243,7 @@ class ImsWorkflowFixesTest extends DatabaseSupport {
     void retireLegacyAssignments() {
         var doc = documentService.createWithUpload("WI", null, "Upgrade", unit.id(), "one.docx",
                 DocxTemplateEngine.DOCX_CONTENT_TYPE,
-                docxTemplateEngine.createSimpleRtlDocx("Test", "v1", Map.of(), null, null),
+                ImsContent.of(docxTemplateEngine.createSimpleRtlDocx("Test", "v1", Map.of(), null, null)),
                 12, ImsConfidentiality.ORDINARY, regularAuthor.getId());
         String link = "/ims/documents/" + doc.externalId();
         var legacy = workTaskService.createTask("CONTROLLED_DOCUMENT", doc.id(), unit.id(), "DOCUMENT_FINALIZE",
@@ -290,7 +291,7 @@ class ImsWorkflowFixesTest extends DatabaseSupport {
         int peer = imsManager2.getId();
         var created = documentService.createWithUpload("WI", null, "QA", unit.id(), "one.docx",
                 DocxTemplateEngine.DOCX_CONTENT_TYPE,
-                docxTemplateEngine.createSimpleRtlDocx("Test", "v1", Map.of(), null, null),
+                ImsContent.of(docxTemplateEngine.createSimpleRtlDocx("Test", "v1", Map.of(), null, null)),
                 12, ImsConfidentiality.ORDINARY, author);
         var doc = created.externalId();
         var rev = documentService.listRevisions(doc, author).getFirst().externalId();
@@ -437,7 +438,7 @@ class ImsWorkflowFixesTest extends DatabaseSupport {
         assertThat(listing.readable()).isTrue();
         var version = templates.listVersions(template.externalId(), admin.getId()).getFirst();
         templates.attachWordTemplate(version.externalId(), "form.docx",
-                templates.generateStarterDocx(version.externalId(), admin.getId()), null, admin.getId());
+                ImsContent.of(templates.generateStarterDocx(version.externalId(), admin.getId())), null, admin.getId());
         var access = folderAccessService.accessFor(admin.getId());
         assertThatThrownBy(() -> folderAccessService.requireWriteAccess(access, folder))
                 .isInstanceOf(AccessDeniedException.class);
@@ -469,7 +470,7 @@ class ImsWorkflowFixesTest extends DatabaseSupport {
         int peer = approver1B.getId();
         var doc = documentService.createWithUpload("WI", null, "آزمون برگشت", unit.id(), "draft.docx",
                 DocxTemplateEngine.DOCX_CONTENT_TYPE,
-                docxTemplateEngine.createSimpleRtlDocx("عنوان", "نسخه", Map.of(), null, null),
+                ImsContent.of(docxTemplateEngine.createSimpleRtlDocx("عنوان", "نسخه", Map.of(), null, null)),
                 12, ImsConfidentiality.ORDINARY, author);
         var rev = documentService.listRevisions(doc.externalId(), author).getFirst();
         assertThatThrownBy(() -> files.updateFileInfoDescription(doc.fileInfoId(), "ویرایش مستقیم", admin.getId()))
@@ -496,7 +497,7 @@ class ImsWorkflowFixesTest extends DatabaseSupport {
                 .andExpect(content().string(containsString("کارتابل فعلی")))
                 .andExpect(content().string(not(containsString("SEND_TO_IMS_CHECK"))))
                 .andExpect(content().string(not(containsString("/update-draft"))));
-        assertThat(documentService.downloadRevision(doc.externalId(), rev.externalId(), false, reviewer).bytes())
+        assertThat(documentService.downloadRevision(doc.externalId(), rev.externalId(), false, reviewer).content().getContentAsByteArray())
                 .isNotEmpty();
         assertThat(notificationService.unreadCount(reviewer)).isZero();
         assertThat(notificationService.unreadCount(peer)).isPositive();
@@ -543,7 +544,7 @@ class ImsWorkflowFixesTest extends DatabaseSupport {
         byte[] docxV1 = docxTemplateEngine.createSimpleRtlDocx("دستورالعمل تولید", "نسخه ۱", Map.of("واحد", "تولید"), null, null);
         ImsControlledDocumentService.ControlledDocumentDTO doc = documentService.createWithUpload(
                 "WI", null, "دستورالعمل راه‌اندازی خط تولید", unit.id(),
-                "prod-v1.docx", DocxTemplateEngine.DOCX_CONTENT_TYPE, docxV1,
+                "prod-v1.docx", DocxTemplateEngine.DOCX_CONTENT_TYPE, ImsContent.of(docxV1),
                 12, ImsConfidentiality.ORDINARY, regularAuthor.getId());
         ImsControlledDocumentService.RevisionDTO rev = documentService.listRevisions(doc.externalId(), regularAuthor.getId()).getFirst();
         assertThat(rev.status()).isEqualTo("DRAFT");
@@ -551,7 +552,7 @@ class ImsWorkflowFixesTest extends DatabaseSupport {
         // Regular author can replace draft file inside IMS folder without DMS folder grant!
         byte[] docxV1Edited = docxTemplateEngine.createSimpleRtlDocx("دستورالعمل تولید ویرایش شده", "نسخه ۱.۱", Map.of("واحد", "تولید"), null, null);
         documentService.updateDraftRevisionWithUpload(doc.externalId(), rev.externalId(), null,
-                "prod-v1-edited.docx", DocxTemplateEngine.DOCX_CONTENT_TYPE, docxV1Edited,
+                "prod-v1-edited.docx", DocxTemplateEngine.DOCX_CONTENT_TYPE, ImsContent.of(docxV1Edited),
                 "اصلاح متن پیش‌نویس", regularAuthor.getId());
 
         var replaced = documentService.listRevisions(doc.externalId(), regularAuthor.getId());
@@ -815,7 +816,7 @@ class ImsWorkflowFixesTest extends DatabaseSupport {
         // The file the one before uploaded is the new author's to replace: it goes to the bin, not left beside the new one.
         int old = documentService.listRevisions(sent.doc(), successor.getId()).getFirst().fileRef().fileInfoId();
         documentService.updateDraftRevisionWithUpload(sent.doc(), sent.rev(), null, "two.docx",
-                DocxTemplateEngine.DOCX_CONTENT_TYPE, docx("v2"), "corrected", successor.getId());
+                DocxTemplateEngine.DOCX_CONTENT_TYPE, ImsContent.of(docx("v2")), "corrected", successor.getId());
         entityManager.flush();
         assertThat(documentService.listRevisions(sent.doc(), successor.getId()).getFirst().fileRef().fileInfoId()).isNotEqualTo(old);
         assertThat(jdbc.queryForObject("SELECT f.path FROM file_info i JOIN folder f ON f.id = i.folder_id WHERE i.id = ?",
@@ -973,7 +974,7 @@ class ImsWorkflowFixesTest extends DatabaseSupport {
 
         // The second revision takes its place: the first one's file and signed copy both fall out of force.
         var second = documentService.addRevisionWithUpload(sent.doc(), "two.docx", DocxTemplateEngine.DOCX_CONTENT_TYPE,
-                docx("v2"), "second", regularAuthor.getId());
+                ImsContent.of(docx("v2")), "second", regularAuthor.getId());
         entityManager.flush();
         assertThat(labels(code)).containsEntry(first.fileRef().fileInfoId(), false);
         var next = new Sent(sent.doc(), second.externalId());
@@ -1064,7 +1065,7 @@ class ImsWorkflowFixesTest extends DatabaseSupport {
 
     private Sent draft(String title) {
         var doc = documentService.createWithUpload("WI", null, title, unit.id(), "one.docx",
-                DocxTemplateEngine.DOCX_CONTENT_TYPE, docx("v1"), 12, ImsConfidentiality.ORDINARY, regularAuthor.getId());
+                DocxTemplateEngine.DOCX_CONTENT_TYPE, ImsContent.of(docx("v1")), 12, ImsConfidentiality.ORDINARY, regularAuthor.getId());
         return new Sent(doc.externalId(),
                 documentService.listRevisions(doc.externalId(), regularAuthor.getId()).getFirst().externalId());
     }
@@ -1099,7 +1100,7 @@ class ImsWorkflowFixesTest extends DatabaseSupport {
 
     private ImsControlledDocumentService.ControlledDocumentDTO legacy(String code, String label, java.time.LocalDate from) {
         return documentService.registerLegacyEffectiveDocument("WI", code, "Legacy", unit.id(), label, from, 12,
-                ImsConfidentiality.ORDINARY, "old.docx", DocxTemplateEngine.DOCX_CONTENT_TYPE, docx("old"), admin.getId());
+                ImsConfidentiality.ORDINARY, "old.docx", DocxTemplateEngine.DOCX_CONTENT_TYPE, ImsContent.of(docx("old")), admin.getId());
     }
 
     private long inactiveNotices(int userId) {

@@ -29,37 +29,45 @@ import java.nio.file.StandardCopyOption;
  */
 public final class SpooledRequestBody implements MultipartFile, AutoCloseable {
 
+    static final String PREFIX = "v2-put-";
+    static final String SUFFIX = ".body";
+
     private static final int BUFFER_BYTES = 64 * 1024;
 
     private final String name;
     private final String contentType;
     private final Path file;
     private final long size;
+    private final UploadSpace.Reservation room;
 
-    private SpooledRequestBody(String name, String contentType, Path file, long size) {
+    private SpooledRequestBody(String name, String contentType, Path file, long size, UploadSpace.Reservation room) {
         this.name = name;
         this.contentType = contentType == null || contentType.isBlank()
                 ? "application/octet-stream" : contentType;
         this.file = file;
         this.size = size;
+        this.room = room;
     }
 
     /**
-     * Writes the body to a new temporary file in {@code directory}.
+     * Writes the body to a new temporary file, once there is room for it.
      *
      * @param declaredLength the request's {@code Content-Length}, or -1 when it has none
      * @param maxBytes       the server's upload cap
      * @throws MaxUploadSizeExceededException the body is, or says it is, larger than the cap; the
      *                                        partial file is deleted
+     * @throws com.hnp.filemanagement.file.domain.UploadSpaceException no temporary room for it now; the same
      */
     public static SpooledRequestBody spool(String name, String contentType, InputStream body,
-                                           long declaredLength, long maxBytes, Path directory) throws IOException {
+                                           long declaredLength, long maxBytes, UploadSpace space) throws IOException {
         if (declaredLength > maxBytes) {
             throw new MaxUploadSizeExceededException(maxBytes);
         }
-        Files.createDirectories(directory);
-        Path file = Files.createTempFile(directory, "v2-put-", ".body");
+        Files.createDirectories(space.directory());
+        UploadSpace.Reservation room = space.reserve(declaredLength);
+        Path file = null;
         try {
+            file = Files.createTempFile(space.directory(), PREFIX, SUFFIX);
             long total = 0;
             if (body != null) {
                 try (OutputStream out = Files.newOutputStream(file)) {
@@ -70,13 +78,18 @@ public final class SpooledRequestBody implements MultipartFile, AutoCloseable {
                         if (total > maxBytes) {
                             throw new MaxUploadSizeExceededException(maxBytes);
                         }
+                        room.written(total);
                         out.write(buffer, 0, read);
                     }
                 }
             }
-            return new SpooledRequestBody(name, contentType, file, total);
+            room.complete();
+            return new SpooledRequestBody(name, contentType, file, total, room);
         } catch (IOException | RuntimeException e) {
-            Files.deleteIfExists(file);
+            room.close();
+            if (file != null) {
+                Files.deleteIfExists(file);
+            }
             throw e;
         }
     }
@@ -122,9 +135,10 @@ public final class SpooledRequestBody implements MultipartFile, AutoCloseable {
         Files.copy(file, destination.toPath(), StandardCopyOption.REPLACE_EXISTING);
     }
 
-    /** Deletes the temporary file. */
+    /** Deletes the temporary file and gives its room back. */
     @Override
     public void close() throws IOException {
+        room.close();
         Files.deleteIfExists(file);
     }
 }

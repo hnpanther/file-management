@@ -299,7 +299,8 @@ code - `400`, `401`, `403` (no permission, or no access to that file's folder), 
 the wording, which may change.
 
 **`503 Service Unavailable` means "send it again later"** (2.7.1): the request was fine, and the
-file storage behind it did not answer - with a `Retry-After` header in seconds (`30`). An upload
+file storage behind it did not answer, or the server has no temporary room for the file while others are being sent
+(`title` `UploadSpace`) - with a `Retry-After` header in seconds (`30`, `60`). An upload
 answered 503 was not stored: no row, no file; sending it again is safe. Before 2.7.1 the same
 failure was `417 Expectation Failed`, which reads as the client's mistake and is not worth retrying.
 

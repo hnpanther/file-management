@@ -181,6 +181,10 @@ follow it. This file adds only the points worth repeating for an AI assistant wo
 * **Each way in has its own size limit** (roadmap 13.22): `UploadChannel.current()` is read from the request's path, and a
   receiver of bytes bounds them by `UploadPolicyService.largestBodyBytes()` as they arrive. A new way to upload is a channel
   (or falls to `WEB`); a file the application writes itself is `GeneratedContent`, never held to a channel.
+* **A receiver of bytes reserves its room first** (roadmap 13.21): `UploadSpace.reserve` before a byte goes to the temporary
+  directory, closed when it is gone - `SpooledRequestBody` does it, `UploadSpaceFilter` for every form. No upload is ever a
+  `byte[]`: the IMS passes `ImsContent` in and a `Resource` out, and only what POI works on is read whole, by
+  `readControlledRevision` with its limit, and the import of people from Excel (`UserExcelService.MAX_BYTES`). `LargeFileScaleTest` (`-Pscale`) sends 2 to 5 GiB by every way in.
 * **The browser runs only our own scripts** (CSP, roadmap 13.24): no `onclick` / `onchange` / `onsubmit`, a `<script>` in a
   template carries `th:nonce="${cspNonce}"`, and Alpine is its CSP build - no arrow function, template string or global in an
   expression, and a component is registered with `Alpine.data`. `CspTemplatesTest`; the rules are in

@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.webdav;
 
+import com.hnp.filemanagement.file.domain.UploadSpaceException;
 import com.hnp.filemanagement.file.domain.FileLockedException;
 import com.hnp.filemanagement.identity.security.UserDetailsImpl;
 import com.hnp.filemanagement.shared.exception.BusinessException;
@@ -119,7 +120,7 @@ public class WebDavFilter extends OncePerRequestFilter {
             response.setStatus(HttpServletResponse.SC_PRECONDITION_FAILED);
         } catch (QuotaExceededException e) {
             response.setStatus(507);
-        } catch (WebDavScratchStore.ScratchQuotaExceeded e) {
+        } catch (WebDavScratchStore.ScratchQuotaExceeded | UploadSpaceException e) {
             logger.warn("DAV {} refused: {}", method, e.getMessage());
             response.setStatus(507);
         } catch (WebDavService.UploadTooLarge | MaxUploadSizeExceededException e) {

@@ -257,7 +257,7 @@ class ImsDocumentApprovalAndRootFolderTest extends DatabaseSupport {
         assertThat(published.signedFileRef().fileName()).endsWith("-signed.docx");
 
         // 11. Inspect the signed Word (.docx) with Apache POI: original text intact, approval table added, PNG embedded!
-        byte[] signedBytes = documentPort.readRevisionBytes(published.signedFileRef().fileDetailsId(), admin.getId());
+        byte[] signedBytes = documentPort.readControlledRevision(published.signedFileRef().fileDetailsId(), admin.getId(), 25 * 1024 * 1024);
         try (XWPFDocument signedDoc = new XWPFDocument(new ByteArrayInputStream(signedBytes))) {
             assertThat(signedDoc.getAllPictures()).hasSize(1); // approverA's real PNG signature embedded!
             String fullText = signedDoc.getParagraphs().stream().map(p -> p.getText()).reduce("", (a, b) -> a + "\n" + b)
@@ -272,7 +272,7 @@ class ImsDocumentApprovalAndRootFolderTest extends DatabaseSupport {
         }
 
         // Original unsigned draft still has ZERO embedded pictures!
-        byte[] origBytes = documentPort.readRevisionBytes(uploadedV2.getId(), admin.getId());
+        byte[] origBytes = documentPort.readControlledRevision(uploadedV2.getId(), admin.getId(), 25 * 1024 * 1024);
         try (XWPFDocument origDoc = new XWPFDocument(new ByteArrayInputStream(origBytes))) {
             assertThat(origDoc.getAllPictures()).isEmpty();
         }

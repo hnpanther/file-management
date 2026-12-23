@@ -60,8 +60,7 @@ host, and once the backfill is done measure the tables and look at the failures 
 lexicon gate) is wanted.
 
 **Planned for large files** (no release assigned) — [13.21](#1321-large-file-transfers)
-brings bounded-memory transfers to the IMS, watches the temporary disk, then considers resumable uploads for the web
-and API.
+the IMS streams and the temporary disk is watched (done 2026-12-23); what is left is resumable uploads for the web and API.
 
 **Assessed on 2026-12-22**, no code and no release assigned: what the content search still misses and in which order to
 add it ([11.7](#what-the-search-still-misses--117-reviewed-2026-12-22-not-started)), and whether to grow towards
@@ -5752,15 +5751,38 @@ a day, on top of 13.3.
 
 ### 13.21 Large file transfers
 
-**Planned; smaller than when it was written** (looked at again 2026-12-23). The pages, v1, v2, S3 and - since the review
-of `feat/document-store` - the network drive write an upload to a temporary file as it arrives, with no database
-connection held, and store it from there. What still holds a whole file in memory is **the IMS**: its forms
-(`ImsUploads.bytesOf`), its downloads and what it stores (`ImsDocumentPort` passes `byte[]`). A Java byte array ends at
-2 GiB, and a few people at once with files of hundreds of megabytes would fill the heap long before. Until this is done, a
-limit for the IMS alone ([13.22](#1322-upload-size-limits-by-channel--done-2026-12-23)) is the protection.
+**Parts 1 to 4 done 2026-12-23; resumable uploads (part 5) not started.** How it works now is
+[arch.md](arch.md#receiving-a-file), what an operator sets [deployment.md](deployment.md#large-uploads).
+
+* **The IMS streams**: `ImsContent` in, a `Resource` out; what POI works on is bounded at 25 MB, packed or unpacked. Its
+  downloads take ranges now and are recorded like every other's.
+* **The temporary disk is watched**: `UploadSpace`, `UploadSpaceFilter`, `UploadTempFiles`; `UploadSpaceTest` and
+  `UploadSpaceWebTest` (every way in on a full disk, one refused beside one arriving, an upload cut off).
+* **Tried with real sizes**: `LargeFileScaleTest` (`-Pscale`), across 2 and 4 GiB and up to 5 GiB.
+  With a heap of 800 MB for the server and the client together, temporary directory and storage on one SSD, the time until
+  the file is stored:
+
+  | | Size | Time | Speed | Heap in use after it |
+  |---|---|---|---|---|
+  | IMS document, upload | 5 GiB | 153 s | 35 MB/s | 245 MB |
+  | IMS document, download | 5 GiB | 31 s | 171 MB/s | 150 MB |
+  | S3, in parts of 512 MiB | 5 GiB | 198 s | 27 MB/s | 246 MB |
+  | v1, v2 and the drive at once | 3 x 2 GiB | 133 s | 48 MB/s | 389 MB |
+  | v2, a new version | 4 GiB | 118 s | 36 MB/s | 373 MB |
+  | written to an object store (SeaweedFS) | 2 GiB | 71 s | 30 MB/s | 191 MB |
+
+  Every checksum is the one of the bytes sent, and no database connection is held while a file arrives or is downloaded.
+* **What it found**: issues [146](issues.md#146-of-the-first-files-sent-to-a-new-folder-at-the-same-time-all-but-one-failed--s2),
+  [147](issues.md#147-a-client-that-asked-before-sending-never-read-the-refusal--s3) and
+  [148](issues.md#148-completing-a-large-s3-upload-outlasted-the-client-which-was-told-the-upload-did-not-exist--s2), all fixed.
+
+**Left**: part 5; by hand, a file of several gigabytes from Windows Explorer and Office through the real proxy; a disk that
+fills for a reason outside the application. The import of people from Excel is bounded since
+([issue 145](issues.md#145-the-import-of-people-from-excel-reads-the-whole-workbook-into-memory--s3)).
+As it was planned:
 
 1. **Share the existing upload infrastructure** - *done for the drive*: `SpooledRequestBody` for its PUT, streams for COPY,
-   MOVE and Office's temporary files. Left: a test at the sizes below, since none has been above a few megabytes.
+   MOVE and Office's temporary files. Its test at the sizes below: done.
 2. **Keep the network transfer outside the database transaction.** Check authorization and declared
    length first. Stream to private temporary storage with a bounded buffer and a 64-bit byte counter,
    enforcing the limit even without a reliable Content-Length. Before commit, recheck permissions,

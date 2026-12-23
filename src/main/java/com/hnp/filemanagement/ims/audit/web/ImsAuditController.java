@@ -32,7 +32,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.List;
@@ -324,7 +323,7 @@ public class ImsAuditController {
             if (evidenceFile != null && !evidenceFile.isEmpty()) {
                 ImsDocumentPort.StoredDocument stored = auditService.uploadSessionEvidence(
                         sessionExternalId, evidenceFile.getOriginalFilename(), evidenceFile.getContentType(),
-                        uploads.bytesOf(evidenceFile), purpose, rawReference, note, principal.getId());
+                        uploads.contentOf(evidenceFile), purpose, rawReference, note, principal.getId());
                 linkService.linkDocument(ImsAuditService.SUBJECT_SESSION, s.id(),
                         stored.fileInfoId(), stored.fileDetailsId(), purpose, rawReference, note, principal.getId());
             } else {
@@ -332,7 +331,7 @@ public class ImsAuditController {
                         purpose, rawReference, note, principal.getId());
             }
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.audit.linkAdded"));
-        } catch (IOException | RuntimeException e) {
+        } catch (RuntimeException e) {
             flash.addFlashAttribute("imsError", messages.error(e));
         }
         return "redirect:/ims/audits/sessions/" + sessionExternalId;

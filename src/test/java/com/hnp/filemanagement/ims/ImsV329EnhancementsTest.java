@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.ims;
 
+import com.hnp.filemanagement.ims.port.ImsContent;
 import com.hnp.filemanagement.file.persistence.FileInfoRepository;
 import com.hnp.filemanagement.folder.domain.Folder;
 import com.hnp.filemanagement.folder.persistence.FolderRepository;
@@ -127,7 +128,7 @@ class ImsV329EnhancementsTest extends DatabaseSupport {
         // Without IMS root folder configured, creating a document without explicit folder fails with clear code
         assertThatThrownBy(() -> documentService.createWithUpload(
                 "WI", null, "سند بدون پوشه", eng.id(), "draft.docx",
-                DocxTemplateEngine.DOCX_CONTENT_TYPE, sampleDocx("بدون پوشه"), 12,
+                DocxTemplateEngine.DOCX_CONTENT_TYPE, ImsContent.of(sampleDocx("بدون پوشه")), 12,
                 ImsConfidentiality.ORDINARY, admin.getId()))
                 .isInstanceOf(InvalidDataException.class)
                 .satisfies(ex -> assertThat(((InvalidDataException) ex).getMessageCode())
@@ -171,13 +172,13 @@ class ImsV329EnhancementsTest extends DatabaseSupport {
         appSettingService.createAndSelectImsRootFolder("IMS_LINK_" + suffix, actor);
         var unit = orgUnitService.create("LINK" + suffix, "Unit " + suffix, null, actor);
         var source = documentService.createWithUpload("PR", null, "Source", unit.id(), "original.docx",
-                DocxTemplateEngine.DOCX_CONTENT_TYPE, sampleDocx("original"), 12, ImsConfidentiality.ORDINARY, actor);
+                DocxTemplateEngine.DOCX_CONTENT_TYPE, ImsContent.of(sampleDocx("original")), 12, ImsConfidentiality.ORDINARY, actor);
         var original = documentService.listRevisions(source.externalId(), actor).getFirst().fileRef();
         var linked = documentService.create("WI", null, "Linked", unit.id(), null, original.fileInfoId(),
                 original.fileDetailsId(), 12, ImsConfidentiality.ORDINARY, actor);
         var revision = documentService.listRevisions(linked.externalId(), actor).getFirst();
         documentService.updateDraftRevisionWithUpload(linked.externalId(), revision.externalId(), null,
-                "replacement.docx", DocxTemplateEngine.DOCX_CONTENT_TYPE, sampleDocx("new"), "Update", actor);
+                "replacement.docx", DocxTemplateEngine.DOCX_CONTENT_TYPE, ImsContent.of(sampleDocx("new")), "Update", actor);
         var after = documentService.listRevisions(source.externalId(), actor).getFirst().fileRef();
         assertThat(after.accessible()).isTrue();
         assertThat(after.fileDetailsId()).isEqualTo(original.fileDetailsId());
@@ -192,14 +193,14 @@ class ImsV329EnhancementsTest extends DatabaseSupport {
         appSettingService.createAndSelectImsRootFolder("IMS_SHARED_" + suffix, actor);
         var unit = orgUnitService.create("SRC" + suffix, "Unit " + suffix, null, actor);
         var source = documentService.createWithUpload("PR", null, "Source", unit.id(), "original.docx",
-                DocxTemplateEngine.DOCX_CONTENT_TYPE, sampleDocx("original"), 12, ImsConfidentiality.ORDINARY, actor);
+                DocxTemplateEngine.DOCX_CONTENT_TYPE, ImsContent.of(sampleDocx("original")), 12, ImsConfidentiality.ORDINARY, actor);
         var rev = documentService.listRevisions(source.externalId(), actor).getFirst();
         var original = rev.fileRef();
         documentService.create("WI", null, "Linked", unit.id(), null, original.fileInfoId(),
                 original.fileDetailsId(), 12, ImsConfidentiality.ORDINARY, actor);
         assertThatThrownBy(() -> documentService.updateDraftRevisionWithUpload(source.externalId(),
                 rev.externalId(), null, "changed.docx", DocxTemplateEngine.DOCX_CONTENT_TYPE,
-                sampleDocx("changed"), "Change", actor)).isInstanceOf(DuplicateResourceException.class);
+                ImsContent.of(sampleDocx("changed")), "Change", actor)).isInstanceOf(DuplicateResourceException.class);
         var file = fileInfoRepository.findByIdWithFolderAndCreator(original.fileInfoId()).orElseThrow();
         assertThat(file.getFolder().getPath()).doesNotStartWith("/0/");
         assertThat(file.getLastVersion()).isEqualTo(original.version());
@@ -225,7 +226,7 @@ class ImsV329EnhancementsTest extends DatabaseSupport {
         // Upload draft directly -> stored in unit folder with search_hidden = true
         ImsControlledDocumentService.ControlledDocumentDTO doc = documentService.createWithUpload(
                 "PR", null, "روش اجرایی مخفی در پیش‌نویس", qa.id(),
-                "secret-draft.docx", DocxTemplateEngine.DOCX_CONTENT_TYPE, sampleDocx("نسخه ۱"),
+                "secret-draft.docx", DocxTemplateEngine.DOCX_CONTENT_TYPE, ImsContent.of(sampleDocx("نسخه ۱")),
                 12, ImsConfidentiality.ORDINARY, admin.getId());
 
         String codeKey = SearchKey.forSearch(doc.code());
@@ -236,7 +237,7 @@ class ImsV329EnhancementsTest extends DatabaseSupport {
         Integer oldFileInfoId = rev1.fileRef().fileInfoId();
         documentService.updateDraftRevisionWithUpload(
                 doc.externalId(), rev1.externalId(), "روش اجرایی ویرایش‌شده",
-                "updated-draft.docx", DocxTemplateEngine.DOCX_CONTENT_TYPE, sampleDocx("نسخه ۲"),
+                "updated-draft.docx", DocxTemplateEngine.DOCX_CONTENT_TYPE, ImsContent.of(sampleDocx("نسخه ۲")),
                 "جایگزینی فایل پیش‌نویس اولیه", admin.getId());
 
         // Old draft file is now in the Recycle Bin (/0/...)
@@ -261,7 +262,7 @@ class ImsV329EnhancementsTest extends DatabaseSupport {
 
         ImsControlledDocumentService.ControlledDocumentDTO doc = documentService.createWithUpload(
                 "WI", null, "دستورالعمل چندمرحله‌ای", mnt.id(),
-                "multi-stage.docx", DocxTemplateEngine.DOCX_CONTENT_TYPE, sampleDocx("چندمرحله‌ای"),
+                "multi-stage.docx", DocxTemplateEngine.DOCX_CONTENT_TYPE, ImsContent.of(sampleDocx("چندمرحله‌ای")),
                 12, ImsConfidentiality.ORDINARY, admin.getId());
         ImsControlledDocumentService.RevisionDTO rev = documentService.listRevisions(doc.externalId(), admin.getId()).getFirst();
 
@@ -335,7 +336,7 @@ class ImsV329EnhancementsTest extends DatabaseSupport {
         ImsControlledDocumentService.ControlledDocumentDTO legacy = documentService.registerLegacyEffectiveDocument(
                 "PR", legacyCode, "روش اجرایی ارزیابی عملکرد", hr.id(), "Rev-03",
                 LocalDate.of(2025, 3, 21), 12, ImsConfidentiality.ORDINARY,
-                "legacy-hr.docx", DocxTemplateEngine.DOCX_CONTENT_TYPE, sampleDocx("سند قدیمی"), admin.getId());
+                "legacy-hr.docx", DocxTemplateEngine.DOCX_CONTENT_TYPE, ImsContent.of(sampleDocx("سند قدیمی")), admin.getId());
         assertThat(legacy.status()).isEqualTo("ACTIVE");
         assertThat(legacy.effectiveRevisionLabel()).isEqualTo("Rev-03");
 
@@ -387,7 +388,7 @@ class ImsV329EnhancementsTest extends DatabaseSupport {
                 prog.externalId(), "جلسه منابع انسانی", hr.id(), admin.getId(), null, null, "خلاصه", admin.getId());
         ImsDocumentPort.StoredDocument evidence = auditService.uploadSessionEvidence(
                 session.externalId(), "checklist.docx", DocxTemplateEngine.DOCX_CONTENT_TYPE,
-                sampleDocx("شاهد ممیزی"), "EVIDENCE", null, "چک‌لیست تکمیل‌شده", admin.getId());
+                ImsContent.of(sampleDocx("شاهد ممیزی")), "EVIDENCE", null, "چک‌لیست تکمیل‌شده", admin.getId());
         assertThat(evidence.fileInfoId()).isPositive();
         Folder hrFolder = folderRepository.findByParentIdAndNameIgnoreCase(imsRootId, "منابع انسانی_" + suffix).orElseThrow();
         assertThat(folderRepository.findByParentIdAndNameIgnoreCase(hrFolder.getId(), "Audits")).isPresent();

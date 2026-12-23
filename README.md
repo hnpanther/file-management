@@ -207,7 +207,8 @@ database **and** `base-dir` together.
 | `filemanagement.time-zone` | `Asia/Tehran` | the zone the pages show times in (`FILEMANAGEMENT_TIME_ZONE`); the database stores instants, and the server's own zone is never used |
 | `spring.servlet.multipart.max-file-size` | `20MB` | per-file upload cap (`FILEMANAGEMENT_UPLOAD_MAX_FILE_SIZE`, e.g. `1GB`); above it a 413. Uploads stream, so memory does not grow with it - see [deployment.md, Large uploads](docs/deployment.md#large-uploads) |
 | `spring.servlet.multipart.max-request-size` | `21MB` | per-request cap (`FILEMANAGEMENT_UPLOAD_MAX_REQUEST_SIZE`), a little above the file cap |
-| `spring.servlet.multipart.location` | *(Tomcat's)* | where an upload is written while it arrives (`FILEMANAGEMENT_UPLOAD_TEMP_DIR`) |
+| `spring.servlet.multipart.location` | `./TempFiles/upload_temp/` | where an upload is written while it arrives (`FILEMANAGEMENT_UPLOAD_TEMP_DIR`) |
+| `filemanagement.upload.temp-min-free` | `500MB` | what uploads leave free on that disk (`FILEMANAGEMENT_UPLOAD_TEMP_MIN_FREE`); past it an upload is refused, to be tried again later |
 | `filemanagement.default.page-size` | `30` | rows per page in list views (at most 200) |
 | `filemanagement.folder-access.enabled` | `false` | whether a person's folder grants are enforced as well as their permissions (API keys are always scoped) |
 | `filemanagement.folders.max-depth` | `6` | how deep the tree may go below `Home` |

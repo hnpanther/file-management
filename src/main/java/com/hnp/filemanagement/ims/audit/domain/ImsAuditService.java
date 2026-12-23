@@ -18,6 +18,7 @@ import com.hnp.filemanagement.ims.core.persistence.ImsListQuery;
 import com.hnp.filemanagement.ims.core.web.ImsPagination.PageSlice;
 import com.hnp.filemanagement.ims.document.domain.DocxTemplateEngine;
 import com.hnp.filemanagement.ims.port.ImsAuditPort;
+import com.hnp.filemanagement.ims.port.ImsContent;
 import com.hnp.filemanagement.ims.port.ImsDocumentPort;
 import com.hnp.filemanagement.ims.port.ImsIdentityPort;
 import com.hnp.filemanagement.notification.domain.NotificationKind;
@@ -663,10 +664,10 @@ public class ImsAuditService {
      */
     @Transactional
     public ImsDocumentPort.StoredDocument uploadSessionEvidence(String sessionExternalId, String fileName,
-                                                                String contentType, byte[] bytes,
+                                                                String contentType, ImsContent content,
                                                                 String purpose, String rawReference,
                                                                 String note, int principalId) {
-        if (bytes == null || bytes.length == 0 || fileName == null || fileName.isBlank()) {
+        if (ImsContent.isMissing(content) || fileName == null || fileName.isBlank()) {
             throw new InvalidDataException("evidence file is required", "ims.document.error.fileRequired");
         }
         ImsAuditSession s = requireWritableSession(sessionExternalId, principalId);
@@ -675,7 +676,7 @@ public class ImsAuditService {
         String cleanFileName = s.getCode() + "-" + fileName.trim().replaceAll("[\\\\/:*?\"<>|]", "-");
         String safeType = (contentType == null || contentType.isBlank()) ? "application/octet-stream" : contentType;
         ImsDocumentPort.StoredDocument stored = documentPort.storeUploadedFile(
-                folderId, cleanFileName, safeType, bytes,
+                folderId, cleanFileName, safeType, content,
                 "مستند شواهد ممیزی " + s.getCode() + (note != null && !note.isBlank() ? " — " + note.trim() : ""),
                 principalId);
         eventService.record(SUBJECT_SESSION, s.getId(), "UPLOAD_EVIDENCE", s.getStatus(), s.getStatus(),

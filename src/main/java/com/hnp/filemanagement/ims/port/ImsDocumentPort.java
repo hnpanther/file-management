@@ -1,5 +1,7 @@
 package com.hnp.filemanagement.ims.port;
 
+import org.springframework.core.io.Resource;
+
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -36,8 +38,8 @@ public interface ImsDocumentPort {
     /** Result of storing a generated document (e.g., filled Word template or issued audit report) in DMS. */
     record StoredDocument(int fileInfoId, int fileDetailsId, String fileName, int version) {}
 
-    /** Downloaded bytes and metadata for an IMS controlled document revision. */
-    record DownloadedDocument(String fileName, String contentType, byte[] bytes) {}
+    /** A controlled document revision to send: its bytes are read from the storage as they go out. */
+    record DownloadedDocument(String fileName, String contentType, Resource content) {}
 
     /**
      * Verifies that the given file (and optional revision belonging to it) exists and is readable by
@@ -67,9 +69,6 @@ public interface ImsDocumentPort {
     /** {@link #resolveForViewer} for every file of a page at once. */
     Map<FileKey, DocumentRef> resolveForViewer(Collection<FileKey> files, int principalId);
 
-    /** Reads raw bytes of a stored revision (e.g., a {@code .docx} Word template) with read-access check. */
-    byte[] readRevisionBytes(int fileDetailsId, int principalId);
-
     /**
      * Downloads a controlled document revision after IMS scope has already been verified. If the file
      * is stored inside the configured IMS root folder, IMS scope authorizes the download; otherwise
@@ -79,9 +78,11 @@ public interface ImsDocumentPort {
 
     /**
      * The same bytes under the same rule as {@link #downloadControlledRevision}, for the application's own use - to
-     * stamp or to fill. Nobody received the file, so no download is recorded.
+     * stamp or to fill, which needs them whole. Nobody received the file, so no download is recorded.
+     *
+     * @param maxBytes the most the caller can work on; a larger file is refused, not read
      */
-    byte[] readControlledRevision(int fileDetailsId, int principalId);
+    byte[] readControlledRevision(int fileDetailsId, int principalId, int maxBytes);
 
     /**
      * Stores a newly generated file (or adds a new version if a file with the same base name already
@@ -99,7 +100,7 @@ public interface ImsDocumentPort {
      * held to the size the IMS takes.
      */
     StoredDocument storeUploadedFile(int folderId, String fileNameWithExt, String contentType,
-                                     byte[] content, String description, int principalId);
+                                     ImsContent content, String description, int principalId);
 
     /** Stores a file in DMS with explicit control over whether it is hidden from DMS search while DRAFT. */
     StoredDocument storeGeneratedFile(int folderId, String fileNameWithExt, String contentType,
@@ -109,7 +110,7 @@ public interface ImsDocumentPort {
     void setFileSearchHidden(int fileInfoId, boolean hidden);
 
     /** A draft upload creates a file, never a new version of an unrelated file with the same name. */
-    StoredDocument storeNewDraft(int folderId, String name, String contentType, byte[] bytes,
+    StoredDocument storeNewDraft(int folderId, String name, String contentType, ImsContent content,
                                  String description, int principalId);
 
     /**

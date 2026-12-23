@@ -90,7 +90,8 @@ Do this **before** the first start.
 | `FILEMANAGEMENT_TIME_ZONE` | `Asia/Tehran` | The zone the pages show times in and the day an API key expires on is read in (2.2.0). Leave it unless the people using the system are elsewhere; the database stores instants and the server's own zone is never used for either. An unknown zone stops the start |
 | **`FILEMANAGEMENT_UPLOAD_MAX_FILE_SIZE`** | `20MB` | **Set it: `1GB`.** The largest file the server takes; everything above it is a 413. The proxy in front must allow as much ([Large uploads](#large-uploads)) |
 | **`FILEMANAGEMENT_UPLOAD_MAX_REQUEST_SIZE`** | `21MB` | **Set it: `1025MB`** - a little above the file cap, for the form's other fields |
-| **`FILEMANAGEMENT_UPLOAD_TEMP_DIR`** | Tomcat's own directory on the **system drive** | **Set it: `D:\MyApp\file-management\upload-tmp`.** Every upload is written here while it arrives; it needs room for all the uploads in flight at once - ten 1 GB uploads, 10 GB. Created at the start if missing |
+| **`FILEMANAGEMENT_UPLOAD_TEMP_DIR`** | `./TempFiles/upload_temp/`, below the working directory | **Set it: `D:\MyApp\file-management\upload-tmp`.** Every upload is written here while it arrives; it needs room for all the uploads in flight at once - ten 1 GB uploads, 10 GB. Created at the start if missing |
+| `FILEMANAGEMENT_UPLOAD_TEMP_MIN_FREE` | `500MB` | What uploads leave free on that disk: an upload that would take it is refused with "try again later" ([Large uploads](#large-uploads)). Raise it when the system or the database shares the disk |
 | `FILEMANAGEMENT_BOOTSTRAP_ADMIN_PASSWORD` (`filemanagement.bootstrap.admin-password`) | *(empty)* | The `Admin` account's password, used once: on the first start against an empty database, when `DataInitializer` creates the account. With nothing set it generates a random password and prints it **once**, at WARN, to the console and to `app_log.log` under `FILEMANAGEMENT_LOG_PATH` - see [finding it](#4-confirm-it-is-actually-up) below. Miss that line and the account is unusable. Changing the variable later changes nothing: the account exists |
 
 > **`FILEMANAGEMENT_BASE_DIR` with or without a trailing separator - both work, since 1.1.0.**
@@ -135,19 +136,20 @@ find it again.
 
 ### Large uploads
 
-The server's cap on one file is **20 MB** unless it is set. Three variables:
+The server's cap on one file is **20 MB** unless it is set. Four variables:
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `FILEMANAGEMENT_UPLOAD_MAX_FILE_SIZE` | `20MB` | the largest file the server takes - `500MB`, `1GB`. The upload policy's per-kind limits sit under it, the ADMIN role may upload up to it, and a v2 `PUT` is bounded by it too. Above it: `413`, with the cap in the answer |
 | `FILEMANAGEMENT_UPLOAD_MAX_REQUEST_SIZE` | `21MB` | the whole request - the file plus the form's other fields, a few hundred bytes; keep it a little above the file cap (`1025MB` for `1GB`) |
-| `FILEMANAGEMENT_UPLOAD_TEMP_DIR` | *(Tomcat's own - below)* | where an upload is written while it arrives |
+| `FILEMANAGEMENT_UPLOAD_TEMP_DIR` | `./TempFiles/upload_temp/` | where an upload is written while it arrives |
+| `FILEMANAGEMENT_UPLOAD_TEMP_MIN_FREE` | `500MB` | what uploads leave free on the disk of that directory |
 
 **A lower limit for one way in** - the web pages, v1, v2, the network drive, S3, the IMS - is set in the application, on
 `/settings/upload`, and holds at once. It can only be lower than `FILEMANAGEMENT_UPLOAD_MAX_FILE_SIZE`; an empty box is
 that cap.
 
-> **Set all three on every installation that takes large files** - production included:
+> **Set the first three on every installation that takes large files** - production included:
 >
 > ```ini
 > FILEMANAGEMENT_UPLOAD_MAX_FILE_SIZE=1GB
@@ -162,30 +164,43 @@ that cap.
 **Memory does not grow with the cap; the temporary directory does.** Nothing holds a file in
 memory: Tomcat writes a form's file part to a temporary file as it arrives (a v2 `PUT` is written
 to the same directory), and the application streams it from there to storage, computing its
-SHA-256 on the way. So the heap stays as it is - a 1 GB upload was verified with a 256 MB heap -
-and the temporary directory needs room for every upload in flight at once: ten simultaneous 1 GB
-uploads need 10 GB there. A finished or refused upload's temporary file is deleted at once.
+SHA-256 on the way - the IMS too, its evidence and controlled documents included. So the heap stays as it is
+(tried with 800 MB: files of 5 GB, and three of 2 GB at once), and the temporary directory needs room for every upload in flight at once: ten simultaneous 1 GB
+uploads need 10 GB there. A finished or refused upload's temporary file is deleted at once. **If the storage is on the
+same disk, an upload needs twice its size for the moment it is copied**: give the temporary directory a disk of its own
+where files are large.
 
-**When `FILEMANAGEMENT_UPLOAD_TEMP_DIR` is not set**, uploads wait in Tomcat's own temporary
-directory, which Spring Boot creates at every start and removes at a clean stop:
+Two things are still worked on in memory and bounded for it: a Word file that is filled, stamped or signed (25 MB,
+packed or unpacked - a larger one is stored and downloaded like any other, and signing it is refused in words), and a
+signature's image (512 KB).
+
+**When the temporary disk has no room**, an upload is refused before it is written, instead of all of them failing
+together on a full disk: what is free, less `FILEMANAGEMENT_UPLOAD_TEMP_MIN_FREE`, less what the uploads in progress have
+yet to write. Beside an upload of theirs in progress, a person's next one may take at most half of the room that is left.
+The person reads a sentence in Persian; v1 and v2 answer `503` with `Retry-After: 60`, S3 `503 ServiceUnavailable`, the
+drive `507`. The log says how it stood:
 
 ```text
-{java.io.tmpdir}\tomcat.8122.{a number}\work\Tomcat\localhost\ROOT
+no temporary room for 5368709120 more bytes in D:\MyApp\file-management\upload-tmp: 6442450944 free, 524288000 kept free, 2147483648 awaited by 2 uploads
 ```
 
-`java.io.tmpdir` is the temporary directory of the account the process runs as. For a Windows
-service under LocalSystem - WinSW's default - that is a folder under `C:\Windows`
-(`C:\Windows\Temp`, or `C:\Windows\system32\config\systemprofile\AppData\Local\Temp`,
-depending on the Windows version): **the system drive**, which a few large uploads can fill. On
-some Linux hosts `/tmp` is in memory (tmpfs). **The start says which directory it is**, in one line
-of `app_log.log`:
+Parts of a multipart S3 upload wait in the same directory until it is completed, and count as used. What a killed
+process left there is removed at the next start and, once it is a day old, by the hour - in the directory that
+`FILEMANAGEMENT_UPLOAD_TEMP_DIR` names, and only the uploads' own files.
+
+**When `FILEMANAGEMENT_UPLOAD_TEMP_DIR` is not set**, it is `TempFiles/upload_temp/` below the directory the service runs
+in (`<workingdirectory>`, `WorkingDirectory=`) - the disk the application is installed on, which may be the system drive or
+the one the database is on. **The start says which directory it is**, in one line of `app_log.log`:
 
 ```text
-uploads are written to C:\Windows\Temp\tomcat.8122.123456\work\Tomcat\localhost\ROOT while they arrive (Tomcat's own directory, because FILEMANAGEMENT_UPLOAD_TEMP_DIR is not set)
 uploads are written to D:\MyApp\file-management\upload-tmp while they arrive (FILEMANAGEMENT_UPLOAD_TEMP_DIR)
 ```
 
-When it is set, the directory is created at the start if it does not exist, and the start stops
+Up to 2.19.0 forms did not follow a relative directory, this default included: Tomcat wrote them below a temporary directory
+of its own, under `java.io.tmpdir` - for a Windows service somewhere in `C:\Windows`, the system drive
+([issue 143](issues.md#143-with-a-relative-temporary-directory-forms-were-written-somewhere-else--s3)).
+
+The directory is created at the start if it does not exist, and the start stops
 with the reason if the service account cannot write to it - rather than the first upload failing.
 It must not be inside `FILEMANAGEMENT_BASE_DIR`, and it is not backed up.
 
@@ -215,9 +230,15 @@ every revision.
   application sees nothing until the end), and `client_body_timeout`, `proxy_send_timeout`,
   `proxy_read_timeout` of several minutes.
 
+**The answer comes after the file is stored, not after its last byte is sent.** The copy from the temporary directory to
+the storage takes some 11 to 16 seconds for a GB on an SSD, and several times that on a hard disk that holds both; a proxy or an
+integration that gives up sooner reports a failure of a file that is then stored. Give both a read timeout for the largest
+file expected. Only an S3 multipart completion tells its client that it is still at work
+(`FILEMANAGEMENT_S3_MULTIPART_KEEP_ALIVE_SECONDS`, 10).
+
 A refused upload is not always the application's 413 page: when the proxy refuses it, the proxy
-answers; and when a file is far above the cap, Tomcat stops reading after a few megabytes and the
-browser may report a reset connection instead. Both mean the same thing - the file is larger than a
+answers; and when a request is above `FILEMANAGEMENT_UPLOAD_MAX_REQUEST_SIZE`, Tomcat reads no more of it than that
+and the browser may report a reset connection instead. Both mean the same thing - the file is larger than a
 limit on the way.
 
 **A download of a large file** streams from storage and honours `Range`, so a client can resume;
@@ -824,6 +845,12 @@ header. If a page misbehaves after the upgrade, `report-only` and a restart give
 
 **The ways in have limits of their own** (`V3.35`, an empty table): nothing changes until one is set on
 `/settings/upload` ([Large uploads](#large-uploads)).
+
+**The temporary disk is watched** (no migration): uploads leave 500 MB of it free, or what
+`FILEMANAGEMENT_UPLOAD_TEMP_MIN_FREE` says. On a disk that has less than that now, **every upload would be refused** -
+look at the free space of the disk that holds `FILEMANAGEMENT_UPLOAD_TEMP_DIR` before the upgrade. Where that is relative,
+or not set, forms are written below the directory the service runs in from now on: they went to
+Tomcat's own temporary directory, on the system drive, before ([issue 143](issues.md#143-with-a-relative-temporary-directory-forms-were-written-somewhere-else--s3)).
 
 ### Upgrading from 2.18.0 to 2.19.0 — webhooks
 

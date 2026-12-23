@@ -12,6 +12,7 @@ import com.hnp.filemanagement.ims.document.persistence.ImsFormSubmissionReposito
 import com.hnp.filemanagement.ims.document.persistence.ImsFormTemplateRepository;
 import com.hnp.filemanagement.ims.document.persistence.ImsFormTemplateVersionRepository;
 import com.hnp.filemanagement.ims.port.ImsAuditPort;
+import com.hnp.filemanagement.ims.port.ImsContent;
 import com.hnp.filemanagement.ims.port.ImsDocumentPort;
 import com.hnp.filemanagement.ims.port.ImsIdentityPort;
 import com.hnp.filemanagement.shared.exception.BusinessException;
@@ -27,6 +28,8 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -310,7 +313,7 @@ public class ImsFormTemplateService {
      */
     @Transactional
     public TemplateVersionDTO attachWordTemplate(String versionExternalId, String originalFileName,
-                                                 byte[] docxBytes, Integer targetFolderOverride, int principalId) {
+                                                 ImsContent content, Integer targetFolderOverride, int principalId) {
         ImsFormTemplateVersion version = requireVersion(versionExternalId);
         if (!"DRAFT".equals(version.getStatus())) {
             throw new BusinessException("cannot modify a published template version; create a new draft version first");
@@ -323,10 +326,10 @@ public class ImsFormTemplateService {
         }
 
         // Validate .docx structure and extract placeholders BEFORE storing bytes.
-        DocxTemplateEngine.ExtractedPlaceholders extracted = docxEngine.extractPlaceholders(docxBytes);
+        DocxTemplateEngine.ExtractedPlaceholders extracted = docxEngine.extractPlaceholders(wordBytesOf(content));
         String safeFileName = template.getTemplateKey() + "-template-v" + version.getVersionNumber() + ".docx";
         ImsDocumentPort.StoredDocument stored = documentPort.storeUploadedFile(
-                folderId, safeFileName, DocxTemplateEngine.DOCX_CONTENT_TYPE, docxBytes,
+                folderId, safeFileName, DocxTemplateEngine.DOCX_CONTENT_TYPE, content,
                 "Word template for " + template.getTitle() + " v" + version.getVersionNumber(), principalId);
 
         version.setDocxFileInfoId(stored.fileInfoId());
@@ -340,6 +343,21 @@ public class ImsFormTemplateService {
                 "UPLOAD WORD TEMPLATE", "Upload .docx template for " + template.getTemplateKey()
                         + " v" + version.getVersionNumber() + " placeholders=" + extracted.fields().size());
         return toVersionDto(version, principalId);
+    }
+
+    /** A Word file is worked on whole, in memory: one larger than the engine opens is not read. */
+    private static byte[] wordBytesOf(ImsContent content) {
+        if (ImsContent.isMissing(content)) {
+            throw new InvalidDataException("no template file", "ims.template.error.invalidDocx");
+        }
+        if (content.size() > DocxTemplateEngine.MAX_BYTES) {
+            throw DocxTemplateEngine.tooLarge();
+        }
+        try (InputStream in = content.open()) {
+            return in.readNBytes(DocxTemplateEngine.MAX_BYTES);
+        } catch (IOException e) {
+            throw new BusinessException("could not read the uploaded template");
+        }
     }
 
     @Transactional
@@ -514,7 +532,8 @@ public class ImsFormTemplateService {
 
         byte[] generatedDocx;
         if (version.getDocxFileDetailsId() != null) {
-            byte[] templateBytes = documentPort.readControlledRevision(version.getDocxFileDetailsId(), principalId);
+            byte[] templateBytes = documentPort.readControlledRevision(
+                    version.getDocxFileDetailsId(), principalId, DocxTemplateEngine.MAX_BYTES);
             generatedDocx = docxEngine.fill(templateBytes, allValues, validatedGroups);
         } else {
             Map<String, String> summaryKv = new LinkedHashMap<>();

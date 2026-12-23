@@ -177,7 +177,8 @@ Your reverse proxy **must** pass through RFC 4918 methods (`OPTIONS`, `PROPFIND`
 `COPY`, `MOVE`, `LOCK`, `UNLOCK`, `GET`, `HEAD`, `PUT`, `DELETE`), forward `X-Forwarded-Proto: https`
 and `Destination`, disable request buffering for large uploads, and match `FILEMANAGEMENT_UPLOAD_MAX_FILE_SIZE`.
 The drive may have a lower limit of its own (`/settings/upload`); a file above it is answered `413`, which Explorer shows
-as a file too large.
+as a file too large. When the server has no temporary room for a file - several large ones arriving at once - it answers
+`507 Insufficient Storage`: try again when they are done ([deployment.md, Large uploads](deployment.md#large-uploads)).
 
 **Nginx:**
 

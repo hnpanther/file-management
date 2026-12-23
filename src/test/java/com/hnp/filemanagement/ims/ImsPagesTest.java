@@ -1,5 +1,7 @@
 package com.hnp.filemanagement.ims;
 
+import com.hnp.filemanagement.shared.exception.InvalidDataException;
+import com.hnp.filemanagement.ims.port.ImsContent;
 import com.hnp.filemanagement.identity.domain.FixedRole;
 import com.hnp.filemanagement.identity.domain.Permission;
 import com.hnp.filemanagement.identity.domain.PermissionEnum;
@@ -39,6 +41,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -67,6 +70,7 @@ class ImsPagesTest extends DatabaseSupport {
     @Autowired private OrgUnitService units;
     @Autowired private ImsControlledDocumentService documents;
     @Autowired private DocxTemplateEngine docx;
+    @Autowired private com.hnp.filemanagement.ims.port.ImsDocumentPort port;
     @Autowired private ImsProgress progress;
     @Autowired private EntityManager entityManager;
     @Autowired private JdbcTemplate jdbc;
@@ -323,6 +327,48 @@ class ImsPagesTest extends DatabaseSupport {
         return sent(form.with(csrf()).with(user(admin)));
     }
 
+    @Test
+    @DisplayName("A Word file that unpacks to more than is worked on in memory is kept and handed out, whole or in part, and not stamped")
+    void largeWordFile() throws Exception {
+        byte[] large = unpackingTo(DocxTemplateEngine.MAX_BYTES + 1);
+        String code = "WI-LARGE-" + TestData.nextSequence();
+        var document = documents.registerLegacyEffectiveDocument("WI", code, "بزرگ", unit, "Rev-01", java.time.LocalDate.now(), 12,
+                com.hnp.filemanagement.ims.core.domain.ImsConfidentiality.ORDINARY, "large.docx",
+                DocxTemplateEngine.DOCX_CONTENT_TYPE, ImsContent.of(large), admin.getId());
+        entityManager.flush();
+        entityManager.clear();
+        String revision = "/ims/documents/" + document.externalId() + "/revisions/" + document.effectiveRevisionExternalId();
+        assertThat(mvc.perform(get(revision + "/download").with(user(admin))).andReturn().getResponse().getContentAsByteArray())
+                .isEqualTo(large);
+        var part = mvc.perform(get(revision + "/download").header("Range", "bytes=10-19").with(user(admin))).andReturn().getResponse();
+        assertThat(part.getStatus()).isEqualTo(206);
+        assertThat(part.getContentAsByteArray()).isEqualTo(java.util.Arrays.copyOfRange(large, 10, 20));
+
+        assertThatThrownBy(() -> documents.generateSignedDocx(document.externalId(), document.effectiveRevisionExternalId(), admin.getId()))
+                .isInstanceOfSatisfying(InvalidDataException.class,
+                        e -> assertThat(e.getMessageCode()).contains("ims.document.error.wordTooLarge"));
+        int file = jdbc.queryForObject("SELECT file_details_id FROM ims_document_revision WHERE external_id = ?", Integer.class,
+                document.effectiveRevisionExternalId());
+        assertThatThrownBy(() -> port.readControlledRevision(file, admin.getId(), large.length - 1)).isInstanceOf(InvalidDataException.class);
+        assertThat(port.readControlledRevision(file, admin.getId(), large.length)).isEqualTo(large);
+    }
+
+    /** A Word file of a few kilobytes that is far larger once it is unpacked. */
+    private byte[] unpackingTo(int bytes) throws java.io.IOException {
+        var out = new java.io.ByteArrayOutputStream();
+        try (var in = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(
+                docx.createSimpleRtlDocx("large", "v1", Map.of("a", "b"), null, null)));
+             var zip = new java.util.zip.ZipOutputStream(out)) {
+            for (var entry = in.getNextEntry(); entry != null; entry = in.getNextEntry()) {
+                zip.putNextEntry(new java.util.zip.ZipEntry(entry.getName()));
+                in.transferTo(zip);
+            }
+            zip.putNextEntry(new java.util.zip.ZipEntry("word/media/image1.bmp"));
+            zip.write(new byte[bytes]);
+        }
+        return out.toByteArray();
+    }
+
     private String send(org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder form) throws Exception {
         return sent(form.with(csrf()).with(user(admin)));
     }
@@ -339,7 +385,7 @@ class ImsPagesTest extends DatabaseSupport {
     private String document(String title) throws Exception {
         byte[] bytes = docx.createSimpleRtlDocx(title, "v1", Map.of("a", "b"), null, null);
         return documents.createWithUpload("WI", null, title, unit, "f" + TestData.nextSequence() + ".docx",
-                DocxTemplateEngine.DOCX_CONTENT_TYPE, bytes, 12,
+                DocxTemplateEngine.DOCX_CONTENT_TYPE, ImsContent.of(bytes), 12,
                 com.hnp.filemanagement.ims.core.domain.ImsConfidentiality.ORDINARY, admin.getId()).externalId();
     }
 

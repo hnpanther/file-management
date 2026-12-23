@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.s3api;
 
+import com.hnp.filemanagement.file.domain.UploadSpaceException;
 import com.hnp.filemanagement.shared.exception.BusinessException;
 import com.hnp.filemanagement.shared.exception.DuplicateResourceException;
 import com.hnp.filemanagement.shared.exception.InvalidDataException;
@@ -94,6 +95,13 @@ public class S3ExceptionHandler {
         return answer(S3Errors.Error.ENTITY_TOO_LARGE, null, request);
     }
 
+    /** {@code 503}: the SDKs and rclone wait and send again by themselves. */
+    @ExceptionHandler(UploadSpaceException.class)
+    ResponseEntity<String> noUploadSpace(UploadSpaceException e, HttpServletRequest request) {
+        logger.warn("S3 {} refused: {}", request.getMethod(), e.getMessage());
+        return answer(S3Errors.Error.SERVICE_UNAVAILABLE, null, request);
+    }
+
     @ExceptionHandler(StorageUnavailableException.class)
     ResponseEntity<String> storage(StorageUnavailableException e, HttpServletRequest request) {
         return answer(S3Errors.Error.SERVICE_UNAVAILABLE, null, request);
@@ -124,7 +132,12 @@ public class S3ExceptionHandler {
     }
 
     private static ResponseEntity<String> answer(S3Errors.Error error, String message, HttpServletRequest request) {
+        if (S3KeepAlive.begun(request)) {
+            // The line logged for the request says 200: that much was sent before it was refused.
+            logger.info("s3 {} {} answered {} in a 200 already begun", request.getMethod(), request.getRequestURI(), error.code());
+        }
         return ResponseEntity.status(error.status()).contentType(MediaType.APPLICATION_XML)
-                .body(S3Errors.body(error, message == null ? error.message() : message, request.getRequestURI()));
+                .body(S3KeepAlive.rest(request,
+                        S3Errors.body(error, message == null ? error.message() : message, request.getRequestURI())));
     }
 }

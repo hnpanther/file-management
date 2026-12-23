@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.ims;
 
+import com.hnp.filemanagement.ims.port.ImsContent;
 import com.hnp.filemanagement.folder.domain.UserHomeService;
 import com.hnp.filemanagement.identity.domain.FixedRole;
 import com.hnp.filemanagement.identity.domain.Permission;
@@ -112,7 +113,7 @@ class ExcelExportImportAndImsCheckTest extends DatabaseSupport {
         byte[] docx = docxTemplateEngine.createSimpleRtlDocx("پیش‌نویس اولیه", "محتوا", Map.of(), null, null);
         ImsControlledDocumentService.ControlledDocumentDTO doc = documentService.createWithUpload(
                 "PR", null, "سند درخواست کدگذاری", unit.id(),
-                "request.docx", DocxTemplateEngine.DOCX_CONTENT_TYPE, docx, 12,
+                "request.docx", DocxTemplateEngine.DOCX_CONTENT_TYPE, ImsContent.of(docx), 12,
                 ImsConfidentiality.ORDINARY, author.getId());
         ImsControlledDocumentService.RevisionDTO rev = documentService.listRevisions(doc.externalId(), author.getId()).getFirst();
         assertThat(rev.status()).isEqualTo("DRAFT");
@@ -160,7 +161,7 @@ class ExcelExportImportAndImsCheckTest extends DatabaseSupport {
         OrgUnitService.OrgUnitDTO unit = orgUnitService.create("XLS" + suffix, "واحد اکسل_" + suffix, null, admin.getId());
         documentService.createWithUpload("WI", null, "سند آزمایشی اکسل", unit.id(),
                 "sample.docx", DocxTemplateEngine.DOCX_CONTENT_TYPE,
-                docxTemplateEngine.createSimpleRtlDocx("اکسل", "متن", Map.of(), null, null),
+                ImsContent.of(docxTemplateEngine.createSimpleRtlDocx("اکسل", "متن", Map.of(), null, null)),
                 12, ImsConfidentiality.ORDINARY, admin.getId());
 
         List<String> exportUrls = List.of(

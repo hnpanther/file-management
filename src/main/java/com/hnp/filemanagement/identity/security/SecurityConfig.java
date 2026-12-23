@@ -1,5 +1,10 @@
 package com.hnp.filemanagement.identity.security;
 
+import com.hnp.filemanagement.file.web.UploadSpace;
+import com.hnp.filemanagement.file.web.UploadSpaceFilter;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.web.csrf.CsrfFilter;
+import org.springframework.util.unit.DataSize;
 import com.hnp.filemanagement.shared.config.FileManagementProperties;
 import com.hnp.filemanagement.shared.web.csp.ContentSecurityPolicy;
 import org.springframework.context.annotation.Bean;
@@ -67,6 +72,8 @@ public class SecurityConfig {
 
     private final boolean activeDirectoryEnabled;
 
+    private final DataSize maxRequestSize;
+
     private final BCryptPasswordEncoder passwordEncoder;
 
     private final UserDetailsService userDetailsService;
@@ -75,7 +82,9 @@ public class SecurityConfig {
 
     public SecurityConfig(BCryptPasswordEncoder passwordEncoder, UserDetailsService userDetailsService,
                           ActiveDirectoryCustomAuthenticationProvider activeDirectoryCustomAuthenticationProvider,
-                          FileManagementProperties properties) {
+                          FileManagementProperties properties,
+                          @Value("${spring.servlet.multipart.max-request-size:21MB}") DataSize maxRequestSize) {
+        this.maxRequestSize = maxRequestSize;
         this.passwordEncoder = passwordEncoder;
         this.userDetailsService = userDetailsService;
         this.activeDirectoryCustomAuthenticationProvider = activeDirectoryCustomAuthenticationProvider;
@@ -119,7 +128,8 @@ public class SecurityConfig {
     public SecurityFilterChain securityFilterChain(HttpSecurity httpSecurity, AuthenticationManager authenticationManager,
                                                    PublicFilesAuthorizationManager publicFilesAccess,
                                                    SessionRegistry sessionRegistry, SignInAudit signInAudit,
-                                                   ContentSecurityPolicy contentSecurityPolicy) throws Exception {
+                                                   ContentSecurityPolicy contentSecurityPolicy,
+                                                   UploadSpace uploadSpace) throws Exception {
         return httpSecurity
                 .authorizeHttpRequests(
                         auth -> {
@@ -204,6 +214,8 @@ public class SecurityConfig {
                                 new LoginUrlAuthenticationEntryPoint("/login"), AnyRequestMatcher.INSTANCE))
                 .authenticationManager(authenticationManager)
                 .addFilterAfter(new ForcePasswordChangeFilter(), AnonymousAuthenticationFilter.class)
+                // Before the CSRF check, which reads a parameter - and with it the server writes the whole form.
+                .addFilterBefore(new UploadSpaceFilter(uploadSpace, maxRequestSize), CsrfFilter.class)
                 .build();
     }
 
@@ -439,7 +451,7 @@ public class SecurityConfig {
     @Bean
     @Order(1)
     public SecurityFilterChain apiSecurityFilterChain(HttpSecurity httpSecurity, ApiKeyService apiKeyService,
-                                                      SignInAudit signInAudit) throws Exception {
+                                                      SignInAudit signInAudit, UploadSpace uploadSpace) throws Exception {
         return httpSecurity
                 .securityMatcher("/api/**")
                 .csrf(csrf -> csrf.disable())
@@ -451,6 +463,7 @@ public class SecurityConfig {
                 // credential and a bad one get the same 401, from the entry point below.
                 .addFilterBefore(new ApiKeyAuthenticationFilter(apiKeyService, signInAudit),
                         BasicAuthenticationFilter.class)
+                .addFilterAfter(new UploadSpaceFilter(uploadSpace, maxRequestSize), AuthorizationFilter.class)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .exceptionHandling(exception -> exception

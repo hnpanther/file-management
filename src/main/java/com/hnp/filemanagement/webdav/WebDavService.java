@@ -21,7 +21,7 @@ import com.hnp.filemanagement.file.persistence.FileDetailsRepository;
 import com.hnp.filemanagement.file.persistence.FileInfoRepository;
 import com.hnp.filemanagement.file.web.DownloadAudit;
 import com.hnp.filemanagement.file.web.SpooledRequestBody;
-import com.hnp.filemanagement.file.web.UploadTempDirectory;
+import com.hnp.filemanagement.file.web.UploadSpace;
 import com.hnp.filemanagement.folder.domain.Folder;
 import com.hnp.filemanagement.folder.domain.FolderAccess;
 import com.hnp.filemanagement.folder.domain.FolderAccessService;
@@ -102,7 +102,7 @@ public class WebDavService {
     private final WebDavScratchStore scratchStore;
     private final WebDavProperties properties;
     private final FileLockProperties lockProperties;
-    private final UploadTempDirectory uploadTempDirectory;
+    private final UploadSpace uploadSpace;
     private final Clock clock;
 
     public WebDavService(FolderRepository folderRepository,
@@ -119,7 +119,7 @@ public class WebDavService {
                          WebDavScratchStore scratchStore,
                          WebDavProperties properties,
                          FileLockProperties lockProperties,
-                         UploadTempDirectory uploadTempDirectory,
+                         UploadSpace uploadSpace,
                          Clock clock) {
         this.folderLevels = folderLevels;
         this.uploadPolicy = uploadPolicy;
@@ -135,7 +135,7 @@ public class WebDavService {
         this.scratchStore = scratchStore;
         this.properties = properties;
         this.lockProperties = lockProperties;
-        this.uploadTempDirectory = uploadTempDirectory;
+        this.uploadSpace = uploadSpace;
         this.clock = clock;
     }
 
@@ -253,7 +253,7 @@ public class WebDavService {
     public SpooledRequestBody receive(List<String> segments, InputStream body, long contentLength,
                                       String contentType) throws IOException {
         return SpooledRequestBody.spool(segments.getLast(), contentType, body, contentLength,
-                uploadPolicy.largestBodyBytes(), uploadTempDirectory.path());
+                uploadPolicy.largestBodyBytes(), uploadSpace);
     }
 
     /** Stores a body already received; everything {@link #checkPut} asked is asked again, now with its real size. */

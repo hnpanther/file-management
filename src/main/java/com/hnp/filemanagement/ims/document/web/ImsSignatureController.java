@@ -64,7 +64,8 @@ public class ImsSignatureController {
         featureGuard.requireEnabled();
         globalGeneralLogging.detail("admin upload IMS signature targetUserId=" + targetUserId);
         try {
-            signatureService.saveSignature(targetUserId, displayTitle, uploads.bytesOf(file), principal.getId());
+            signatureService.saveSignature(targetUserId, displayTitle,
+                    uploads.smallBytesOf(file, ImsUserSignatureService.MAX_SIGNATURE_BYTES), principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.signature.saved"));
         } catch (IOException | RuntimeException e) {
             flash.addFlashAttribute("imsError", messages.error(e));

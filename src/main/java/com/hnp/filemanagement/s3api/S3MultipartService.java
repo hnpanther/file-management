@@ -2,7 +2,7 @@ package com.hnp.filemanagement.s3api;
 
 import com.hnp.filemanagement.file.domain.UploadPolicyService;
 import com.hnp.filemanagement.file.domain.UploadRefusedException;
-import com.hnp.filemanagement.file.web.UploadTempDirectory;
+import com.hnp.filemanagement.file.web.UploadSpace;
 import com.hnp.filemanagement.identity.domain.ApiKey;
 import com.hnp.filemanagement.shared.exception.InvalidDataException;
 import org.slf4j.Logger;
@@ -113,18 +113,18 @@ public class S3MultipartService {
     private final S3ObjectService objectService;
     private final S3MultipartRepository repository;
     private final UploadPolicyService uploadPolicyService;
-    private final UploadTempDirectory uploadTempDirectory;
+    private final UploadSpace uploadSpace;
     private final S3MultipartProperties properties;
     private final TransactionTemplate transactions;
     private final Clock clock;
 
     public S3MultipartService(S3ObjectService objectService, S3MultipartRepository repository,
-                              UploadPolicyService uploadPolicyService, UploadTempDirectory uploadTempDirectory,
+                              UploadPolicyService uploadPolicyService, UploadSpace uploadSpace,
                               S3MultipartProperties properties, TransactionTemplate transactions, Clock clock) {
         this.objectService = objectService;
         this.repository = repository;
         this.uploadPolicyService = uploadPolicyService;
-        this.uploadTempDirectory = uploadTempDirectory;
+        this.uploadSpace = uploadSpace;
         this.properties = properties;
         this.transactions = transactions;
         this.clock = clock;
@@ -192,11 +192,12 @@ public class S3MultipartService {
         Files.createDirectories(directory);
         String fileName = partNumber + "-" + Base64.getUrlEncoder().withoutPadding().encodeToString(randomBytes(12)) + ".part";
         Path file = directory.resolve(fileName);
-        try {
+        // Room while it is written; once it is, the disk itself has less.
+        try (UploadSpace.Reservation room = uploadSpace.reserve(declaredLength)) {
             MessageDigest md5 = md5();
             long size;
             try (InputStream in = new DigestInputStream(body, md5); OutputStream out = Files.newOutputStream(file)) {
-                size = copyAtMost(in, out, upload.maxBytes());
+                size = copyAtMost(in, out, upload.maxBytes(), room);
             }
             byte[] digest = md5.digest();
             if (contentMd5 != null && !contentMd5.isBlank() && !contentMd5.trim().equals(Base64.getEncoder().encodeToString(digest))) {
@@ -220,7 +221,8 @@ public class S3MultipartService {
     }
 
     /** Copies up to {@code max} bytes, refusing the body as soon as it passes it. */
-    private static long copyAtMost(InputStream in, OutputStream out, long max) throws IOException {
+    private static long copyAtMost(InputStream in, OutputStream out, long max,
+                                   UploadSpace.Reservation room) throws IOException {
         byte[] buffer = new byte[BUFFER_BYTES];
         long total = 0;
         int read;
@@ -229,6 +231,7 @@ public class S3MultipartService {
             if (total > max) {
                 throw new MaxUploadSizeExceededException(max);
             }
+            room.written(total);
             out.write(buffer, 0, read);
         }
         return total;
@@ -395,7 +398,7 @@ public class S3MultipartService {
     }
 
     private Path root() {
-        return uploadTempDirectory.path().resolve(DIRECTORY).toAbsolutePath().normalize();
+        return uploadSpace.directory().resolve(DIRECTORY).toAbsolutePath().normalize();
     }
 
     /** An upload's directory - its id checked first, so it is one directory below the root and no other. */

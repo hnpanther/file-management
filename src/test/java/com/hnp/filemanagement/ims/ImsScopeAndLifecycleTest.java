@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.ims;
 
+import com.hnp.filemanagement.ims.port.ImsContent;
 import com.hnp.filemanagement.identity.domain.FixedRole;
 import com.hnp.filemanagement.identity.domain.Permission;
 import com.hnp.filemanagement.identity.domain.PermissionEnum;
@@ -318,7 +319,7 @@ class ImsScopeAndLifecycleTest extends DatabaseSupport {
     @DisplayName("The signed copy names who decided, and reading a file to sign it is nobody's download")
     void signedByWhoDecided() throws Exception {
         var doc = documents.createWithUpload("WI", null, "دستورالعمل", unit.id(), "d.docx", DocxTemplateEngine.DOCX_CONTENT_TYPE,
-                sampleDocx(), 12, ImsConfidentiality.ORDINARY, admin.getId());
+                ImsContent.of(sampleDocx()), 12, ImsConfidentiality.ORDINARY, admin.getId());
         var rev = documents.listRevisions(doc.externalId(), admin.getId()).getFirst();
         documents.sendDraftToImsCheck(doc.externalId(), rev.externalId(), null, admin.getId());
         documents.submitRevisionForReview(doc.externalId(), rev.externalId(), "SEQUENTIAL",
@@ -332,7 +333,7 @@ class ImsScopeAndLifecycleTest extends DatabaseSupport {
         Thread.sleep(1500);
         assertThat(downloads()).isEqualTo(before);
 
-        byte[] signed = documents.downloadRevision(doc.externalId(), rev.externalId(), true, admin.getId()).bytes();
+        byte[] signed = documents.downloadRevision(doc.externalId(), rev.externalId(), true, admin.getId()).content().getContentAsByteArray();
         try (XWPFDocument word = new XWPFDocument(new ByteArrayInputStream(signed))) {
             String table = word.getTables().getLast().getText();
             assertThat(table).contains(admin.getUsername()).doesNotContain(insider.getUsername());
@@ -439,7 +440,7 @@ class ImsScopeAndLifecycleTest extends DatabaseSupport {
 
     private ImsControlledDocumentService.ControlledDocumentDTO published(String title) {
         var doc = documents.createWithUpload("WI", null, title, unit.id(), "d.docx", DocxTemplateEngine.DOCX_CONTENT_TYPE,
-                sampleDocx(), 12, ImsConfidentiality.ORDINARY, admin.getId());
+                ImsContent.of(sampleDocx()), 12, ImsConfidentiality.ORDINARY, admin.getId());
         var rev = documents.listRevisions(doc.externalId(), admin.getId()).getFirst();
         documents.approveRevision(doc.externalId(), rev.externalId(), null, admin.getId());
         documents.publishRevision(doc.externalId(), rev.externalId(), null, admin.getId());

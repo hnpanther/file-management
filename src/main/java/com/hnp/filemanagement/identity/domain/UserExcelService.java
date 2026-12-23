@@ -12,12 +12,15 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.zip.ZipInputStream;
 
 /**
  * Excel ({@code .xlsx}) export for users & roles and bulk Excel user import with downloadable
@@ -44,6 +47,15 @@ public class UserExcelService {
     public record RowError(int rowNumber, String username, String reason) {}
 
     public record ImportResult(int createdCount, int failedCount, List<RowError> errors) {}
+
+    /**
+     * The largest workbook opened, as it is sent and with everything in it unpacked - some 13,000 people
+     * (issue 145). POI holds it whole, in 12 to 20 times that much memory: up to 200 MB.
+     */
+    static final int MAX_BYTES = 10 * 1024 * 1024;
+    private static final int MAX_ENTRIES = 1000;
+    /** One workbook in memory at a time; it takes a second or two, and the people are made after it. */
+    private static final ReentrantLock OPENING = new ReentrantLock();
 
     private static final List<String> IMPORT_HEADERS = List.of(
             "کد پرسنلی",
@@ -143,6 +155,9 @@ public class UserExcelService {
      * Imports users row-by-row from an {@code .xlsx} workbook. Each row runs in its own isolated
      * {@link UserService#createUser} transaction so one invalid or duplicate row never cancels the
      * valid rows around it; every failure is collected with its 1-based Excel row number.
+     *
+     * <p>The workbook is read into its rows and closed before the first person is made: making
+     * thousands takes minutes, and what is opened costs some twenty times its size in memory.
      */
     public ImportResult importUsers(InputStream xlsxStream, int principalId) {
         if (xlsxStream == null) {
@@ -150,36 +165,89 @@ public class UserExcelService {
         }
         int created = 0;
         List<RowError> errors = new ArrayList<>();
-        DataFormatter formatter = new DataFormatter(Locale.ROOT);
+        for (ImportRow row : readRows(xlsxStream)) {
+            try {
+                if (row.refusal() != null) {
+                    throw row.refusal();
+                }
+                userService.createUser(row.user(), principalId);
+                created++;
+            } catch (RuntimeException ex) {
+                errors.add(new RowError(row.number(), row.username(), ex.getMessage()));
+            }
+        }
+        return new ImportResult(created, errors.size(), errors);
+    }
 
-        try (XSSFWorkbook workbook = new XSSFWorkbook(xlsxStream)) {
-            if (workbook.getNumberOfSheets() == 0) {
-                throw new InvalidDataException("Excel workbook has no sheets", "user.import.error.empty");
-            }
-            Sheet sheet = workbook.getSheetAt(0);
-            int lastRow = sheet.getLastRowNum();
-            for (int r = 1; r <= lastRow; r++) {
-                Row row = sheet.getRow(r);
-                if (row == null || isRowBlank(row, formatter)) {
-                    continue;
+    /** A row as it was read: the person it asks for, or why it asks for none. It holds a password, so it prints neither. */
+    private record ImportRow(int number, String username, UserDTO user, RuntimeException refusal) {
+        @Override
+        public String toString() {
+            return "ImportRow#" + number;
+        }
+    }
+
+    private List<ImportRow> readRows(InputStream xlsxStream) {
+        OPENING.lock();
+        try {
+            // One byte more than is taken, never the file: its size is whatever the server's cap lets in.
+            byte[] packed = xlsxStream.readNBytes(MAX_BYTES + 1);
+            requireSmall(packed);
+            List<ImportRow> rows = new ArrayList<>();
+            DataFormatter formatter = new DataFormatter(Locale.ROOT);
+            try (XSSFWorkbook workbook = new XSSFWorkbook(new ByteArrayInputStream(packed))) {
+                if (workbook.getNumberOfSheets() == 0) {
+                    throw new InvalidDataException("Excel workbook has no sheets", "user.import.error.empty");
                 }
-                int excelRowNumber = r + 1;
-                String username = cellText(row, 5, formatter);
-                try {
-                    UserDTO dto = parseRow(row, formatter);
-                    userService.createUser(dto, principalId);
-                    created++;
-                } catch (RuntimeException ex) {
-                    errors.add(new RowError(excelRowNumber, username, ex.getMessage()));
+                Sheet sheet = workbook.getSheetAt(0);
+                int lastRow = sheet.getLastRowNum();
+                for (int r = 1; r <= lastRow; r++) {
+                    Row row = sheet.getRow(r);
+                    if (row == null || isRowBlank(row, formatter)) {
+                        continue;
+                    }
+                    String username = cellText(row, 5, formatter);
+                    try {
+                        rows.add(new ImportRow(r + 1, username, parseRow(row, formatter), null));
+                    } catch (RuntimeException ex) {
+                        rows.add(new ImportRow(r + 1, username, null, ex));
+                    }
                 }
             }
+            return rows;
         } catch (InvalidDataException e) {
             throw e;
         } catch (IOException | RuntimeException e) {
             throw new InvalidDataException("invalid .xlsx Excel file: " + e.getMessage(),
                     "user.import.error.invalidFormat");
+        } finally {
+            OPENING.unlock();
         }
-        return new ImportResult(created, errors.size(), errors);
+    }
+
+    /** Refuses a workbook that is larger than {@link #MAX_BYTES}, as it is or unpacked, before POI opens it. */
+    private static void requireSmall(byte[] packed) throws IOException {
+        long unpacked = 0;
+        int entries = 0;
+        byte[] buffer = new byte[8192];
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(packed))) {
+            while (packed.length <= MAX_BYTES && zip.getNextEntry() != null) {
+                if (++entries > MAX_ENTRIES) {
+                    throw new IOException("more than " + MAX_ENTRIES + " entries");
+                }
+                int read;
+                while (unpacked <= MAX_BYTES && (read = zip.read(buffer)) != -1) {
+                    unpacked += read;
+                }
+                if (unpacked > MAX_BYTES) {
+                    break;
+                }
+            }
+        }
+        if (packed.length > MAX_BYTES || unpacked > MAX_BYTES) {
+            throw new InvalidDataException("Excel file larger than " + MAX_BYTES + " bytes, packed or unpacked",
+                    "user.import.error.tooLarge", MAX_BYTES / (1024 * 1024));
+        }
     }
 
     private UserDTO parseRow(Row row, DataFormatter formatter) {

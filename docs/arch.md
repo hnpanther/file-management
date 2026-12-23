@@ -1188,6 +1188,29 @@ The rules:
   answered `413` (S3's `EntityTooLarge`), a person in words. What the application writes itself - a filled form, a
   stamped or labelled copy - is `GeneratedContent` and no channel's.
 
+### Receiving a file
+
+Every upload is written to the upload temporary directory (`UploadTempDirectory`) as it arrives, with no database
+connection held, and stored from there; none is ever a `byte[]` (roadmap 13.21).
+
+* **Two ways to be written.** A form (the pages, v1, the IMS) by Tomcat, as `upload_*.tmp`, as soon as anything reads a
+  parameter of it - which is in `CsrfFilter`, before any controller. A bare body (a v2 `PUT`, S3, the drive) by the
+  application: `SpooledRequestBody`, an S3 part by `S3MultipartService`. `UploadMultipartConfig` makes both the same directory.
+* **`UploadSpace` says whether there is room**, before a byte is written: what the disk has free, less
+  `filemanagement.upload.temp-min-free`, less what the uploads in progress have yet to write; a person's further upload
+  gets at most half of what is left. A body of unknown length takes its room 32 MB at a time. `UploadSpaceFilter` does it for
+  forms, ahead of `CsrfFilter`; there a form with a file from **nobody signed in** is not written at all but sent to the sign-in
+  page. A refusal is `UploadSpaceException`: a sentence on a page, `503` with `Retry-After` in the APIs, `ServiceUnavailable`
+  in S3, `507` on the drive.
+* **A client that asks first (`Expect: 100-continue`) is answered first**: the go-ahead is sent when the body is read, so a
+  refusal reaches it before it sends anything (`UploadMultipartConfig`).
+* **`UploadTempFiles`** removes what a killed process left, by the names above only, and only from a configured directory.
+* **The storage copy is inside the transaction**: `FileService.store` streams the temporary file to the `BlobStore` and
+  holds one connection (in the IMS the document's lock as well) for as long as that takes - some 11 to 16 seconds for a gigabyte on an SSD. A slow
+  sender holds none.
+* **The IMS passes `ImsContent`** (a size and a stream) through `ImsDocumentPort`, and gets a `Resource` back. Only what
+  POI works on is read whole, by `readControlledRevision(id, person, maxBytes)`, up to `DocxTemplateEngine.MAX_BYTES`.
+
 ### The content security policy
 
 Every page is sent with `Content-Security-Policy` (`shared.web.csp`, roadmap 13.24):

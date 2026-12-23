@@ -1,7 +1,6 @@
 package com.hnp.filemanagement.folder.domain;
 
 import com.hnp.filemanagement.file.domain.FileInfo;
-import com.hnp.filemanagement.identity.domain.User;
 import com.hnp.filemanagement.shared.exception.BusinessException;
 import com.hnp.filemanagement.file.persistence.FileInfoRepository;
 import com.hnp.filemanagement.folder.persistence.FolderRepository;
@@ -10,6 +9,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -47,12 +48,14 @@ public class TagMirrorService {
     private final TagRepository tagRepository;
     private final FileInfoRepository fileInfoRepository;
     private final FolderRepository folderRepository;
+    private final Clock clock;
 
     public TagMirrorService(TagRepository tagRepository, FileInfoRepository fileInfoRepository,
-                            FolderRepository folderRepository) {
+                            FolderRepository folderRepository, Clock clock) {
         this.tagRepository = tagRepository;
         this.fileInfoRepository = fileInfoRepository;
         this.folderRepository = folderRepository;
+        this.clock = clock;
     }
 
     /** Makes this file's tags exactly the ones its folder chain says. */
@@ -160,13 +163,8 @@ public class TagMirrorService {
     }
 
     private Tag newTag(TagGroup group, Folder folder) {
-        Tag tag = new Tag();
-        tag.setGroup(group);
-        tag.setName(folder.getName());
-        tag.setTitle(folder.getDisplayName());
-        tag.setEnabled(1);
-        User creator = folder.getCreatedBy();
-        tag.setCreatedBy(creator);
-        return tagRepository.save(tag);
+        tagRepository.insertUnlessThere(group, folder.getName(), folder.getDisplayName(), Instant.now(clock), folder.getCreatedBy());
+        return tagRepository.findByGroupIdAndNameIgnoreCase(group.getId(), folder.getName())
+                .orElseThrow(() -> new BusinessException("the tag of folder id=" + folder.getId() + " was not made"));
     }
 }

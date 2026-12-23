@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.file.web;
 
+import com.hnp.filemanagement.ims.port.ImsContent;
 import com.hnp.filemanagement.file.domain.UploadChannel;
 import com.hnp.filemanagement.file.domain.UploadChannelLimit;
 import com.hnp.filemanagement.file.domain.UploadPolicyService;
@@ -358,10 +359,10 @@ class UploadChannelLimitTest extends DatabaseSupport {
 
         imsDocuments.requireUploadSize("a.txt", LIMIT);
         assertThatThrownBy(() -> imsDocuments.requireUploadSize("a.txt", LIMIT + 1)).hasMessageContaining("limit");
-        imsDocuments.storeUploadedFile(root, name + "-1.txt", "text/plain", text(LIMIT), "x", owner.getId());
-        assertThatThrownBy(() -> imsDocuments.storeUploadedFile(root, name + "-2.txt", "text/plain", text(LIMIT + 1), "x", owner.getId()))
+        imsDocuments.storeUploadedFile(root, name + "-1.txt", "text/plain", ImsContent.of(text(LIMIT)), "x", owner.getId());
+        assertThatThrownBy(() -> imsDocuments.storeUploadedFile(root, name + "-2.txt", "text/plain", ImsContent.of(text(LIMIT + 1)), "x", owner.getId()))
                 .hasMessageContaining("limit");
-        assertThatThrownBy(() -> imsDocuments.storeNewDraft(root, name + "-3.txt", "text/plain", text(LIMIT + 1), "x", owner.getId()))
+        assertThatThrownBy(() -> imsDocuments.storeNewDraft(root, name + "-3.txt", "text/plain", ImsContent.of(text(LIMIT + 1)), "x", owner.getId()))
                 .hasMessageContaining("limit");
         imsDocuments.storeGeneratedFile(root, name + "-4.txt", "text/plain", text(LIMIT + 1), "x", owner.getId());
         assertThat(jdbc.queryForObject("SELECT count(*) FROM file_info WHERE file_name LIKE ?", Integer.class, name + "%")).isEqualTo(2);

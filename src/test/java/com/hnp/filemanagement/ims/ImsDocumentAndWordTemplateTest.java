@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.ims;
 
+import com.hnp.filemanagement.ims.port.ImsContent;
 import com.hnp.filemanagement.folder.domain.Folder;
 import com.hnp.filemanagement.folder.persistence.FolderRepository;
 import com.hnp.filemanagement.folder.persistence.TagGroupRepository;
@@ -137,7 +138,7 @@ class ImsDocumentAndWordTemplateTest extends DatabaseSupport {
         // Generate starter .docx and upload it back as the version's custom Word template
         byte[] starterDocx = formTemplateService.generateStarterDocx(v1.externalId(), admin.getId());
         var v1WithDocx = formTemplateService.attachWordTemplate(
-                v1.externalId(), "minutes-template.docx", starterDocx, targetFolder.getId(), admin.getId());
+                v1.externalId(), "minutes-template.docx", ImsContent.of(starterDocx), targetFolder.getId(), admin.getId());
         assertThat(v1WithDocx.detectedPlaceholders()).contains("meeting_topic", "meeting_date", "attendee_count");
         assertThat(v1WithDocx.detectedGroups().get("decisions")).containsExactlyInAnyOrder("item", "action");
 
@@ -186,7 +187,7 @@ class ImsDocumentAndWordTemplateTest extends DatabaseSupport {
         assertThat(formTemplateService.listSubmissions(other.getId())).isEmpty();
 
         // Read back the actual generated .docx bytes from DMS storage and verify substituted Persian content!
-        byte[] storedBytes = documentPort.readRevisionBytes(submission.generatedFileRef().fileDetailsId(), admin.getId());
+        byte[] storedBytes = documentPort.readControlledRevision(submission.generatedFileRef().fileDetailsId(), admin.getId(), 25 * 1024 * 1024);
         String documentXml = extractDocumentXml(storedBytes);
         assertThat(documentXml)
                 .contains(submission.submissionCode())
