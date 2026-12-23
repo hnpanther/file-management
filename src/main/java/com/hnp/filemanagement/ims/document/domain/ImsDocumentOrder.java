@@ -1,17 +1,44 @@
 package com.hnp.filemanagement.ims.document.domain;
 
-import com.hnp.filemanagement.ims.document.domain.ImsControlledDocumentService.ControlledDocumentDTO;
-
-import java.text.Collator;
-import java.util.Comparator;
 import java.util.Locale;
 
-/** The order the lists of controlled documents come in: the newest first unless the reader chooses otherwise. */
+/**
+ * The orders a list of controlled documents is read in, each as the {@code ORDER BY} of its query: {@code r} is
+ * the document, {@code e} its revision in force. Every order ends in the id, so that no row is on two pages.
+ */
 public enum ImsDocumentOrder {
 
-    NEWEST, OLDEST, CODE, TITLE;
+    NEWEST("r.created_at DESC, r.id DESC",
+            "e.effective_from DESC NULLS LAST, r.created_at DESC, r.id DESC"),
+    OLDEST("r.created_at, r.id",
+            "e.effective_from NULLS FIRST, r.created_at, r.id"),
+    CODE("r.code COLLATE \"C\", r.id"),
+    /** The Persian alphabet's order, which the code points of پ, چ, ژ and گ are not in. */
+    TITLE("r.title COLLATE \"fa-x-icu\", r.code COLLATE \"C\", r.id");
 
-    /** What a form or a link names it by - {@code newest}, {@code oldest}, {@code code}, {@code title}. */
+    private final String byRegistration;
+    private final String byEffect;
+
+    ImsDocumentOrder(String either) {
+        this(either, either);
+    }
+
+    ImsDocumentOrder(String byRegistration, String byEffect) {
+        this.byRegistration = byRegistration;
+        this.byEffect = byEffect;
+    }
+
+    /** By when a document was registered - the list of every document, whatever its state. */
+    public String byRegistration() {
+        return byRegistration;
+    }
+
+    /** By when the revision in force took effect - the library of approved documents. */
+    public String byEffect() {
+        return byEffect;
+    }
+
+    /** The key in a link and in a message. */
     public String key() {
         return name().toLowerCase(Locale.ROOT);
     }
@@ -24,28 +51,5 @@ public enum ImsDocumentOrder {
             }
         }
         return NEWEST;
-    }
-
-    /** By when a document was registered - the list of every document, whatever its state. */
-    public Comparator<ControlledDocumentDTO> byRegistration() {
-        return order(Comparator.comparing(ControlledDocumentDTO::createdAt).thenComparingInt(ControlledDocumentDTO::id));
-    }
-
-    /** By when the revision in force took effect - the library of approved documents. */
-    public Comparator<ControlledDocumentDTO> byEffect() {
-        return order(Comparator.comparing(ControlledDocumentDTO::effectiveFrom, Comparator.nullsFirst(Comparator.naturalOrder()))
-                .thenComparing(ControlledDocumentDTO::createdAt).thenComparingInt(ControlledDocumentDTO::id));
-    }
-
-    private Comparator<ControlledDocumentDTO> order(Comparator<ControlledDocumentDTO> oldestFirst) {
-        Comparator<ControlledDocumentDTO> byCode = Comparator.comparing(ControlledDocumentDTO::code);
-        return switch (this) {
-            case NEWEST -> oldestFirst.reversed();
-            case OLDEST -> oldestFirst;
-            case CODE -> byCode;
-            // The Persian alphabet's order, which the code points of پ, چ, ژ and گ are not in.
-            case TITLE -> Comparator.comparing(ControlledDocumentDTO::title, Collator.getInstance(Locale.of("fa"))::compare)
-                    .thenComparing(byCode);
-        };
     }
 }

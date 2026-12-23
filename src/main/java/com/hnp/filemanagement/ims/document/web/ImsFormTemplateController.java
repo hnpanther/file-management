@@ -5,7 +5,6 @@ import com.hnp.filemanagement.ims.ImsFeatureGuard;
 import com.hnp.filemanagement.ims.core.domain.ImsExcelExportService;
 import com.hnp.filemanagement.ims.core.web.ImsPagination;
 import com.hnp.filemanagement.ims.document.domain.DocxTemplateEngine;
-import com.hnp.filemanagement.ims.document.domain.ImsControlledDocumentService;
 import com.hnp.filemanagement.ims.document.domain.ImsFormTemplateService;
 import com.hnp.filemanagement.shared.util.ExcelWorkbookBuilder;
 import com.hnp.filemanagement.shared.web.GlobalGeneralLogging;
@@ -47,20 +46,17 @@ public class ImsFormTemplateController {
 
     private final ImsFeatureGuard featureGuard;
     private final ImsFormTemplateService templateService;
-    private final ImsControlledDocumentService controlledDocumentService;
     private final ImsExcelExportService excelExportService;
     private final GlobalGeneralLogging globalGeneralLogging;
     private final UiMessages messages;
 
     public ImsFormTemplateController(ImsFeatureGuard featureGuard,
                                      ImsFormTemplateService templateService,
-                                     ImsControlledDocumentService controlledDocumentService,
                                      ImsExcelExportService excelExportService,
                                      GlobalGeneralLogging globalGeneralLogging,
                                      UiMessages messages) {
         this.featureGuard = featureGuard;
         this.templateService = templateService;
-        this.controlledDocumentService = controlledDocumentService;
         this.excelExportService = excelExportService;
         this.globalGeneralLogging = globalGeneralLogging;
         this.messages = messages;
@@ -91,7 +87,7 @@ public class ImsFormTemplateController {
         model.addAttribute("templates", slice.items());
         model.addAttribute("pageSlice", slice);
         model.addAttribute("q", q == null ? "" : q);
-        model.addAttribute("submissions", templateService.listSubmissions(principal.getId()));
+        model.addAttribute("submissions", templateService.latestSubmissions(principal.getId()));
         model.addAttribute("units", templateService.writableUnits(principal.getId()));
         return "ims/templates-list.html";
     }
@@ -132,7 +128,6 @@ public class ImsFormTemplateController {
         model.addAttribute("versions", versions);
         model.addAttribute("latestVersion", versions.isEmpty() ? null : versions.get(0));
         model.addAttribute("publishedVersion", versions.stream().filter(v -> "PUBLISHED".equals(v.status())).findFirst().orElse(null));
-        model.addAttribute("controlledDocs", controlledDocumentService.listVisible(principal.getId()));
         return "ims/template-detail.html";
     }
 

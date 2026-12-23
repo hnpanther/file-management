@@ -1,88 +1,82 @@
 <!DOCTYPE html>
-<html lang="fa" dir="rtl" xmlns="http://www.w3.org/1999/xhtml" xmlns:th="http://www.thymeleaf.org">
+<html lang="fa" dir="rtl" xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
 <head>
     <th:block th:replace="~{fragments.html :: head-assets}"></th:block>
-    <title th:text="#{nav.ims.settings.standards}">استانداردها و بندها</title>
+    <title th:text="#{nav.ims.settings.standards}"></title>
 </head>
 <body>
 <div th:replace="~{navbar.html :: navbar}"></div>
-<main class="container-fluid app-content workspace-page">
-    <header class="page-header">
-        <div>
-            <div class="page-kicker" th:text="#{nav.section.ims}">سامانه مدیریت یکپارچه (IMS)</div>
-            <h1 th:text="#{nav.ims.settings.standards}">استانداردها، ویرایش‌ها و بندها</h1>
-            <p class="page-description">تعریف استانداردها (ISO 9001، ISO 14001، ISO 45001، ISO 27001)، ویرایش‌های نسخه‌بندی‌شده و بندهای مرجع یافته‌ها.</p>
+<main class="container-fluid app-content workspace-page" x-data="{ panel: '' }">
+    <header class="ims-header">
+        <div><h1 th:text="#{nav.ims.settings.standards}"></h1><p>[[#{ims.ui.standards.hint}]]</p></div>
+        <div class="ims-actions">
+            <button th:unless="${#lists.isEmpty(editions)}" type="button" class="btn btn-primary btn-sm" @click="panel = panel === 'clause' ? '' : 'clause'" :aria-expanded="panel === 'clause'"><i class="bi bi-plus-lg" aria-hidden="true"></i>[[#{ims.ui.clause.new}]]</button>
+            <button th:unless="${#lists.isEmpty(standards)}" type="button" class="btn btn-outline-secondary btn-sm" @click="panel = panel === 'edition' ? '' : 'edition'" :aria-expanded="panel === 'edition'"><i class="bi bi-plus-lg" aria-hidden="true"></i>[[#{ims.ui.edition.new}]]</button>
+            <button type="button" class="btn btn-outline-secondary btn-sm" @click="panel = panel === 'standard' ? '' : 'standard'" :aria-expanded="panel === 'standard'"><i class="bi bi-plus-lg" aria-hidden="true"></i>[[#{ims.ui.standard.new}]]</button>
+            <a th:href="@{/ims/settings/standards/export.xlsx(q=${q})}" class="btn btn-outline-secondary btn-sm"><i class="bi bi-file-earmark-excel" aria-hidden="true"></i><span th:text="#{excel.export}"></span></a>
         </div>
-        <a th:href="@{/ims/settings/standards/export.xlsx(q=${q})}" class="btn btn-outline-secondary btn-sm">
-            <i class="bi bi-file-earmark-excel" aria-hidden="true"></i>
-            <span th:text="#{excel.export}">خروجی اکسل</span>
-        </a>
     </header>
+    <th:block th:replace="~{ims/parts.html :: flash}"></th:block>
 
-    <div th:if="${imsSuccess != null}" class="alert alert-success" role="status" th:text="${imsSuccess}"></div>
-    <div th:if="${imsError != null}" class="alert alert-warning" role="alert" th:text="${imsError}"></div>
+    <section class="ims-panel" x-show="panel === 'clause'" x-cloak>
+        <div th:replace="~{ims/parts.html :: panel-head(#{ims.ui.clause.new}, null)}"></div>
+        <form th:action="@{/ims/settings/standards/clauses}" method="post" class="ims-form">
+            <label class="ims-field"><span class="is-required">[[#{ims.ui.standard}]]</span><select name="editionId" class="form-control" required><option th:each="e : ${editions}" th:value="${e.id()}" th:text="${e.label()}"></option></select></label>
+            <label class="ims-field"><span class="is-required">[[#{ims.ui.clause.code}]]</span><input type="text" name="code" required class="form-control technical" dir="ltr" placeholder="7.5"></label>
+            <label class="ims-field"><span class="is-required">[[#{ims.ui.title}]]</span><input type="text" name="title" required class="form-control"></label>
+            <label class="ims-field is-wide"><span>[[#{ims.ui.note}]]</span><input type="text" name="description" class="form-control"></label>
+            <div class="is-wide"><button type="submit" class="btn btn-primary btn-sm">[[#{ims.ui.save}]]</button></div>
+        </form>
+    </section>
+    <section class="ims-panel" x-show="panel === 'edition'" x-cloak>
+        <div th:replace="~{ims/parts.html :: panel-head(#{ims.ui.edition.new}, null)}"></div>
+        <form th:action="@{/ims/settings/standards/editions}" method="post" class="ims-form">
+            <label class="ims-field"><span class="is-required">[[#{ims.ui.standard}]]</span><select name="standardId" class="form-control" required><option th:each="s : ${standards}" th:value="${s.id()}" th:text="${s.code() + ' — ' + s.title()}"></option></select></label>
+            <label class="ims-field"><span class="is-required">[[#{ims.ui.edition.code}]]</span><input type="text" name="editionCode" required class="form-control technical" dir="ltr" placeholder="2015"></label>
+            <label class="ims-field"><span class="is-required">[[#{ims.ui.title}]]</span><input type="text" name="title" required class="form-control"></label>
+            <div class="is-wide"><button type="submit" class="btn btn-primary btn-sm">[[#{ims.ui.save}]]</button></div>
+        </form>
+    </section>
+    <section class="ims-panel" x-show="panel === 'standard'" x-cloak>
+        <div th:replace="~{ims/parts.html :: panel-head(#{ims.ui.standard.new}, null)}"></div>
+        <form th:action="@{/ims/settings/standards}" method="post" class="ims-form">
+            <label class="ims-field"><span class="is-required">[[#{ims.ui.code}]]</span><input type="text" name="code" required class="form-control technical" dir="ltr" placeholder="ISO 9001"></label>
+            <label class="ims-field"><span class="is-required">[[#{ims.ui.title}]]</span><input type="text" name="title" required class="form-control"></label>
+            <label class="ims-field"><span>[[#{ims.ui.note}]]</span><input type="text" name="description" class="form-control"></label>
+            <div class="is-wide"><button type="submit" class="btn btn-primary btn-sm">[[#{ims.ui.save}]]</button></div>
+        </form>
+    </section>
 
-    <div class="grid grid-cols-1 gap-5 lg:grid-cols-3">
-        <section class="card">
-            <div class="card-body">
-                <h2 class="mb-3 text-base font-semibold">۱. استاندارد جدید</h2>
-                <form th:action="@{/ims/settings/standards}" method="post" class="flex flex-col gap-2">
-                    <input type="text" name="code" required class="form-control technical" dir="ltr" placeholder="ISO 9001">
-                    <input type="text" name="title" required class="form-control" placeholder="سیستم مدیریت کیفیت">
-                    <input type="text" name="description" class="form-control" placeholder="توضیحات (اختیاری)">
-                    <button type="submit" class="btn btn-primary btn-sm">ثبت استاندارد</button>
-                </form>
-                <ul class="mt-4 divide-y divide-ink-100 text-sm">
-                    <li th:each="s : ${standards}" class="py-2">
-                        <b class="technical" dir="ltr" th:text="${s.code()}"></b> — <span th:text="${s.title()}"></span>
-                    </li>
-                </ul>
+    <div class="grid grid-cols-1 items-start gap-5 lg:grid-cols-3">
+        <section class="ims-list lg:col-span-2">
+            <th:block th:replace="~{fragments.html :: ims-search-bar('/ims/settings/standards', ${q}, #{ims.ui.clauses.search})}"></th:block>
+            <th:block th:if="${#lists.isEmpty(clauses)}"><div th:replace="~{ims/parts.html :: empty('bi-list-ol', #{ims.ui.clauses.none})}"></div></th:block>
+            <div th:unless="${#lists.isEmpty(clauses)}" class="overflow-x-auto">
+                <table class="ims-table">
+                    <thead><tr><th>[[#{ims.ui.clause}]]</th><th>[[#{ims.ui.title}]]</th><th class="hidden md:table-cell">[[#{ims.ui.standard}]]</th></tr></thead>
+                    <tbody><tr th:each="c : ${clauses}">
+                        <td><strong class="technical" dir="ltr" th:text="${c.code()}"></strong></td><td th:text="${c.title()}"></td>
+                        <td class="hidden md:table-cell"><th:block th:each="e : ${editions}"><span th:if="${e.id() == c.editionId()}" class="ims-code" th:text="${e.standardCode() + ':' + e.editionCode()}"></span></th:block></td>
+                    </tr></tbody>
+                </table>
             </div>
+            <th:block th:replace="~{fragments.html :: ims-pagination('/ims/settings/standards', ${q}, ${pageSlice})}"></th:block>
         </section>
-
         <section class="card">
             <div class="card-body">
-                <h2 class="mb-3 text-base font-semibold">۲. ویرایش استاندارد</h2>
-                <form th:action="@{/ims/settings/standards/editions}" method="post" class="flex flex-col gap-2">
-                    <select name="standardId" class="form-control" required>
-                        <option th:each="s : ${standards}" th:value="${s.id()}" th:text="${s.code() + ' — ' + s.title()}"></option>
-                    </select>
-                    <input type="text" name="editionCode" required class="form-control technical" dir="ltr" placeholder="2015">
-                    <input type="text" name="title" required class="form-control" placeholder="ویرایش ۲۰۱۵">
-                    <button type="submit" class="btn btn-primary btn-sm">ثبت ویرایش</button>
-                </form>
-                <ul class="mt-4 divide-y divide-ink-100 text-sm">
-                    <li th:each="e : ${editions}" class="py-2" th:text="${e.label()}"></li>
-                </ul>
-            </div>
-        </section>
-
-        <section class="card">
-            <div class="card-body">
-                <h2 class="mb-3 text-base font-semibold">۳. بند استاندارد</h2>
-                <form th:action="@{/ims/settings/standards/clauses}" method="post" class="flex flex-col gap-2">
-                    <select name="editionId" class="form-control" required>
-                        <option th:each="e : ${editions}" th:value="${e.id()}" th:text="${e.label()}"></option>
-                    </select>
-                    <input type="text" name="code" required class="form-control technical" dir="ltr" placeholder="7.5">
-                    <input type="text" name="title" required class="form-control" placeholder="اطلاعات مدون">
-                    <input type="text" name="description" class="form-control" placeholder="شرح بند">
-                    <button type="submit" class="btn btn-primary btn-sm">ثبت بند</button>
-                </form>
-                <div class="mt-4">
-                    <th:block th:replace="~{fragments.html :: ims-search-bar('/ims/settings/standards', ${q}, 'جستجو در بندها...')}"></th:block>
-                </div>
-                <ul class="mt-2 divide-y divide-ink-100 text-xs">
-                    <li th:each="c : ${clauses}" class="py-1.5">
-                        <b class="technical" dir="ltr" th:text="${c.code()}"></b> — <span th:text="${c.title()}"></span>
-                    </li>
-                </ul>
-                <th:block th:replace="~{fragments.html :: ims-pagination('/ims/settings/standards', ${q}, ${pageSlice})}"></th:block>
+                <div class="ims-section-head"><h2>[[#{ims.ui.standards}]]</h2></div>
+                <p th:if="${#lists.isEmpty(standards)}" class="text-sm text-ink-500">[[#{ims.ui.standards.none}]]</p>
+                <ul class="ims-rows"><li th:each="s : ${standards}">
+                    <strong class="technical text-sm" dir="ltr" th:text="${s.code()}"></strong>
+                    <p class="text-sm text-ink-700" th:text="${s.title()}"></p>
+                    <div class="ims-actions mt-1"><th:block th:each="e : ${editions}"><span th:if="${e.standardId() == s.id()}" class="badge" dir="ltr" th:text="${e.editionCode()}"></span></th:block></div>
+                </li></ul>
             </div>
         </section>
     </div>
 </main>
 <th:block th:replace="~{fragments.html :: scripts}"></th:block>
-<script th:src="@{/js/ims-select.js}" defer></script>
+<th:block th:replace="~{ims/parts.html :: scripts}"></th:block>
 </body>
 </html>

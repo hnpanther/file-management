@@ -19,6 +19,7 @@ import com.hnp.filemanagement.shared.exception.DuplicateResourceException;
 import com.hnp.filemanagement.shared.exception.InvalidDataException;
 import com.hnp.filemanagement.shared.exception.ResourceNotFoundException;
 import com.hnp.filemanagement.shared.util.JalaliDate;
+import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
@@ -34,6 +35,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * Versioned Form Builder + Word ({@code .docx}) Template Fill Service (roadmap 8.2, 8.5).
@@ -154,6 +156,12 @@ public class ImsFormTemplateService {
                 .toList();
     }
 
+    public long countTemplates(int principalId) {
+        var visible = scope.readScope(principalId, orgUnitService.mapAll().values());
+        return templateRepository.findAllByOrderByTitleAsc().stream()
+                .filter(t -> visible.allows(t.getOwnerUnitId(), ImsConfidentiality.ORDINARY, false)).count();
+    }
+
     public TemplateDTO getTemplate(String externalId, int principalId) {
         ImsFormTemplate template = requireTemplate(externalId);
         requireUnit(template.getOwnerUnitId(), principalId, false);
@@ -177,13 +185,30 @@ public class ImsFormTemplateService {
     public record SubmissionSummary(String submissionCode, String title, String templateTitle,
                                     int templateVersionNumber, ImsDocumentPort.DocumentRef generatedFileRef) {}
 
+    /** How many of the forms filled in last the templates' page shows; its export has them all. */
+    private static final int LATEST_SUBMISSIONS = 10;
+
+    public List<SubmissionSummary> latestSubmissions(int principalId) {
+        return submissions(principalId, Limit.of(LATEST_SUBMISSIONS));
+    }
+
     public List<SubmissionSummary> listSubmissions(int principalId) {
+        return submissions(principalId, Limit.unlimited());
+    }
+
+    private List<SubmissionSummary> submissions(int principalId, Limit limit) {
         boolean coordinator = identityPort.hasAuthority(principalId, "IMS_COORDINATE");
-        return submissionRepository.summaries(principalId, coordinator).stream()
+        var rows = submissionRepository.summaries(principalId, coordinator, limit);
+        var files = documentPort.resolveForViewer(rows.stream().filter(row -> row.getFileDetailsId() != null)
+                .map(ImsFormTemplateService::generatedFile).collect(Collectors.toSet()), principalId);
+        return rows.stream()
                 .map(row -> new SubmissionSummary(row.getSubmissionCode(), row.getTitle(), row.getTemplateTitle(),
-                        row.getVersionNumber(), row.getFileDetailsId() == null ? null
-                        : documentPort.resolveForViewer(row.getFileInfoId(), row.getFileDetailsId(), principalId)))
+                        row.getVersionNumber(), row.getFileDetailsId() == null ? null : files.get(generatedFile(row))))
                 .toList();
+    }
+
+    private static ImsDocumentPort.FileKey generatedFile(ImsFormSubmissionRepository.Summary row) {
+        return new ImsDocumentPort.FileKey(row.getFileInfoId(), row.getFileDetailsId());
     }
 
     public SubmissionDTO getSubmission(String externalId, int principalId) {

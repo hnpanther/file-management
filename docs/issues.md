@@ -2477,8 +2477,11 @@ refused (`KEY_REQUIRED`) with the name it came with. `LoginLockoutTest`, `SignIn
 (`listVisible`, `listApprovedForViewer`) and the dashboard's figures. The documents and the cases
 are read whole from their tables and the reader's scope applied in Java too, so nothing leaks, and the cost grows with
 every record of every unit. `listRevisions` also resolves its files one revision at a time. It breaks the
-roadmap's rule on lists, and wants page queries with the search in them, and counts for the dashboard. The next thing to
-build: [roadmap 8.24](roadmap.md#824-the-ims-lists-paged-by-the-database--priority-set-2026-12-22-not-started).
+roadmap's rule on lists, and wants page queries with the search in them, and counts for the dashboard.
+
+**Fixed** (2026-12-23), as [roadmap 8.24](roadmap.md#824-the-ims-lists-paged-by-the-database--done-2026-12-23) describes: the scope, the filters, the search, the
+order and the page are in the statement (`ImsListQuery`), the dashboard counts, and a document's revisions resolve their
+files together. `ImsListEquivalenceTest`, `ImsPagesTest`, `ImsListScaleTest`.
 
 ### 132. A request to extend a deadline waits with nobody able to answer it — **S2**
 
@@ -2530,3 +2533,17 @@ document withdrawn. Until a draft can be handed to somebody else: switch the acc
 `SignInRecorder` writes in batches, and PostgreSQL refuses a NUL in a text: one request with such a user name, from
 anybody, and the sign-ins recorded beside it were lost. **Fixed** (2026-12-22): it is taken out before the write.
 `SignInHistoryTest`.
+
+## Found while redoing the pages of the IMS (2026-12-23)
+
+### 139. A CAPA action given to nobody was in nobody's inbox — **S2**
+
+An action may be added without naming who does it. Its task then had no assignee, so no inbox listed it. **Fixed**
+(2026-12-23): it goes to the case's owner. `ImsPagesTest`.
+
+### 140. A role's grant on a unit always covered the units below it — **S2**
+
+The form sent "with the units below" as a checkbox, and the server takes a missing value as yes: with the box
+cleared the role still reached every unit below. **Fixed** (2026-12-23): the form always sends the choice.
+`ImsPagesTest`. A grant made before this may be wider than was meant: look through the list on
+`/ims/settings/org-units`, which says of each whether it covers what is below.

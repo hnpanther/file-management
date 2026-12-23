@@ -35,10 +35,17 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /**
@@ -104,66 +111,92 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
                 throw new InvalidDataException("revision id=" + fileDetailsId + " does not belong to file id=" + fileInfoId);
             }
         }
-        return toAccessibleRef(file, revision);
+        return accessibleRef(file, revision, labelOf(folderService.ancestryOf(file.getFolder())));
     }
 
     @Override
     public DocumentRef resolveForViewer(Integer fileInfoId, Integer fileDetailsId, int principalId) {
-        if (fileInfoId == null && fileDetailsId == null) {
-            return new DocumentRef(null, null, null, null, null, null, false, false);
-        }
-        FileDetails revision = fileDetailsId == null ? null
-                : fileDetailsRepository.findById(fileDetailsId).orElse(null);
-        Integer effectiveFileId = fileInfoId != null ? fileInfoId
-                : (revision != null && revision.getFileInfo() != null ? revision.getFileInfo().getId() : null);
-        if (effectiveFileId == null) {
-            return new DocumentRef(fileInfoId, fileDetailsId, null, null, null, null, false, false);
-        }
-
-        FileInfo file = fileInfoRepository.findByIdWithFolderAndCreator(effectiveFileId).orElse(null);
-        if (file == null) {
-            return new DocumentRef(effectiveFileId, fileDetailsId, null, null, null, null, false, false);
-        }
-        boolean inTrash = file.getFolder() != null && file.getFolder().getPath() != null
-                && file.getFolder().getPath().startsWith(BIN_PREFIX);
-        if (inTrash) {
-            return new DocumentRef(effectiveFileId, fileDetailsId, null, null, null, null, true, false);
-        }
-
-        FolderAccess access = folderAccessService.accessFor(principalId);
-        if (!folderAccessService.allowsRead(access, file)) {
-            // DOC-LINK rule: never disclose filename, folder, or revision metadata to unauthorized readers.
-            return new DocumentRef(effectiveFileId, fileDetailsId, null, null, null, null, false, false);
-        }
-        return toAccessibleRef(file, revision);
+        FileKey key = new FileKey(fileInfoId, fileDetailsId);
+        return resolveForViewer(List.of(key), principalId).get(key);
     }
 
     @Override
     public DocumentRef resolveControlledForViewer(Integer fileInfoId, Integer fileDetailsId, int principalId) {
-        if (fileInfoId == null && fileDetailsId == null) {
-            return new DocumentRef(null, null, null, null, null, null, false, false);
+        FileKey key = new FileKey(fileInfoId, fileDetailsId);
+        return resolveControlledForViewer(List.of(key), principalId).get(key);
+    }
+
+    @Override
+    public Map<FileKey, DocumentRef> resolveForViewer(Collection<FileKey> files, int principalId) {
+        FolderAccess access = folderAccessService.accessFor(principalId);
+        return resolve(files, file -> folderAccessService.allowsRead(access, file));
+    }
+
+    @Override
+    public Map<FileKey, DocumentRef> resolveControlledForViewer(Collection<FileKey> files, int principalId) {
+        String imsRoot = imsRootPath();
+        FolderAccess access = folderAccessService.accessFor(principalId);
+        return resolve(files, file -> isInside(imsRoot, file.getFolder()) || folderAccessService.allowsRead(access, file));
+    }
+
+    /**
+     * What a viewer may be told of each file. A file they may not read, one in the bin and one that is gone are
+     * answered by id alone: never a name, a folder or a version (the DOC-LINK rule).
+     */
+    private Map<FileKey, DocumentRef> resolve(Collection<FileKey> keys, Predicate<FileInfo> readable) {
+        Map<Integer, FileDetails> revisions = fileDetailsRepository.findAllById(keys.stream()
+                        .map(FileKey::fileDetailsId).filter(Objects::nonNull).collect(Collectors.toSet())).stream()
+                .collect(Collectors.toMap(FileDetails::getId, Function.identity()));
+        Map<FileKey, Integer> fileIds = new HashMap<>();
+        for (FileKey key : keys) {
+            FileDetails revision = revisions.get(key.fileDetailsId());
+            Integer fileId = key.fileInfoId() != null || revision == null || revision.getFileInfo() == null
+                    ? key.fileInfoId() : revision.getFileInfo().getId();
+            if (fileId != null) {
+                fileIds.put(key, fileId);
+            }
         }
-        FileDetails revision = fileDetailsId == null ? null
-                : fileDetailsRepository.findById(fileDetailsId).orElse(null);
-        Integer effectiveFileId = fileInfoId != null ? fileInfoId
-                : (revision != null && revision.getFileInfo() != null ? revision.getFileInfo().getId() : null);
-        if (effectiveFileId == null) {
-            return new DocumentRef(fileInfoId, fileDetailsId, null, null, null, null, false, false);
+        Map<Integer, FileInfo> files = new HashMap<>();
+        if (!fileIds.isEmpty()) {
+            fileInfoRepository.findByIdsWithFolderAndCreator(new HashSet<>(fileIds.values()))
+                    .forEach(file -> files.put(file.getId(), file));
         }
-        FileInfo file = fileInfoRepository.findByIdWithFolderAndCreator(effectiveFileId).orElse(null);
-        if (file == null) {
-            return new DocumentRef(effectiveFileId, fileDetailsId, null, null, null, null, false, false);
+        List<FileInfo> shown = files.values().stream().filter(file -> !inBin(file)).filter(readable).toList();
+        Set<Integer> shownIds = shown.stream().map(FileInfo::getId).collect(Collectors.toSet());
+        Map<Integer, String> places = placesOf(shown);
+
+        Map<FileKey, DocumentRef> refs = new HashMap<>();
+        for (FileKey key : keys) {
+            Integer fileId = fileIds.get(key);
+            FileInfo file = files.get(fileId);
+            refs.put(key, shownIds.contains(fileId)
+                    ? accessibleRef(file, revisions.get(key.fileDetailsId()), places.get(file.getFolder().getId()))
+                    : new DocumentRef(fileId, key.fileDetailsId(), null, null, null, null,
+                            file != null && inBin(file), false));
         }
-        boolean inTrash = file.getFolder() != null && file.getFolder().getPath() != null
-                && file.getFolder().getPath().startsWith(BIN_PREFIX);
-        if (inTrash) {
-            return new DocumentRef(effectiveFileId, fileDetailsId, null, null, null, null, true, false);
+        return refs;
+    }
+
+    private static boolean inBin(FileInfo file) {
+        return file.getFolder().getPath().startsWith(BIN_PREFIX);
+    }
+
+    /** Each folder's names from the top, the ancestors of them all read together. */
+    private Map<Integer, String> placesOf(Collection<FileInfo> files) {
+        if (files.isEmpty()) {
+            return Map.of();
         }
-        if (isInsideImsRoot(file.getFolder())
-                || folderAccessService.allowsRead(folderAccessService.accessFor(principalId), file)) {
-            return toAccessibleRef(file, revision);
-        }
-        return new DocumentRef(effectiveFileId, fileDetailsId, null, null, null, null, false, false);
+        Map<Integer, Folder> folders = new HashMap<>();
+        files.forEach(file -> folders.put(file.getFolder().getId(), file.getFolder()));
+        Map<Integer, String> places = new HashMap<>();
+        folderService.ancestryOf(folders.values()).forEach((id, ancestry) -> places.put(id, labelOf(ancestry)));
+        return places;
+    }
+
+    private static String labelOf(List<Folder> ancestry) {
+        return ancestry.stream()
+                .map(a -> a.getDisplayName() != null && !a.getDisplayName().isBlank() ? a.getDisplayName() : a.getName())
+                .collect(Collectors.joining(" / "));
     }
 
     @Override
@@ -335,10 +368,7 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
         if (!folderAccessService.accessFor(principalId).canRead(folder.getPath())) {
             return Optional.empty();
         }
-        String label = folderService.ancestryOf(folder).stream()
-                .map(a -> a.getDisplayName() != null && !a.getDisplayName().isBlank() ? a.getDisplayName() : a.getName())
-                .collect(Collectors.joining(" / "));
-        return Optional.of(label);
+        return Optional.of(labelOf(folderService.ancestryOf(folder)));
     }
 
     @Override
@@ -399,15 +429,16 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
     }
 
     private boolean isInsideImsRoot(Folder folder) {
-        if (folder == null || folder.getPath() == null) {
-            return false;
-        }
-        Optional<Integer> rootId = appSettingService.getImsRootFolderId();
-        if (rootId.isEmpty()) {
-            return false;
-        }
-        Folder root = folderRepository.findById(rootId.get()).orElse(null);
-        return root != null && root.getPath() != null && folder.getPath().startsWith(root.getPath());
+        return isInside(imsRootPath(), folder);
+    }
+
+    /** The path everything the IMS stores is under; null while no folder is chosen for it. */
+    private String imsRootPath() {
+        return appSettingService.getImsRootFolderId().flatMap(folderRepository::findById).map(Folder::getPath).orElse(null);
+    }
+
+    private static boolean isInside(String root, Folder folder) {
+        return root != null && folder != null && folder.getPath() != null && folder.getPath().startsWith(root);
     }
 
     private static String sanitizeSegment(String raw) {
@@ -421,11 +452,7 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
         return s.length() > 120 ? s.substring(0, 120).trim() : s;
     }
 
-    private DocumentRef toAccessibleRef(FileInfo file, FileDetails revision) {
-        String folderPath = file.getFolder() == null ? null
-                : folderService.ancestryOf(file.getFolder()).stream()
-                        .map(a -> a.getDisplayName() != null && !a.getDisplayName().isBlank() ? a.getDisplayName() : a.getName())
-                        .collect(Collectors.joining(" / "));
+    private static DocumentRef accessibleRef(FileInfo file, FileDetails revision, String folderPath) {
         String displayName = revision != null ? revision.getFileName() : file.getFileName();
         Integer version = revision != null ? revision.getVersion() : file.getLastVersion();
         String ext = revision != null ? revision.getFileExtension() : null;

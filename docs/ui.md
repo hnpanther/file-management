@@ -548,6 +548,30 @@ the model so the right tab is open on the first paint. Use it where one record h
 parts that are saved separately; do not use it to split one form, which would post only the
 visible half.
 
+## The pages of the IMS
+
+The sixteen pages under `templates/ims` are made of the same parts (`ims/parts.html`, and `ims-search-bar` and
+`ims-pagination` in `fragments.html`), with the `ims-*` classes of `app.css`. A new page or a change keeps to these:
+
+* **A record's page answers one question first: what is to be done now.** Under the title stand the stages of its way
+  (`progress`, from `ImsProgress`) and one box, "next step" (`next-steps`, from `ImsNextStep`): a sentence, one filled
+  button for the usual way on, and plain ones for the others. The facts, the parts and the history come after it.
+* **A list is tabs, one filter bar and a table.** Each tab is a state with its count. On a phone the
+  columns that can wait are left out (`hidden md:table-cell`), and nothing scrolls sideways.
+* **A form is closed until it is asked for**: a new record in a panel over the list, a rare setting under "more settings"
+  (`ims-more`), and a decision that needs a word - a reason, a date, a person - in a small form at its button
+  (`ims-ask`): one open at a time, closed by Escape or a click elsewhere.
+* **A person, a unit, a document or a file is found by typing** (`ims-select.js`): a `select` of more than eight choices
+  becomes a field that searches, with the arrow keys, Enter and Escape; one with `data-source` asks the server as one
+  types. No field asks for an id. Without JavaScript it is the plain `select`.
+* **A state is a word a person uses**, in a badge whose colour says how it stands; never the constant.
+* **What a person may not do is not offered**, by the same rule the server refuses by - the person who did a task sees no
+  button to verify it.
+* The scripts are `ims-select.js`, `ims-forms.js` (the form designer, the rows of a group) and `ims-approval.js` (the
+  stages of an approval); texts reach them in `data-` attributes, from `messages.properties` (`ims.ui.*`).
+
+`ImsPagesTest` walks through every page as a person does.
+
 ## Legacy compatibility classes
 
 Some templates still contain class names inherited from the old Bootstrap UI, including `btn-block`,

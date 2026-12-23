@@ -41,7 +41,7 @@ class UiResourceTest {
         for (Path template : htmlFiles(TEMPLATES)) {
             String fileName = template.getFileName().toString();
             // Files of fragments only - included by pages, never pages themselves.
-            if (fileName.endsWith("fragments.html") || fileName.equals("navbar.html")) {
+            if (fileName.endsWith("fragments.html") || fileName.equals("navbar.html") || fileName.equals("parts.html")) {
                 continue;
             }
 

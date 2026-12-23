@@ -3,116 +3,95 @@
       xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
 <head>
     <th:block th:replace="~{fragments.html :: head-assets}"></th:block>
-    <title th:text="${programme.code() + ' — ' + programme.title()}">برنامه ممیزی</title>
+    <title th:text="${programme.title()}"></title>
 </head>
 <body>
 <div th:replace="~{navbar.html :: navbar}"></div>
-<main class="container-fluid app-content workspace-page">
-    <header class="page-header">
+<main class="container-fluid app-content workspace-page" x-data="{ panel: '' }">
+    <header class="ims-header">
         <div>
-            <div class="page-kicker technical" dir="ltr" th:text="${programme.code()}"></div>
-            <h1 th:text="${programme.title()}"></h1>
-            <p class="page-description" th:text="${programme.scope()}"></p>
+            <span class="ims-code" th:text="${programme.code()}"></span>
+            <div class="ims-header-title">
+                <h1 th:text="${programme.title()}"></h1>
+                <span th:replace="~{ims/parts.html :: state('programmeState', ${programme.status()})}"></span>
+                <span th:replace="~{ims/parts.html :: level(${programme.confidentiality()})}"></span>
+            </div>
         </div>
-        <div class="flex flex-wrap items-center gap-2">
-            <span class="badge badge-success" th:text="${programme.status()}"></span>
-            <form th:if="${programme.status() == 'DRAFT'}" sec:authorize="hasAuthority('IMS_AUDIT_MANAGE') || hasAuthority('ADMIN')"
-                  th:action="@{/ims/audits/{id}/transition(id=${programme.externalId()})}" method="post" class="inline">
-                <input type="hidden" name="targetStatus" value="SUBMITTED">
-                <button type="submit" class="btn btn-primary btn-sm">ارسال برای تصویب</button>
-            </form>
-            <form th:if="${programme.status() == 'SUBMITTED'}" sec:authorize="hasAuthority('IMS_AUDIT_APPROVE') || hasAuthority('ADMIN')"
-                  th:action="@{/ims/audits/{id}/transition(id=${programme.externalId()})}" method="post" class="inline">
-                <input type="hidden" name="targetStatus" value="APPROVED">
-                <button type="submit" class="btn btn-primary btn-sm">تصویب برنامه</button>
-            </form>
-            <form th:if="${programme.status() == 'APPROVED'}" sec:authorize="hasAuthority('IMS_AUDIT_MANAGE') || hasAuthority('ADMIN')"
-                  th:action="@{/ims/audits/{id}/transition(id=${programme.externalId()})}" method="post" class="inline">
-                <input type="hidden" name="targetStatus" value="IN_PROGRESS">
-                <button type="submit" class="btn btn-primary btn-sm">شروع اجرا</button>
-            </form>
-            <form th:if="${programme.status() == 'IN_PROGRESS'}" sec:authorize="hasAuthority('IMS_AUDIT_MANAGE') || hasAuthority('ADMIN')"
-                  th:action="@{/ims/audits/{id}/transition(id=${programme.externalId()})}" method="post" class="inline">
-                <input type="hidden" name="targetStatus" value="COMPLETED">
-                <button type="submit" class="btn btn-primary btn-sm">خاتمه برنامه</button>
-            </form>
-            <a th:href="@{/ims/audits}" class="btn btn-outline-secondary btn-sm">بازگشت</a>
-        </div>
+        <a th:href="@{/ims/audits}" class="btn btn-outline-secondary btn-sm">[[#{ims.ui.audit.back}]]</a>
     </header>
-
-    <div th:if="${imsSuccess != null}" class="alert alert-success" role="status" th:text="${imsSuccess}"></div>
-    <div th:if="${imsError != null}" class="alert alert-warning" role="alert" th:text="${imsError}"></div>
-
-    <section sec:authorize="hasAuthority('IMS_AUDIT_MANAGE') || hasAuthority('ADMIN')" class="card mb-5">
-        <div class="card-body">
-            <h2 class="mb-3 text-base font-semibold">افزودن جلسه ممیزی</h2>
-            <form th:action="@{/ims/audits/{id}/sessions(id=${programme.externalId()})}" method="post" class="grid grid-cols-1 gap-3 md:grid-cols-3">
-                <input type="text" name="title" required class="form-control" placeholder="عنوان جلسه (مثلاً ممیزی واحد تولید)">
-                <select name="auditedUnitId" class="form-control">
-                    <option value="">— واحد ممیزی‌شده —</option>
-                    <option th:each="u : ${units}" th:value="${u.id()}" th:text="${u.code() + ' — ' + u.name()}"></option>
-                </select>
-                <select name="leadAuditorUserId" class="form-control">
-                    <option th:each="u : ${users}" th:value="${u.id()}" th:text="${'سرممیز: ' + u.displayLabel()}"></option>
-                </select>
-                <select name="standardEditionId" class="form-control">
-                    <option value="">— استاندارد مرجع —</option>
-                    <option th:each="e : ${editions}" th:value="${e.id()}" th:text="${e.label()}"></option>
-                </select>
-                <div>
-                    <th:block th:replace="~{fragments.html :: jalali-date-picker('ses-date', 'plannedDate', '')}"></th:block>
-                </div>
-                <input type="text" name="summary" class="form-control" placeholder="خلاصه / ملاحظات">
-                <div class="md:col-span-3">
-                    <button type="submit" class="btn btn-primary btn-sm">ایجاد جلسه ممیزی</button>
-                </div>
-            </form>
-        </div>
-    </section>
+    <th:block th:replace="~{ims/parts.html :: flash}"></th:block>
 
     <section class="card mb-5">
         <div class="card-body">
-            <h2 class="mb-3 text-base font-semibold">جلسات ممیزی</h2>
-            <p th:if="${#lists.isEmpty(sessions)}" class="text-sm text-ink-500">هنوز جلسه‌ای تعریف نشده است.</p>
+            <ol th:replace="~{ims/parts.html :: progress('PROGRAMME', ${programme.status()})}"></ol>
+            <div class="ims-next mb-5">
+                <h2>[[#{ims.ui.next}]]</h2>
+                <p th:text="${#messages.msgOrNull('ims.hint.programme.' + programme.status())}"></p>
+                <th:block sec:authorize="hasAuthority('IMS_AUDIT_MANAGE') || hasAuthority('IMS_AUDIT_APPROVE') || hasAuthority('ADMIN')">
+                    <div th:replace="~{ims/parts.html :: next-steps(@{/ims/audits/{id}/transition(id=${programme.externalId()})}, ${nextSteps}, 'programme', 'reason')}"></div>
+                </th:block>
+            </div>
+            <dl class="ims-facts">
+                <div><dt>[[#{ims.ui.audit.type}]]</dt><dd th:text="${#messages.msgOrNull('ims.auditType.' + programme.auditType()) ?: programme.auditType()}"></dd></div>
+                <div><dt>[[#{ims.ui.audit.unit}]]</dt><dd th:text="${programme.ownerUnitName()} ?: #{ims.ui.unit.all}"></dd></div>
+                <div><dt>[[#{ims.ui.audit.coordinator}]]</dt><dd th:text="${programme.coordinatorName()}"></dd></div>
+                <div><dt>[[#{ims.ui.audit.period}]]</dt><dd class="ims-date" th:text="${programme.plannedStartDate() == null and programme.plannedEndDate() == null ? programme.jalaliYear()
+                    : (programme.plannedStartDate() != null ? @jalali.format(programme.plannedStartDate()) : '…') + ' – ' + (programme.plannedEndDate() != null ? @jalali.format(programme.plannedEndDate()) : '…')}"></dd></div>
+                <div th:if="${!#strings.isEmpty(programme.scope())}" class="col-span-full"><dt>[[#{ims.ui.audit.scope}]]</dt><dd th:text="${programme.scope()}"></dd></div>
+            </dl>
+        </div>
+    </section>
+
+    <section class="mb-5">
+        <div class="ims-section-head">
+            <h2>[[#{ims.ui.audit.sessions}]]</h2>
+            <button th:unless="${programme.status() == 'COMPLETED' or programme.status() == 'CANCELLED'}"
+                    sec:authorize="hasAuthority('IMS_AUDIT_MANAGE') || hasAuthority('ADMIN')" type="button" class="btn btn-sm btn-outline-secondary"
+                    @click="panel = panel ? '' : 'new'" :aria-expanded="panel === 'new'"><i class="bi bi-plus-lg" aria-hidden="true"></i>[[#{ims.ui.session.new}]]</button>
+        </div>
+        <div th:unless="${programme.status() == 'COMPLETED' or programme.status() == 'CANCELLED'}"
+             sec:authorize="hasAuthority('IMS_AUDIT_MANAGE') || hasAuthority('ADMIN')" class="ims-panel" x-show="panel === 'new'" x-cloak>
+            <div th:replace="~{ims/parts.html :: panel-head(#{ims.ui.session.new}, null)}"></div>
+            <form th:action="@{/ims/audits/{id}/sessions(id=${programme.externalId()})}" method="post" class="ims-form">
+                <label class="ims-field is-wide"><span class="is-required">[[#{ims.ui.title}]]</span><input type="text" name="title" required class="form-control" th:placeholder="#{ims.ui.session.title.example}"></label>
+                <label class="ims-field"><span>[[#{ims.ui.session.unit}]]</span>
+                    <select name="auditedUnitId" class="form-control"><option value="">[[#{ims.ui.unit.all}]]</option>
+                        <th:block th:replace="~{ims/parts.html :: units(${units}, null)}"></th:block></select></label>
+                <label class="ims-field"><span>[[#{ims.ui.session.lead}]]</span>
+                    <select th:replace="~{ims/parts.html :: person('leadAuditorUserId', #{ims.ui.session.lead}, #{ims.ui.me}, false)}"></select></label>
+                <div class="ims-field"><span>[[#{ims.ui.date}]]</span><th:block th:replace="~{fragments.html :: jalali-date-picker('ses-date', 'plannedDate', '')}"></th:block></div>
+                <label class="ims-field"><span>[[#{ims.ui.session.standard}]]</span>
+                    <select name="standardEditionId" class="form-control"><option value="">[[#{ims.ui.none}]]</option>
+                        <option th:each="e : ${editions}" th:value="${e.id()}" th:text="${e.label()}"></option></select></label>
+                <label class="ims-field sm:col-span-2"><span>[[#{ims.ui.note}]]</span><input type="text" name="summary" class="form-control"></label>
+                <div class="is-wide"><button type="submit" class="btn btn-primary btn-sm">[[#{ims.ui.session.save}]]</button></div>
+            </form>
+        </div>
+        <div class="ims-list">
+            <th:block th:if="${#lists.isEmpty(sessions)}"><div th:replace="~{ims/parts.html :: empty('bi-calendar2-week', #{ims.ui.sessions.none})}"></div></th:block>
             <div th:unless="${#lists.isEmpty(sessions)}" class="overflow-x-auto">
-            <table class="table">
-                <thead><tr><th>کد</th><th>عنوان</th><th>واحد</th><th>سرممیز</th><th>یافته‌ها (عدم انطباق)</th><th>وضعیت</th></tr></thead>
-                <tbody>
-                <tr th:each="s : ${sessions}">
-                    <td class="technical" dir="ltr"><a th:href="@{/ims/audits/sessions/{id}(id=${s.externalId()})}" class="font-semibold text-brand-700" th:text="${s.code()}"></a></td>
-                    <td><a th:href="@{/ims/audits/sessions/{id}(id=${s.externalId()})}" th:text="${s.title()}"></a></td>
-                    <td th:text="${s.auditedUnitName() != null ? s.auditedUnitName() : '-'}"></td>
-                    <td th:text="${s.leadAuditorName()}"></td>
-                    <td class="technical" th:text="${s.findingCount() + ' (' + s.nonconformityCount() + ' NC)'}"></td>
-                    <td><span class="badge" th:text="${s.status()}"></span></td>
-                </tr>
-                </tbody>
-            </table>
+                <table class="ims-table">
+                    <thead><tr><th>[[#{ims.ui.session}]]</th><th class="hidden md:table-cell">[[#{ims.ui.session.unit}]]</th><th class="hidden lg:table-cell">[[#{ims.ui.session.lead}]]</th>
+                        <th class="hidden lg:table-cell">[[#{ims.ui.date}]]</th><th class="hidden md:table-cell">[[#{ims.ui.findings}]]</th><th>[[#{ims.ui.state}]]</th></tr></thead>
+                    <tbody>
+                    <tr th:each="s : ${sessions}">
+                        <td class="is-main"><a th:href="@{/ims/audits/sessions/{id}(id=${s.externalId()})}" th:text="${s.title()}"></a><span class="ims-code" th:text="${s.code()}"></span></td>
+                        <td class="hidden md:table-cell" th:text="${s.auditedUnitName()} ?: #{ims.ui.unit.all}"></td>
+                        <td class="hidden lg:table-cell" th:text="${s.leadAuditorName()}"></td>
+                        <td class="hidden lg:table-cell"><span class="ims-date" dir="ltr" th:text="${s.actualDate() != null ? @jalali.format(s.actualDate()) : (s.plannedDate() != null ? @jalali.format(s.plannedDate()) : '—')}"></span></td>
+                        <td class="hidden md:table-cell"><span th:text="${s.findingCount()}"></span>
+                            <span th:if="${s.nonconformityCount() > 0}" class="badge badge-danger ms-1">[[#{ims.ui.findings.nc(${s.nonconformityCount()})}]]</span></td>
+                        <td><span th:replace="~{ims/parts.html :: state('sessionState', ${s.status()})}"></span></td>
+                    </tr>
+                    </tbody>
+                </table>
             </div>
         </div>
     </section>
 
-    <section class="card" th:if="${!#lists.isEmpty(events)}">
-        <div class="card-body">
-            <h2 class="mb-3 text-base font-semibold">تاریخچه غیرقابل تغییر رکورد</h2>
-            <div class="overflow-x-auto">
-            <table class="table table-sm">
-                <thead><tr><th>زمان</th><th>عملیات</th><th>وضعیت</th><th>کاربر</th><th>علت</th></tr></thead>
-                <tbody>
-                <tr th:each="ev : ${events}">
-                    <td class="technical text-xs" dir="ltr" th:text="${@jalali.format(ev.createdAt())}"></td>
-                    <td class="technical text-xs" th:text="${ev.command()}"></td>
-                    <td class="technical text-xs" th:text="${(ev.fromState() != null ? ev.fromState() + ' → ' : '') + ev.toState()}"></td>
-                    <td th:text="${ev.actorName()}"></td>
-                    <td th:text="${ev.reason()}"></td>
-                </tr>
-                </tbody>
-            </table>
-            </div>
-        </div>
-    </section>
+    <details th:replace="~{ims/parts.html :: history(${events}, 'programmeState')}"></details>
 </main>
 <th:block th:replace="~{fragments.html :: scripts}"></th:block>
-<script th:src="@{/js/ims-select.js}" defer></script>
+<th:block th:replace="~{ims/parts.html :: scripts}"></th:block>
 </body>
 </html>

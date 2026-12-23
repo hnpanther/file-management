@@ -9,6 +9,8 @@ import com.hnp.filemanagement.identity.security.UserDetailsServiceImpl;
 import com.hnp.filemanagement.ims.core.domain.OrgUnitService;
 import com.hnp.filemanagement.ims.document.domain.DocxTemplateEngine;
 import com.hnp.filemanagement.ims.document.domain.ImsControlledDocumentService;
+import com.hnp.filemanagement.ims.document.domain.ImsDocumentListService;
+import com.hnp.filemanagement.ims.document.domain.ImsDocumentOrder;
 import com.hnp.filemanagement.ims.document.domain.ImsControlledDocumentService.RevisionDTO;
 import com.hnp.filemanagement.notification.domain.NotificationService;
 import com.hnp.filemanagement.settings.domain.AppSettingService;
@@ -78,6 +80,7 @@ class ImsConcurrentLifecycleTest extends StorageRootSupport {
     @Autowired private AppSettingService settings;
     @Autowired private OrgUnitService units;
     @Autowired private ImsControlledDocumentService documents;
+    @Autowired private ImsDocumentListService lists;
     @Autowired private WorkTaskService tasks;
     @Autowired private NotificationService alerts;
     @Autowired private DocxTemplateEngine word;
@@ -244,10 +247,10 @@ class ImsConcurrentLifecycleTest extends StorageRootSupport {
         RevisionDTO successor = revision();
         assertThat(successor.revisionNumber()).isEqualTo(2);
         assertThat(successor.status()).isEqualTo("DRAFT");
-        assertThat(documents.listApprovedForViewer(author.id(), unit, null, null))
+        assertThat(lists.allApproved(author.id(), new ImsDocumentListService.Filter(null, null, unit, null), ImsDocumentOrder.CODE))
                 .extracting(ImsControlledDocumentService.ControlledDocumentDTO::effectiveRevisionExternalId)
                 .containsExactly(original.externalId());
-        assertThat(documents.listApprovedForViewer(outsider.id(), null, null, null)).isEmpty();
+        assertThat(lists.allApproved(outsider.id(), new ImsDocumentListService.Filter(null, null, null, null), ImsDocumentOrder.CODE)).isEmpty();
         assertThat(documents.listRevisions(doc, c.id())).extracting(RevisionDTO::externalId)
                 .containsExactly(original.externalId());
         String next = path + "/revisions/" + successor.externalId();
@@ -267,7 +270,7 @@ class ImsConcurrentLifecycleTest extends StorageRootSupport {
         submit(lead, post(next + "/publish"));
         assertThat(documents.listRevisions(doc, author.id())).extracting(RevisionDTO::status)
                 .containsExactly("EFFECTIVE", "SUPERSEDED");
-        assertThat(documents.listApprovedForViewer(author.id(), unit, null, null))
+        assertThat(lists.allApproved(author.id(), new ImsDocumentListService.Filter(null, null, unit, null), ImsDocumentOrder.CODE))
                 .extracting(ImsControlledDocumentService.ControlledDocumentDTO::effectiveRevisionExternalId)
                 .containsExactly(successor.externalId());
         for (Person person : List.of(admin, author, lead, backup, a, b, c, d, outsider)) inbox(person, 0);

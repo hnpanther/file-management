@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.ims.document.web;
 
+import com.hnp.filemanagement.ims.document.domain.ImsDocumentListService;
 import com.hnp.filemanagement.ims.document.domain.ImsDocumentOrder;
 import com.hnp.filemanagement.identity.security.UserDetailsImpl;
 import com.hnp.filemanagement.ims.ImsFeatureGuard;
@@ -17,7 +18,6 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 
-import java.util.List;
 
 /**
  * Dedicated library of Approved / Effective IMS controlled documents so every organizational unit
@@ -30,15 +30,18 @@ public class ImsApprovedDocumentsController {
 
     private final ImsFeatureGuard featureGuard;
     private final ImsControlledDocumentService documentService;
+    private final ImsDocumentListService documentLists;
     private final ImsIdentityPort identityPort;
     private final ImsExcelExportService excelExportService;
 
     public ImsApprovedDocumentsController(ImsFeatureGuard featureGuard,
                                           ImsControlledDocumentService documentService,
+                                          ImsDocumentListService documentLists,
                                           ImsIdentityPort identityPort,
                                           ImsExcelExportService excelExportService) {
         this.featureGuard = featureGuard;
         this.documentService = documentService;
+        this.documentLists = documentLists;
         this.identityPort = identityPort;
         this.excelExportService = excelExportService;
     }
@@ -53,7 +56,8 @@ public class ImsApprovedDocumentsController {
                                               @AuthenticationPrincipal UserDetailsImpl principal) {
         featureGuard.requireEnabled();
         return ExcelWorkbookBuilder.toResponse(
-                excelExportService.exportApprovedDocuments(principal.getId(), unitId, allUnits, documentType, q, ImsDocumentOrder.of(sort)),
+                excelExportService.exportApprovedDocuments(principal.getId(), new ImsDocumentListService.Filter(q, null,
+                        shownUnit(principal.getId(), unitId, allUnits), documentType), ImsDocumentOrder.of(sort)),
                 "ims-approved-documents.xlsx");
     }
 
@@ -70,29 +74,15 @@ public class ImsApprovedDocumentsController {
                        Model model) {
         featureGuard.requireEnabled();
         int uid = principal.getId();
-        Integer userUnitId = identityPort.findUser(uid).map(ImsIdentityPort.UserSummary::orgUnitId).orElse(null);
-        boolean isAdminOrManager = identityPort.isAdmin(uid)
-                || identityPort.hasAuthority(uid, "IMS_DOCUMENT_MANAGE")
-                || identityPort.hasAuthority(uid, "IMS_DOCUMENT_PUBLISH");
-
-        // By default, regular unit members see their own unit's approved documents unless they pick another visible filter.
-        Integer effectiveUnitFilter = unitId;
-        if (effectiveUnitFilter == null && !allUnits && !isAdminOrManager && userUnitId != null) {
-            effectiveUnitFilter = userUnitId;
-        }
-
+        Integer effectiveUnitFilter = shownUnit(uid, unitId, allUnits);
         ImsDocumentOrder order = ImsDocumentOrder.of(sort);
-        List<ImsControlledDocumentService.ControlledDocumentDTO> all =
-                documentService.listApprovedForViewer(uid, effectiveUnitFilter, documentType, q).stream()
-                        .sorted(order.byEffect()).toList();
-        ImsPagination.PageSlice<ImsControlledDocumentService.ControlledDocumentDTO> slice =
-                ImsPagination.slice(all, page, size);
+        var slice = documentLists.approvedPage(uid,
+                new ImsDocumentListService.Filter(q, null, effectiveUnitFilter, documentType), order, page, size);
 
         model.addAttribute("documents", slice.items());
         model.addAttribute("pageSlice", slice);
         model.addAttribute("units", documentService.selectableUnits(uid, false));
         model.addAttribute("selectedUnitId", effectiveUnitFilter);
-        model.addAttribute("userUnitId", userUnitId);
         model.addAttribute("selectedType", documentType == null ? "" : documentType);
         model.addAttribute("q", q == null ? "" : q);
         model.addAttribute("allUnits", allUnits);
@@ -100,5 +90,15 @@ public class ImsApprovedDocumentsController {
         model.addAttribute("pageQuery", ImsPagination.query("unitId", unitId, "allUnits", allUnits,
                 "documentType", documentType, "sort", order.key()));
         return "ims/approved-documents.html";
+    }
+
+    /** A person of a unit sees its documents until they ask for another's; who manages documents sees every one. */
+    private Integer shownUnit(int userId, Integer unitId, boolean allUnits) {
+        if (unitId != null || allUnits || identityPort.isAdmin(userId)
+                || identityPort.hasAuthority(userId, "IMS_DOCUMENT_MANAGE")
+                || identityPort.hasAuthority(userId, "IMS_DOCUMENT_PUBLISH")) {
+            return unitId;
+        }
+        return identityPort.findUser(userId).map(ImsIdentityPort.UserSummary::orgUnitId).orElse(null);
     }
 }

@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.ims.document.web;
 
+import com.hnp.filemanagement.ims.document.domain.ImsDocumentListService;
 import com.hnp.filemanagement.ims.document.domain.ImsDocumentOrder;
 import com.hnp.filemanagement.identity.security.UserDetailsImpl;
 import com.hnp.filemanagement.ims.ImsFeatureGuard;
@@ -46,6 +47,7 @@ public class ImsDocumentController {
 
     private final ImsFeatureGuard featureGuard;
     private final ImsControlledDocumentService documentService;
+    private final ImsDocumentListService documentLists;
     private final ImsDocumentPort documentPort;
     private final ImsIdentityPort identityPort;
     private final ImsExcelExportService excelExportService;
@@ -54,6 +56,7 @@ public class ImsDocumentController {
 
     public ImsDocumentController(ImsFeatureGuard featureGuard,
                                  ImsControlledDocumentService documentService,
+                                 ImsDocumentListService documentLists,
                                  ImsDocumentPort documentPort,
                                  ImsIdentityPort identityPort,
                                  ImsExcelExportService excelExportService,
@@ -61,6 +64,7 @@ public class ImsDocumentController {
                                  UiMessages messages) {
         this.featureGuard = featureGuard;
         this.documentService = documentService;
+        this.documentLists = documentLists;
         this.documentPort = documentPort;
         this.identityPort = identityPort;
         this.excelExportService = excelExportService;
@@ -73,11 +77,13 @@ public class ImsDocumentController {
     public ResponseEntity<byte[]> exportExcel(@RequestParam(name = "q", required = false) String q,
                                               @RequestParam(name = "status", required = false) String status,
                                               @RequestParam(name = "unitId", required = false) Integer unitId,
+                                              @RequestParam(name = "documentType", required = false) String documentType,
                                               @RequestParam(name = "sort", required = false) String sort,
                                               @AuthenticationPrincipal UserDetailsImpl principal) {
         featureGuard.requireEnabled();
         return ExcelWorkbookBuilder.toResponse(
-                excelExportService.exportControlledDocuments(principal.getId(), q, status, unitId, ImsDocumentOrder.of(sort)),
+                excelExportService.exportControlledDocuments(principal.getId(),
+                        new ImsDocumentListService.Filter(q, status, unitId, documentType), ImsDocumentOrder.of(sort)),
                 "ims-controlled-documents.xlsx");
     }
 
@@ -86,6 +92,7 @@ public class ImsDocumentController {
     public String list(@RequestParam(name = "q", required = false) String q,
                        @RequestParam(name = "status", required = false) String status,
                        @RequestParam(name = "unitId", required = false) Integer unitId,
+                       @RequestParam(name = "documentType", required = false) String documentType,
                        @RequestParam(name = "sort", required = false) String sort,
                        @RequestParam(name = "page", defaultValue = "1") int page,
                        @RequestParam(name = "size", defaultValue = "15") int size,
@@ -93,14 +100,8 @@ public class ImsDocumentController {
                        Model model) {
         featureGuard.requireEnabled();
         ImsDocumentOrder order = ImsDocumentOrder.of(sort);
-        List<ImsControlledDocumentService.ControlledDocumentDTO> all = documentService.listVisible(principal.getId()).stream()
-                .filter(d -> (status == null || status.isBlank() || status.equalsIgnoreCase(d.status())))
-                .filter(d -> (unitId == null || unitId.equals(d.ownerUnitId())))
-                .filter(d -> ImsPagination.matches(q, d.code(), d.title(), d.ownerUnitName(), d.documentType(), d.status()))
-                .sorted(order.byRegistration())
-                .toList();
-        ImsPagination.PageSlice<ImsControlledDocumentService.ControlledDocumentDTO> slice =
-                ImsPagination.slice(all, page, size);
+        ImsDocumentListService.DocumentPage found = documentLists.page(principal.getId(),
+                new ImsDocumentListService.Filter(q, status, unitId, documentType), order, page, size);
 
         List<OrgUnitService.OrgUnitDTO> units = documentService.selectableUnits(principal.getId(), false);
         Integer userUnitId = identityPort.findUser(principal.getId())
@@ -109,19 +110,34 @@ public class ImsDocumentController {
         Integer previewUnitId = writeUnits.stream().anyMatch(unit -> Integer.valueOf(unit.id()).equals(userUnitId))
                 ? userUnitId : (writeUnits.isEmpty() ? null : writeUnits.getFirst().id());
 
-        model.addAttribute("documents", slice.items());
-        model.addAttribute("pageSlice", slice);
+        model.addAttribute("documents", found.slice().items());
+        model.addAttribute("pageSlice", found.slice());
+        model.addAttribute("counts", found.counts());
         model.addAttribute("q", q == null ? "" : q);
         model.addAttribute("sort", order.key());
-        model.addAttribute("pageQuery", ImsPagination.query("status", status, "unitId", unitId, "sort", order.key()));
+        model.addAttribute("pageQuery", ImsPagination.query("status", status, "unitId", unitId,
+                "documentType", documentType, "sort", order.key()));
         model.addAttribute("selectedStatus", status == null ? "" : status);
         model.addAttribute("selectedUnitId", unitId);
+        model.addAttribute("selectedType", documentType == null ? "" : documentType);
         model.addAttribute("units", units);
         model.addAttribute("writeUnits", writeUnits);
         model.addAttribute("userUnitId", userUnitId);
         model.addAttribute("nextCodePreview", documentService.peekNextCode("PR", previewUnitId));
         model.addAttribute("imsRootFolderId", documentPort.configuredImsRootFolderId().orElse(null));
         return "ims/documents-list.html";
+    }
+
+    /** The documents a picker offers for what was typed: the newest of those the person may see. */
+    @PreAuthorize("hasAuthority('IMS_DOCUMENT_PAGE') || hasAuthority('ADMIN')")
+    @GetMapping("/search")
+    @ResponseBody
+    public List<Map<String, Object>> search(@RequestParam(name = "q", defaultValue = "") String q,
+                                            @AuthenticationPrincipal UserDetailsImpl principal) {
+        featureGuard.requireEnabled();
+        return documentLists.page(principal.getId(), new ImsDocumentListService.Filter(q, null, null, null),
+                        ImsDocumentOrder.NEWEST, 1, 20).slice().items().stream()
+                .map(d -> Map.<String, Object>of("id", d.id(), "label", d.code() + " — " + d.title())).toList();
     }
 
     @PreAuthorize("hasAuthority('IMS_DOCUMENT_MANAGE') || hasAuthority('IMS_DOCUMENT_SUBMIT_DRAFT') || hasAuthority('IMS_DOCUMENT_PAGE') || hasAuthority('ADMIN')")
@@ -221,7 +237,7 @@ public class ImsDocumentController {
         model.addAttribute("revisions", revisions);
         model.addAttribute("pendingPublication", revisions.stream().anyMatch(r -> "APPROVED".equals(r.status())));
         model.addAttribute("events", assignments.events());
-        model.addAttribute("users", identityPort.listActiveUsers());
+        model.addAttribute("currentUserId", principal.getId());
         return "ims/document-detail.html";
     }
 

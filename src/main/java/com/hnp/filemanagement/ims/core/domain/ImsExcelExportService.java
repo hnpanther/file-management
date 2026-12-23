@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.ims.core.domain;
 
+import com.hnp.filemanagement.ims.document.domain.ImsDocumentListService;
 import com.hnp.filemanagement.ims.document.domain.ImsDocumentOrder;
 import com.hnp.filemanagement.ims.audit.domain.ImsAuditService;
 import com.hnp.filemanagement.ims.capa.domain.ImsCapaService;
@@ -28,6 +29,7 @@ import java.util.stream.Collectors;
 public class ImsExcelExportService {
 
     private final ImsControlledDocumentService documentService;
+    private final ImsDocumentListService documentLists;
     private final ImsAuditService auditService;
     private final ImsCapaService capaService;
     private final ImsFormTemplateService templateService;
@@ -39,6 +41,7 @@ public class ImsExcelExportService {
     private final JalaliDate jalaliDate;
 
     public ImsExcelExportService(ImsControlledDocumentService documentService,
+                                 ImsDocumentListService documentLists,
                                  ImsAuditService auditService,
                                  ImsCapaService capaService,
                                  ImsFormTemplateService templateService,
@@ -49,6 +52,7 @@ public class ImsExcelExportService {
                                  ImsIdentityPort identityPort,
                                  JalaliDate jalaliDate) {
         this.documentService = documentService;
+        this.documentLists = documentLists;
         this.auditService = auditService;
         this.capaService = capaService;
         this.templateService = templateService;
@@ -60,14 +64,9 @@ public class ImsExcelExportService {
         this.jalaliDate = jalaliDate;
     }
 
-    public byte[] exportControlledDocuments(int principalId, String q, String status, Integer unitId,
+    public byte[] exportControlledDocuments(int principalId, ImsDocumentListService.Filter filter,
                                             ImsDocumentOrder order) {
-        List<ImsControlledDocumentService.ControlledDocumentDTO> items = documentService.listVisible(principalId).stream()
-                .filter(d -> status == null || status.isBlank() || status.equalsIgnoreCase(d.status()))
-                .filter(d -> unitId == null || unitId.equals(d.ownerUnitId()))
-                .filter(d -> ImsPagination.matches(q, d.code(), d.title(), d.ownerUnitName(), d.documentType(), d.status()))
-                .sorted(order.byRegistration())
-                .toList();
+        List<ImsControlledDocumentService.ControlledDocumentDTO> items = documentLists.all(principalId, filter, order);
 
         List<String> headers = List.of("کد یکتا", "نوع سند", "عنوان سند", "واحد مالک",
                 "نسخه نافذ", "تاریخ نفوذ", "دوره بازنگری (ماه)", "بازنگری بعدی", "وضعیت", "محرمانگی", "تاریخ ثبت");
@@ -81,19 +80,9 @@ public class ImsExcelExportService {
         return ExcelWorkbookBuilder.singleSheet("اسناد کنترل‌شده", headers, rows);
     }
 
-    public byte[] exportApprovedDocuments(int principalId, Integer unitId, boolean allUnits,
-                                          String documentType, String q, ImsDocumentOrder order) {
-        Integer userUnitId = identityPort.findUser(principalId).map(ImsIdentityPort.UserSummary::orgUnitId).orElse(null);
-        boolean isAdminOrManager = identityPort.isAdmin(principalId)
-                || identityPort.hasAuthority(principalId, "IMS_DOCUMENT_MANAGE")
-                || identityPort.hasAuthority(principalId, "IMS_DOCUMENT_PUBLISH");
-        Integer effectiveUnitFilter = unitId;
-        if (effectiveUnitFilter == null && !allUnits && !isAdminOrManager && userUnitId != null) {
-            effectiveUnitFilter = userUnitId;
-        }
+    public byte[] exportApprovedDocuments(int principalId, ImsDocumentListService.Filter filter, ImsDocumentOrder order) {
         List<ImsControlledDocumentService.ControlledDocumentDTO> items =
-                documentService.listApprovedForViewer(principalId, effectiveUnitFilter, documentType, q).stream()
-                        .sorted(order.byEffect()).toList();
+                documentLists.allApproved(principalId, filter, order);
 
         List<String> headers = List.of("کد یکتا", "نوع سند", "عنوان سند", "واحد مالک",
                 "نسخه نافذ", "تاریخ نفوذ", "بازنگری بعدی", "دارای نسخه امضاشده");
@@ -106,9 +95,7 @@ public class ImsExcelExportService {
     }
 
     public byte[] exportAuditProgrammes(int principalId, String q) {
-        List<ImsAuditService.ProgrammeDTO> items = auditService.listProgrammes(principalId).stream()
-                .filter(p -> ImsPagination.matches(q, p.code(), p.title(), p.auditType(), p.status(), p.ownerUnitName()))
-                .toList();
+        List<ImsAuditService.ProgrammeDTO> items = auditService.listProgrammes(principalId, q);
         List<String> headers = List.of("کد برنامه", "عنوان", "نوع ممیزی", "سال شمسی", "واحد متولی", "تعداد جلسات", "وضعیت");
         List<List<String>> rows = items.stream().map(p -> List.of(
                 nvl(p.code()), nvl(p.title()),
@@ -121,10 +108,8 @@ public class ImsExcelExportService {
         return ExcelWorkbookBuilder.singleSheet("برنامه‌های ممیزی", headers, rows);
     }
 
-    public byte[] exportCapaCases(int principalId, String q) {
-        List<ImsCapaService.ActionCaseDTO> items = capaService.listVisible(principalId).stream()
-                .filter(c -> ImsPagination.matches(q, c.code(), c.title(), c.caseType(), c.status(), c.ownerUnitName(), c.ownerName()))
-                .toList();
+    public byte[] exportCapaCases(int principalId, ImsCapaService.Filter filter) {
+        List<ImsCapaService.ActionCaseDTO> items = capaService.listVisible(principalId, filter);
         List<String> headers = List.of("کد پرونده", "عنوان", "نوع", "شدت", "اولویت", "واحد مالک", "مسئول پیگیری", "مهلت", "معوق", "وضعیت");
         List<List<String>> rows = items.stream().map(c -> List.of(
                 nvl(c.code()), nvl(c.title()), nvl(c.caseType()), nvl(c.severity()), nvl(c.priority()),

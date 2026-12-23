@@ -1,6 +1,7 @@
 package com.hnp.filemanagement.ims.document.persistence;
 
 import com.hnp.filemanagement.ims.document.domain.ImsFormSubmission;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 
@@ -29,7 +30,7 @@ public interface ImsFormSubmissionRepository extends JpaRepository<ImsFormSubmis
             where :coordinator = true or s.submittedByUserId = :principalId
             order by s.createdAt desc, s.id desc
             """)
-    List<Summary> summaries(int principalId, boolean coordinator);
+    List<Summary> summaries(int principalId, boolean coordinator, Limit limit);
 
     List<ImsFormSubmission> findByTemplateVersionIdOrderByCreatedAtDescIdDesc(int templateVersionId);
     boolean existsByGeneratedFileInfoId(int fileInfoId);

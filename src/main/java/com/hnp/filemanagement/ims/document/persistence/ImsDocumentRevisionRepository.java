@@ -14,7 +14,12 @@ public interface ImsDocumentRevisionRepository extends JpaRepository<ImsDocument
     Optional<ImsDocumentRevision> findByExternalId(String externalId);
     List<ImsDocumentRevision> findByDocumentIdOrderByRevisionNumberDesc(int documentId);
     Optional<ImsDocumentRevision> findByDocumentIdAndStatus(int documentId, String status);
-    List<ImsDocumentRevision> findByStatus(String status);
+
+    /** The revision in force of each of these documents: one array parameter, for an export asks for every one. */
+    @Query(value = "SELECT r.* FROM ims_document_revision r WHERE r.status = 'EFFECTIVE' AND r.document_id = ANY(:ids)",
+            nativeQuery = true)
+    List<ImsDocumentRevision> findEffectiveOf(@Param("ids") Integer[] ids);
+
     List<ImsDocumentRevision> findByCreatedByUserIdAndStatus(int createdByUserId, String status);
     boolean existsByFileDetailsId(int fileDetailsId);
     boolean existsBySignedFileInfoId(int signedFileInfoId);

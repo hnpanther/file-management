@@ -167,7 +167,7 @@ class SearchIndexTest extends DatabaseSupport {
     @DisplayName("the indexes are on the expression the queries compare, and the extension is installed")
     void theIndexesExist() {
         List<String> definitions = jdbcTemplate.queryForList(
-                "SELECT indexdef FROM pg_indexes WHERE schemaname = 'public' AND indexname LIKE '%\\_trgm' AND tablename <> 'file_history'",
+                "SELECT indexdef FROM pg_indexes WHERE schemaname = 'public' AND indexname LIKE '%\\_trgm' AND tablename <> 'file_history' AND tablename NOT LIKE 'ims\\_%'",
                 String.class);
 
         // Six of files and folders, and the recycle bin's (2.18.0).
@@ -177,6 +177,10 @@ class SearchIndexTest extends DatabaseSupport {
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT indexdef FROM pg_indexes WHERE indexname = 'ix_file_history_search_name_trgm'", String.class))
                 .contains("USING gin (search_name gin_trgm_ops)");
+        // So do the IMS lists, code and title in one key (V3.34); ImsPagesTest asserts that a search uses it.
+        assertThat(jdbcTemplate.queryForList(
+                "SELECT indexdef FROM pg_indexes WHERE indexname LIKE 'ix\\_ims\\_%\\_search\\_key\\_trgm'", String.class))
+                .hasSize(3).allSatisfy(definition -> assertThat(definition).contains("USING gin (search_key gin_trgm_ops)"));
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM pg_extension WHERE extname = 'pg_trgm'", Integer.class)).isEqualTo(1);
     }

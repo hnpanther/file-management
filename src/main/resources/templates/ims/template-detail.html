@@ -3,160 +3,154 @@
       xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
 <head>
     <th:block th:replace="~{fragments.html :: head-assets}"></th:block>
-    <title th:text="${template.title() + ' — قالب فرم و Word'}">قالب فرم</title>
+    <title th:text="${template.title()}"></title>
 </head>
 <body>
 <div th:replace="~{navbar.html :: navbar}"></div>
 <main class="container-fluid app-content workspace-page">
-    <header class="page-header">
+    <header class="ims-header">
         <div>
-            <div class="page-kicker technical" dir="ltr" th:text="${template.templateKey() + ' · ' + template.documentType()}"></div>
-            <h1 th:text="${template.title()}"></h1>
-            <p class="page-description" th:text="${template.description()}"></p>
-        </div>
-        <div class="flex flex-wrap gap-2">
-            <a th:if="${latestVersion != null}"
-               th:href="@{/ims/templates/versions/{id}/starter.docx(id=${latestVersion.externalId()})}"
-               class="btn btn-outline-secondary btn-sm">
-                <i class="bi bi-file-earmark-word" aria-hidden="true"></i>
-                <span>دانلود قالب نمونه Word با فیلدهای فرم</span>
-            </a>
-            <a th:href="@{/ims/templates}" class="btn btn-outline-secondary btn-sm">بازگشت</a>
-        </div>
-    </header>
-
-    <div th:if="${imsSuccess != null}" class="alert alert-success" role="status" th:text="${imsSuccess}"></div>
-    <div th:if="${imsError != null}" class="alert alert-warning" role="alert" th:text="${imsError}"></div>
-
-    <!-- Fill & Generate Word Document (when a published version exists) -->
-    <section th:if="${publishedVersion != null}"
-             sec:authorize="hasAuthority('IMS_FORM_SUBMIT') || hasAuthority('ADMIN')"
-             class="card mb-5 border-brand-200">
-        <div class="card-body">
-            <div class="section-heading">
-                <i class="bi bi-file-earmark-word text-brand-700" aria-hidden="true"></i>
-                <div>
-                    <h2>تکمیل فرم و تولید خودکار سند Word (نسخه منتشرشده <span th:text="${'v' + publishedVersion.versionNumber()}"></span>)</h2>
-                    <p>مقادیر فرم را وارد کنید تا فایل Word بر اساس قالب تکمیل شده و در پوشه DMS ذخیره شود.</p>
-                </div>
+            <span class="ims-code" th:text="${template.templateKey()}"></span>
+            <div class="ims-header-title">
+                <h1 th:text="${template.title()}"></h1>
+                <span th:replace="~{ims/parts.html :: state('templateState', ${publishedVersion != null ? 'PUBLISHED' : 'DRAFT'})}"></span>
             </div>
-            <form th:action="@{/ims/templates/{id}/submit(id=${template.externalId()})}" method="post" class="grid grid-cols-1 gap-3 md:grid-cols-2">
-                <div class="md:col-span-2">
-                    <label class="text-xs font-medium">عنوان سند / فرم *</label>
-                    <input type="text" name="title" required class="form-control" placeholder="مثلاً صورتجلسه کمیته کیفیت — آذر ۱۴۰۵">
-                </div>
-                <div>
-                    <label class="text-xs font-medium">پوشه مقصد در DMS</label>
-                </div>
-                <div>
-                    <label class="text-xs font-medium">اتصال به سند کنترل‌شده (اختیاری)</label>
-                    <select name="controlledDocumentId" class="form-control">
-                        <option value="">— بدون اتصال —</option>
-                        <option th:each="d : ${controlledDocs}" th:value="${d.id()}" th:text="${d.code() + ' — ' + d.title()}"></option>
-                    </select>
-                </div>
+            <p th:if="${!#strings.isEmpty(template.description())}" th:text="${template.description()}"></p>
+        </div>
+        <a th:href="@{/ims/templates}" class="btn btn-outline-secondary btn-sm">[[#{ims.ui.template.back}]]</a>
+    </header>
+    <th:block th:replace="~{ims/parts.html :: flash}"></th:block>
 
+    <section th:if="${publishedVersion != null}" sec:authorize="hasAuthority('IMS_FORM_SUBMIT') || hasAuthority('ADMIN')" class="card mb-5">
+        <div class="card-body">
+            <div class="ims-section-head"><h2>[[#{ims.ui.template.fill}]]</h2></div>
+            <form th:action="@{/ims/templates/{id}/submit(id=${template.externalId()})}" method="post" class="ims-form ims-form-narrow">
+                <label class="ims-field"><span class="is-required">[[#{ims.ui.submission.title}]]</span>
+                    <input type="text" name="title" required class="form-control" th:placeholder="#{ims.ui.submission.title.example}"></label>
+                <label class="ims-field"><span>[[#{ims.ui.submission.document}]]</span>
+                    <select name="controlledDocumentId" class="form-control" th:attr="data-source=@{/ims/documents/search}"><option value="">[[#{ims.ui.none}]]</option></select></label>
                 <th:block th:each="f : ${publishedVersion.fields()}">
-                    <div th:if="${f.type() != 'repeating_group'}"
-                         th:classappend="${f.type() == 'textarea'} ? 'md:col-span-2' : ''">
-                        <label class="text-xs font-medium">
-                            <span th:text="${f.label()}"></span>
-                            <span th:if="${f.required()}" class="text-red-600">*</span>
-                            <code class="ms-1 text-[0.7rem] text-ink-400" dir="ltr" th:text="${'{{' + f.key() + '}}'}"></code>
-                        </label>
-                        <input th:if="${f.type() == 'text'}" type="text" th:name="${'field_' + f.key()}"
-                               th:required="${f.required()}" class="form-control">
-                        <input th:if="${f.type() == 'number'}" type="number" step="any" th:name="${'field_' + f.key()}"
-                               th:required="${f.required()}" class="form-control technical" dir="ltr">
-                        <textarea th:if="${f.type() == 'textarea'}" rows="3" th:name="${'field_' + f.key()}"
-                                  th:required="${f.required()}" class="form-control"></textarea>
-                        <select th:if="${f.type() == 'select'}" th:name="${'field_' + f.key()}"
-                                th:required="${f.required()}" class="form-control">
-                            <option value="">— انتخاب کنید —</option>
+                    <label th:if="${f.type() == 'checkbox'}" class="ims-check self-end"><input type="checkbox" th:name="${'field_' + f.key()}" value="true"><span th:text="${f.label()}"></span></label>
+                    <div th:if="${f.type() == 'jalali_date'}" class="ims-field"><span th:classappend="${f.required()} ? 'is-required'" th:text="${f.label()}"></span>
+                        <th:block th:replace="~{fragments.html :: jalali-date-picker('fld-' + ${f.key()}, 'field_' + ${f.key()}, '')}"></th:block></div>
+                    <label th:if="${f.type() == 'text' or f.type() == 'number' or f.type() == 'textarea' or f.type() == 'select'}" class="ims-field" th:classappend="${f.type() == 'textarea'} ? 'is-wide'">
+                        <span th:classappend="${f.required()} ? 'is-required'" th:text="${f.label()}"></span>
+                        <input th:if="${f.type() == 'text'}" type="text" th:name="${'field_' + f.key()}" th:required="${f.required()}" class="form-control">
+                        <input th:if="${f.type() == 'number'}" type="number" step="any" th:name="${'field_' + f.key()}" th:required="${f.required()}" class="form-control" dir="ltr">
+                        <textarea th:if="${f.type() == 'textarea'}" rows="3" th:name="${'field_' + f.key()}" th:required="${f.required()}" class="form-control"></textarea>
+                        <select th:if="${f.type() == 'select'}" th:name="${'field_' + f.key()}" th:required="${f.required()}" class="form-control">
+                            <option value="">[[#{ims.ui.choose}]]</option>
                             <option th:each="opt : ${f.options()}" th:value="${opt}" th:text="${opt}"></option>
                         </select>
-                        <div th:if="${f.type() == 'jalali_date'}">
-                            <th:block th:replace="~{fragments.html :: jalali-date-picker('fld-' + ${f.key()}, 'field_' + ${f.key()}, '')}"></th:block>
+                    </label>
+                    <div th:if="${f.type() == 'repeating_group'}" class="is-wide" th:attr="data-keys=${#strings.listJoin(f.columns().![key()], ',')}"
+                         x-data="imsGroupRows($el.dataset.keys.split(','))">
+                        <span class="mb-1 block text-xs font-medium text-ink-700" th:text="${f.label()}"></span>
+                        <input type="hidden" th:name="${'group_' + f.key()}" :value="json">
+                        <div class="overflow-x-auto rounded-[var(--radius-card)] border border-ink-200">
+                            <table class="ims-table">
+                                <thead><tr><th th:each="c : ${f.columns()}" th:text="${c.label()}"></th><th></th></tr></thead>
+                                <tbody><template x-for="(r, i) in rows" :key="r.uid"><tr>
+                                    <td th:each="c : ${f.columns()}"><input th:type="${c.type() == 'number'} ? 'number' : 'text'" step="any" class="form-control" th:aria-label="${c.label()}" th:attr="data-key=${'v_' + c.key()}"
+                                        :value="r[$el.dataset.key]" @input="r[$el.dataset.key] = $event.target.value"></td>
+                                    <td><button type="button" class="btn btn-sm btn-danger-outline" x-show="rows.length > 1" @click="remove(i)">[[#{ims.ui.remove}]]</button></td>
+                                </tr></template></tbody>
+                            </table>
                         </div>
-                        <label th:if="${f.type() == 'checkbox'}" class="flex items-center gap-2 mt-1 text-sm">
-                            <input type="checkbox" th:name="${'field_' + f.key()}" value="true">
-                            <span th:text="${f.label()}"></span>
-                        </label>
-                    </div>
-                    <div th:if="${f.type() == 'repeating_group'}" class="md:col-span-2">
-                        <label class="text-xs font-medium">
-                            <span th:text="${f.label()}"></span>
-                            <code class="ms-1 text-[0.7rem] text-ink-400" dir="ltr" th:text="${'{{#' + f.key() + '}}...{{/' + f.key() + '}}'}"></code>
-                        </label>
-                        <textarea th:name="${'group_' + f.key()}" rows="3" dir="ltr" class="form-control technical text-xs"
-                                  placeholder='[{"col1":"مقدار ۱","col2":"مقدار ۲"}]'></textarea>
+                        <button type="button" class="btn btn-sm btn-outline-secondary mt-2" @click="add()"><i class="bi bi-plus-lg" aria-hidden="true"></i>[[#{ims.ui.row.add}]]</button>
                     </div>
                 </th:block>
-
-                <div class="md:col-span-2">
-                    <button type="submit" class="btn btn-primary">
-                        <i class="bi bi-file-earmark-word" aria-hidden="true"></i>
-                        <span>ثبت فرم و تولید فایل Word در DMS</span>
-                    </button>
-                </div>
+                <div class="is-wide"><button type="submit" class="btn btn-primary"><i class="bi bi-file-earmark-word" aria-hidden="true"></i>[[#{ims.ui.submission.save}]]</button></div>
             </form>
         </div>
     </section>
 
-    <!-- Authoring: Schema Editor + Word .docx Template Upload + Publish -->
-    <div sec:authorize="hasAuthority('IMS_FORM_TEMPLATE_MANAGE') || hasAuthority('ADMIN')"
-         class="grid grid-cols-1 gap-5 lg:grid-cols-2 mb-5">
-        <section class="card">
-            <div class="card-body">
-                <h2 class="mb-2 text-base font-semibold">۱. تعریف ساختار فیلدهای فرم (JSON Schema)</h2>
-                <p class="field-hint mb-3">انواع مجاز فیلدها: <code>text</code>، <code>textarea</code>، <code>number</code>، <code>jalali_date</code>، <code>select</code>، <code>checkbox</code>، <code>repeating_group</code>. ویرایش روی نسخه منتشرشده به‌صورت خودکار نسخه پیش‌نویس جدید می‌سازد.</p>
-                <form th:action="@{/ims/templates/{id}/schema(id=${template.externalId()})}" method="post" class="flex flex-col gap-3">
-                    <textarea name="schemaJson" rows="10" dir="ltr" class="form-control technical text-xs"
-                              th:text="${latestVersion != null ? latestVersion.schemaJson() : ''}"></textarea>
-                    <button type="submit" class="btn btn-primary btn-sm self-start">ذخیره ساختار فرم</button>
-                </form>
-            </div>
-        </section>
-
-        <section class="card" th:if="${latestVersion != null}">
-            <div class="card-body flex flex-col gap-4">
-                <div>
-                    <h2 class="mb-2 text-base font-semibold">۲. قالب Word (.docx) برای نسخه <span th:text="${'v' + latestVersion.versionNumber()}"></span>
-                        <span class="badge ms-1" th:classappend="${latestVersion.status() == 'PUBLISHED'} ? 'badge-success' : ''" th:text="${latestVersion.status()}"></span>
-                    </h2>
-                    <p class="field-hint">در فایل Word خود از تگ‌های <code>{{field_key}}</code> و برای ردیف‌های جدولی از <code>{{#group}}...{{/group}}</code> استفاده کنید. تگ‌های سیستمی خودکار: <code>{{submission_code}}</code>، <code>{{submission_title}}</code>، <code>{{submitted_by}}</code>، <code>{{submitted_date_jalali}}</code>.</p>
-                </div>
-
-                <form th:if="${latestVersion.status() == 'DRAFT'}"
-                      th:action="@{/ims/templates/{t}/versions/{v}/docx(t=${template.externalId()},v=${latestVersion.externalId()})}"
-                      method="post" enctype="multipart/form-data" class="flex flex-col gap-2">
-                    <input type="file" name="docxFile" accept=".docx" required class="form-control">
-                    <button type="submit" class="btn btn-secondary btn-sm self-start">بارگذاری قالب Word (.docx)</button>
-                </form>
-
-                <div th:if="${latestVersion.docxTemplateRef() != null and latestVersion.docxTemplateRef().accessible()}" class="text-xs">
-                    فایل قالب فعلی:
-                    <a th:href="@{/files/file-info/{id}(id=${latestVersion.docxTemplateRef().fileInfoId()})}"
-                       class="text-brand-700 font-medium" th:text="${latestVersion.docxTemplateRef().fileName()}"></a>
-                </div>
-
-                <div th:if="${!#lists.isEmpty(latestVersion.detectedPlaceholders())}" class="text-xs">
-                    <div class="font-medium mb-1">فیلدهای شناسایی‌شده در قالب Word:</div>
-                    <div class="flex flex-wrap gap-1" dir="ltr">
-                        <code th:each="ph : ${latestVersion.detectedPlaceholders()}" class="badge" th:text="${'{{' + ph + '}}'}"></code>
-                    </div>
-                </div>
-
-                <form th:if="${latestVersion.status() == 'DRAFT'}"
-                      th:action="@{/ims/templates/{t}/versions/{v}/publish(t=${template.externalId()},v=${latestVersion.externalId()})}"
-                      method="post" class="border-t border-ink-100 pt-3">
-                    <button type="submit" class="btn btn-primary btn-sm">انتشار این نسخه (Publish)</button>
-                </form>
-            </div>
-        </section>
+    <div th:if="${publishedVersion == null}" sec:authorize="!(hasAuthority('IMS_FORM_TEMPLATE_MANAGE') || hasAuthority('ADMIN'))" class="ims-list">
+        <div th:replace="~{ims/parts.html :: empty('bi-ui-checks', #{ims.ui.template.unpublished})}"></div>
     </div>
+
+    <details sec:authorize="hasAuthority('IMS_FORM_TEMPLATE_MANAGE') || hasAuthority('ADMIN')" class="card ims-more"
+             th:open="${publishedVersion == null or latestVersion == null or latestVersion.status() == 'DRAFT'}">
+        <summary class="px-5 py-4">[[#{ims.ui.template.design}]]
+            <span th:if="${latestVersion != null}" class="badge" dir="ltr" th:text="${'v' + latestVersion.versionNumber()}"></span>
+            <th:block th:if="${latestVersion != null}"><span th:replace="~{ims/parts.html :: state('templateState', ${latestVersion.status()})}"></span></th:block></summary>
+        <div class="flex flex-col gap-6 border-t border-ink-100 p-5">
+            <section th:attr="data-schema=${latestVersion != null ? latestVersion.schemaJson() : ''}" x-data="imsFormDesigner($el.dataset.schema)">
+                <h3 class="text-sm font-semibold">[[#{ims.ui.design.fields}]]</h3>
+                <p th:if="${latestVersion != null and latestVersion.status() == 'PUBLISHED'}" class="mt-1 text-xs text-ink-500">[[#{ims.ui.design.published}]]</p>
+                <form th:action="@{/ims/templates/{id}/schema(id=${template.externalId()})}" method="post" class="mt-3 flex flex-col gap-2">
+                    <input type="hidden" name="schemaJson" :value="json">
+                    <template x-for="(f, i) in fields" :key="f.uid">
+                        <div class="rounded-[var(--radius-control)] border border-ink-200 p-3">
+                            <div class="flex flex-wrap items-end gap-2">
+                                <label class="ims-field min-w-48 flex-1"><span>[[#{ims.ui.design.label}]]</span><input type="text" x-model="f.label" required class="form-control"></label>
+                                <label class="ims-field w-40"><span>[[#{ims.ui.type}]]</span>
+                                    <select x-model="f.type" class="form-control" data-searchable="false">
+                                        <th:block th:replace="~{ims/parts.html :: options('fieldType', ${ {'text','textarea','number','jalali_date','select','checkbox','repeating_group'} }, 'text')}"></th:block>
+                                    </select></label>
+                                <label class="ims-field w-36"><span>[[#{ims.ui.design.key}]]</span><input type="text" x-model="f.key" required pattern="[A-Za-z0-9_]+" dir="ltr" class="form-control technical"></label>
+                                <label class="ims-check" x-show="f.type !== 'repeating_group'"><input type="checkbox" x-model="f.required"><span>[[#{ims.ui.design.required}]]</span></label>
+                                <div class="ims-actions">
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" :disabled="i === 0" @click="move(i, -1)" th:aria-label="#{ims.ui.design.up}" th:title="#{ims.ui.design.up}"><i class="bi bi-arrow-up" aria-hidden="true"></i></button>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" :disabled="i === fields.length - 1" @click="move(i, 1)" th:aria-label="#{ims.ui.design.down}" th:title="#{ims.ui.design.down}"><i class="bi bi-arrow-down" aria-hidden="true"></i></button>
+                                    <button type="button" class="btn btn-sm btn-danger-outline" x-show="fields.length > 1" @click="fields.splice(i, 1)">[[#{ims.ui.remove}]]</button>
+                                </div>
+                            </div>
+                            <label class="ims-field mt-2" x-show="f.type === 'select'"><span>[[#{ims.ui.design.options}]]</span><textarea x-model="f.options" rows="3" class="form-control"></textarea></label>
+                            <template x-if="f.type === 'repeating_group'">
+                                <div class="mt-3 border-s-2 border-ink-200 ps-3">
+                                    <span class="mb-1 block text-xs font-medium text-ink-700">[[#{ims.ui.design.columns}]]</span>
+                                    <template x-for="(c, j) in f.columns" :key="c.uid">
+                                        <div class="mb-2 flex flex-wrap items-center gap-2">
+                                            <input type="text" x-model="c.label" required class="form-control w-auto min-w-40 flex-1" th:placeholder="#{ims.ui.design.column}" th:aria-label="#{ims.ui.design.column}">
+                                            <input type="text" x-model="c.key" required pattern="[A-Za-z0-9_]+" dir="ltr" class="form-control technical w-36" th:aria-label="#{ims.ui.design.key}">
+                                            <button type="button" class="btn btn-sm btn-danger-outline" @click="f.columns.splice(j, 1)">[[#{ims.ui.remove}]]</button>
+                                        </div>
+                                    </template>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" @click="addColumn(f)"><i class="bi bi-plus-lg" aria-hidden="true"></i>[[#{ims.ui.design.column.add}]]</button>
+                                </div>
+                            </template>
+                        </div>
+                    </template>
+                    <div class="ims-actions">
+                        <button type="button" class="btn btn-sm btn-outline-secondary" @click="add()"><i class="bi bi-plus-lg" aria-hidden="true"></i>[[#{ims.ui.design.add}]]</button>
+                        <button type="submit" class="btn btn-sm btn-primary">[[#{ims.ui.design.save}]]</button>
+                    </div>
+                </form>
+            </section>
+
+            <section th:if="${latestVersion != null}">
+                <h3 class="text-sm font-semibold">[[#{ims.ui.design.word}]]</h3>
+                <p class="mt-1 text-xs leading-6 text-ink-500">[[#{ims.ui.design.word.hint}]]</p>
+                <div class="ims-actions mt-3">
+                    <a th:href="@{/ims/templates/versions/{id}/starter.docx(id=${latestVersion.externalId()})}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-download" aria-hidden="true"></i>[[#{ims.ui.design.sample}]]</a>
+                    <form th:if="${latestVersion.status() == 'DRAFT'}" class="ims-actions" method="post" enctype="multipart/form-data"
+                          th:action="@{/ims/templates/{t}/versions/{v}/docx(t=${template.externalId()},v=${latestVersion.externalId()})}">
+                        <input type="file" name="docxFile" accept=".docx" required class="form-control w-auto" th:aria-label="#{ims.ui.design.word}">
+                        <button type="submit" class="btn btn-sm btn-outline-secondary">[[#{ims.ui.upload}]]</button>
+                    </form>
+                    <a th:if="${latestVersion.docxTemplateRef() != null and latestVersion.docxTemplateRef().accessible()}"
+                       th:href="@{/files/file-info/{id}(id=${latestVersion.docxTemplateRef().fileInfoId()})}" class="text-sm">
+                        <i class="bi bi-check-circle text-green-700" aria-hidden="true"></i> <span th:text="${latestVersion.docxTemplateRef().fileName()}"></span></a>
+                </div>
+                <div th:if="${!#lists.isEmpty(latestVersion.detectedPlaceholders())}" class="ims-actions mt-3">
+                    <span class="text-xs text-ink-500">[[#{ims.ui.design.found}]]</span>
+                    <code th:each="ph : ${latestVersion.detectedPlaceholders()}" class="badge" dir="ltr" th:text="${ph}"></code>
+                </div>
+            </section>
+
+            <section th:if="${latestVersion != null and latestVersion.status() == 'DRAFT'}">
+                <h3 class="text-sm font-semibold">[[#{ims.ui.design.publish}]]</h3>
+                <p class="mt-1 text-xs text-ink-500">[[#{ims.ui.design.publish.hint}]]</p>
+                <form th:action="@{/ims/templates/{t}/versions/{v}/publish(t=${template.externalId()},v=${latestVersion.externalId()})}" method="post" class="mt-3">
+                    <button type="submit" class="btn btn-primary">[[#{ims.ui.design.publish.do}]]</button>
+                </form>
+            </section>
+        </div>
+    </details>
 </main>
 <th:block th:replace="~{fragments.html :: scripts}"></th:block>
-<script th:src="@{/js/ims-select.js}" defer></script>
+<script th:src="@{/js/ims-forms.js}"></script>
+<th:block th:replace="~{ims/parts.html :: scripts}"></th:block>
 </body>
 </html>

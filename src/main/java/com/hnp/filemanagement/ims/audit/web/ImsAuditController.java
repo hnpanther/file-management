@@ -10,10 +10,8 @@ import com.hnp.filemanagement.ims.core.domain.ImsExcelExportService;
 import com.hnp.filemanagement.ims.core.domain.ImsRecordEventService;
 import com.hnp.filemanagement.ims.core.domain.ImsStandardService;
 import com.hnp.filemanagement.ims.core.domain.OrgUnitService;
-import com.hnp.filemanagement.ims.core.web.ImsPagination;
 import com.hnp.filemanagement.ims.document.domain.DocxTemplateEngine;
 import com.hnp.filemanagement.ims.port.ImsDocumentPort;
-import com.hnp.filemanagement.ims.port.ImsIdentityPort;
 import com.hnp.filemanagement.shared.util.ExcelWorkbookBuilder;
 import com.hnp.filemanagement.shared.web.GlobalGeneralLogging;
 import com.hnp.filemanagement.shared.web.UiMessages;
@@ -52,8 +50,6 @@ public class ImsAuditController {
     private final ImsStandardService standardService;
     private final ImsDocumentLinkService linkService;
     private final ImsRecordEventService eventService;
-    private final ImsDocumentPort documentPort;
-    private final ImsIdentityPort identityPort;
     private final ImsExcelExportService excelExportService;
     private final GlobalGeneralLogging globalGeneralLogging;
     private final UiMessages messages;
@@ -65,8 +61,6 @@ public class ImsAuditController {
                               ImsStandardService standardService,
                               ImsDocumentLinkService linkService,
                               ImsRecordEventService eventService,
-                              ImsDocumentPort documentPort,
-                              ImsIdentityPort identityPort,
                               ImsExcelExportService excelExportService,
                               GlobalGeneralLogging globalGeneralLogging,
                               UiMessages messages) {
@@ -77,8 +71,6 @@ public class ImsAuditController {
         this.standardService = standardService;
         this.linkService = linkService;
         this.eventService = eventService;
-        this.documentPort = documentPort;
-        this.identityPort = identityPort;
         this.excelExportService = excelExportService;
         this.globalGeneralLogging = globalGeneralLogging;
         this.messages = messages;
@@ -102,15 +94,11 @@ public class ImsAuditController {
                              @AuthenticationPrincipal UserDetailsImpl principal,
                              Model model) {
         featureGuard.requireEnabled();
-        List<ImsAuditService.ProgrammeDTO> filtered = auditService.listProgrammes(principal.getId()).stream()
-                .filter(p -> ImsPagination.matches(q, p.code(), p.title(), p.auditType(), p.status(), p.ownerUnitName()))
-                .toList();
-        ImsPagination.PageSlice<ImsAuditService.ProgrammeDTO> slice = ImsPagination.slice(filtered, page, size);
+        var slice = auditService.programmes(principal.getId(), q, page, size);
         model.addAttribute("programmes", slice.items());
         model.addAttribute("pageSlice", slice);
         model.addAttribute("q", q == null ? "" : q);
         model.addAttribute("units", auditService.programmeUnits(principal.getId()));
-        model.addAttribute("users", identityPort.listActiveUsers());
         return "ims/audits-list.html";
     }
 
@@ -153,7 +141,7 @@ public class ImsAuditController {
         model.addAttribute("sessions", auditService.listSessions(externalId, principal.getId()));
         model.addAttribute("events", eventService.historyOf(ImsAuditService.SUBJECT_PROGRAMME, programme.id()));
         model.addAttribute("units", orgUnitService.listActive());
-        model.addAttribute("users", identityPort.listActiveUsers());
+        model.addAttribute("nextSteps", auditService.nextSteps(programme, principal.getId()));
         model.addAttribute("editions", standardService.listEditions());
         return "ims/audit-programme-detail.html";
     }
@@ -213,8 +201,7 @@ public class ImsAuditController {
         model.addAttribute("links", linkService.listForSubject(ImsAuditService.SUBJECT_SESSION, session.id(), principal.getId()));
         model.addAttribute("events", eventService.historyOf(ImsAuditService.SUBJECT_SESSION, session.id()));
         model.addAttribute("clauses", standardService.listClauses(session.standardEditionId()));
-        model.addAttribute("readableFiles", documentPort.listReadableFiles("", principal.getId(), 50));
-        model.addAttribute("users", identityPort.listActiveUsers());
+        model.addAttribute("nextSteps", auditService.nextSteps(session, principal.getId()));
         return "ims/audit-session-detail.html";
     }
 

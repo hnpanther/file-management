@@ -436,7 +436,7 @@ public enum PermissionEnum {
     // ImsCapaController @GetMapping("/ims/capa/**")
     IMS_CAPA_PAGE,
 
-    // ImsCapaController @PostMapping("/ims/capa/**")
+    // ImsCapaController @PostMapping("/ims/capa/**"), @GetMapping("/ims/capa/files") - the files offered as evidence
     IMS_CAPA_MANAGE,
 
     // ImsTaskController @PostMapping("/ims/tasks/{externalId}/verify"),

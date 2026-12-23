@@ -27,11 +27,14 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
 
 /**
  * ISO 9001 §10.2 CAPA (Corrective Action & Improvement) web controller (roadmap 8.17).
@@ -85,30 +88,36 @@ public class ImsCapaController {
     @PreAuthorize("hasAuthority('IMS_CAPA_PAGE') || hasAuthority('ADMIN')")
     @GetMapping("/export.xlsx")
     public ResponseEntity<byte[]> exportExcel(@RequestParam(name = "q", required = false) String q,
+                                              @RequestParam(name = "view", required = false) String view,
+                                              @RequestParam(name = "unitId", required = false) Integer unitId,
                                               @AuthenticationPrincipal UserDetailsImpl principal) {
         featureGuard.requireEnabled();
         return ExcelWorkbookBuilder.toResponse(
-                excelExportService.exportCapaCases(principal.getId(), q),
+                excelExportService.exportCapaCases(principal.getId(),
+                        new ImsCapaService.Filter(q, ImsCapaService.View.of(view), unitId)),
                 "ims-capa-cases.xlsx");
     }
 
     @PreAuthorize("hasAuthority('IMS_CAPA_PAGE') || hasAuthority('ADMIN')")
     @GetMapping
     public String list(@RequestParam(name = "q", required = false) String q,
+                       @RequestParam(name = "view", required = false) String view,
+                       @RequestParam(name = "unitId", required = false) Integer unitId,
                        @RequestParam(name = "page", defaultValue = "1") int page,
                        @RequestParam(name = "size", defaultValue = "15") int size,
                        @AuthenticationPrincipal UserDetailsImpl principal,
                        Model model) {
         featureGuard.requireEnabled();
-        var filtered = capaService.listVisible(principal.getId()).stream()
-                .filter(c -> ImsPagination.matches(q, c.code(), c.title(), c.caseType(), c.status(), c.ownerUnitName(), c.ownerName()))
-                .toList();
-        var slice = ImsPagination.slice(filtered, page, size);
-        model.addAttribute("cases", slice.items());
-        model.addAttribute("pageSlice", slice);
+        var chosen = ImsCapaService.View.of(view);
+        var found = capaService.page(principal.getId(), new ImsCapaService.Filter(q, chosen, unitId), page, size);
+        model.addAttribute("cases", found.slice().items());
+        model.addAttribute("pageSlice", found.slice());
+        model.addAttribute("counts", found.counts());
+        model.addAttribute("view", chosen.key());
+        model.addAttribute("selectedUnitId", unitId);
+        model.addAttribute("pageQuery", ImsPagination.query("view", chosen.key(), "unitId", unitId));
         model.addAttribute("q", q == null ? "" : q);
         model.addAttribute("units", orgUnitService.listActive());
-        model.addAttribute("users", identityPort.listActiveUsers());
         return "ims/capa-list.html";
     }
 
@@ -160,11 +169,23 @@ public class ImsCapaController {
         model.addAttribute("assessments", capaService.listAssessments(externalId, principal.getId()));
         model.addAttribute("links", linkService.listForSubject(ImsCapaService.SUBJECT_TYPE, actionCase.id(), principal.getId()));
         model.addAttribute("events", eventService.historyOf(ImsCapaService.SUBJECT_TYPE, actionCase.id()));
-        model.addAttribute("users", identityPort.listActiveUsers());
-        model.addAttribute("readableFiles", documentPort.listReadableFiles("", principal.getId(), 50));
+        model.addAttribute("nextSteps", capaService.nextSteps(actionCase));
+        model.addAttribute("assessable", capaService.isAssessable(actionCase));
         model.addAttribute("currentUserId", principal.getId());
         model.addAttribute("viewerAdmin", identityPort.isAdmin(principal.getId()));
         return "ims/capa-detail.html";
+    }
+
+    /** The files a picker offers as evidence: those the person may read, each at its latest revision. */
+    @PreAuthorize("hasAuthority('IMS_CAPA_MANAGE') || hasAuthority('ADMIN')")
+    @GetMapping("/files")
+    @ResponseBody
+    public List<Map<String, Object>> searchFiles(@RequestParam(name = "q", defaultValue = "") String q,
+                                                 @AuthenticationPrincipal UserDetailsImpl principal) {
+        featureGuard.requireEnabled();
+        return documentPort.listReadableFiles(q, principal.getId(), 20).stream()
+                .map(f -> Map.<String, Object>of("id", f.fileInfoId() + ":" + f.fileDetailsId(),
+                        "label", f.fileName() + " v" + f.version() + " — " + f.folderPath())).toList();
     }
 
     @PreAuthorize("hasAuthority('IMS_CAPA_MANAGE') || hasAuthority('ADMIN')")
@@ -253,6 +274,7 @@ public class ImsCapaController {
     public String linkDocument(@PathVariable("externalId") String externalId,
                                @RequestParam(name = "fileInfoId", required = false) Integer fileInfoId,
                                @RequestParam(name = "fileDetailsId", required = false) Integer fileDetailsId,
+                               @RequestParam(name = "file", required = false) String file,
                                @RequestParam(name = "purpose", defaultValue = "EVIDENCE") String purpose,
                                @RequestParam(name = "rawReference", required = false) String rawReference,
                                @RequestParam(name = "note", required = false) String note,
@@ -263,6 +285,11 @@ public class ImsCapaController {
         globalGeneralLogging.detail("link DMS document to CAPA case id=" + c.id());
         try {
             capaService.requireWriteAccess(externalId, principal.getId());
+            // What the page's picker gives: the file and the revision of it, as searchFiles names them.
+            if (file != null && file.matches("\\d{1,9}:\\d{1,9}")) {
+                fileInfoId = Integer.valueOf(file.substring(0, file.indexOf(':')));
+                fileDetailsId = Integer.valueOf(file.substring(file.indexOf(':') + 1));
+            }
             linkService.linkDocument(ImsCapaService.SUBJECT_TYPE, c.id(), fileInfoId, fileDetailsId,
                     purpose, rawReference, note, principal.getId());
             flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.capa.linkAdded"));

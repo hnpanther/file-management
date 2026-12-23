@@ -570,7 +570,7 @@ class ImsWorkflowFixesTest extends DatabaseSupport {
                         .with(user(principalOf(admin, PermissionEnum.ADMIN))))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("ارسال به کارتابل مسئول IMS")))
-                .andExpect(content().string(not(containsString("شروع چرخه تأیید (ارسال به IN_REVIEW)"))));
+                .andExpect(content().string(not(containsString("شروع گردش تأیید"))));
 
         // 4. Author sends DRAFT -> PENDING_IMS_CHECK.
         documentService.sendDraftToImsCheck(doc.externalId(), rev.externalId(), "لطفاً بررسی و به گردش بیندازید", regularAuthor.getId());
@@ -593,7 +593,7 @@ class ImsWorkflowFixesTest extends DatabaseSupport {
         mockMvc.perform(get("/ims/documents/{id}", doc.externalId())
                         .with(user(principalOf(imsManager1, PermissionEnum.IMS_DOCUMENT_PAGE, PermissionEnum.IMS_DOCUMENT_MANAGE))))
                 .andExpect(status().isOk())
-                .andExpect(content().string(containsString("شروع چرخه تأیید (ارسال به IN_REVIEW)")));
+                .andExpect(content().string(containsString("شروع گردش تأیید")));
 
         // 5. imsManager1 returns to DRAFT with feedback -> disappears from BOTH managers' inboxes, enters author's inbox!
         documentService.returnRevisionToDraft(doc.externalId(), rev.externalId(), "بند ۲ درباره ایمنی تکمیل شود", imsManager1.getId());
@@ -935,7 +935,7 @@ class ImsWorkflowFixesTest extends DatabaseSupport {
         var auth = user(principalOf(regularAuthor, PermissionEnum.IMS_INBOX_PAGE, PermissionEnum.IMS_TASK_ACTION,
                 PermissionEnum.IMS_DASHBOARD_PAGE));
         String uri = "/ims/tasks/" + task.externalId();
-        mockMvc.perform(get("/ims/inbox").with(auth)).andExpect(content().string(containsString("اولویت متوسط")))
+        mockMvc.perform(get("/ims/inbox").with(auth)).andExpect(content().string(containsString(">باز<")))
                 .andExpect(content().string(not(containsString(">OPEN<"))));
         mockMvc.perform(get("/ims").with(auth)).andExpect(status().isOk())
                 .andExpect(content().string(containsString("/ims/inbox?task=" + task.externalId())));

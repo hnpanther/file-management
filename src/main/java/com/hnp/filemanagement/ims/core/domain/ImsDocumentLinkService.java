@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.stream.Collectors;
 import java.util.Set;
 import java.util.UUID;
 
@@ -104,13 +105,19 @@ public class ImsDocumentLinkService {
     }
 
     public List<DocumentLinkDTO> listForSubject(String subjectType, int subjectId, int viewerUserId) {
-        return linkRepository.findBySubjectTypeAndSubjectIdOrderByCreatedAtDesc(subjectType, subjectId).stream()
+        var links = linkRepository.findBySubjectTypeAndSubjectIdOrderByCreatedAtDesc(subjectType, subjectId);
+        var files = documentPort.resolveForViewer(links.stream().map(ImsDocumentLinkService::fileOf)
+                .collect(Collectors.toSet()), viewerUserId);
+        return links.stream()
                 .map(link -> new DocumentLinkDTO(
                         link.getId(), link.getExternalId(), link.getSubjectType(), link.getSubjectId(),
-                        link.getPurpose(), link.getRawReference(), link.getNote(),
-                        documentPort.resolveForViewer(link.getFileInfoId(), link.getFileDetailsId(), viewerUserId),
+                        link.getPurpose(), link.getRawReference(), link.getNote(), files.get(fileOf(link)),
                         link.getCreatedAt()))
                 .toList();
+    }
+
+    private static ImsDocumentPort.FileKey fileOf(ImsDocumentLink link) {
+        return new ImsDocumentPort.FileKey(link.getFileInfoId(), link.getFileDetailsId());
     }
 
     @Transactional

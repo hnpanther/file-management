@@ -3,100 +3,89 @@
       xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
 <head>
     <th:block th:replace="~{fragments.html :: head-assets}"></th:block>
-    <title th:text="#{nav.ims.dashboard}">داشبورد IMS</title>
+    <title th:text="#{nav.ims.dashboard}"></title>
 </head>
 <body>
 <div th:replace="~{navbar.html :: navbar}"></div>
 <main class="container-fluid app-content workspace-page">
-    <header class="page-header">
+    <header class="ims-header">
         <div>
-            <div class="page-kicker" th:text="#{nav.section.ims}">سامانه مدیریت یکپارچه (IMS)</div>
-            <h1 th:text="#{nav.ims.dashboard}">داشبورد IMS</h1>
-            <p class="page-description">نمای کلی ممیزی‌ها (ISO 19011)، اقدامات اصلاحی و بهبود (CAPA)، اسناد کنترل‌شده (ISO 9001 §7.5) و کارتابل وظایف.</p>
+            <h1 th:text="#{nav.ims.dashboard}"></h1>
+            <p>[[#{ims.ui.dashboard.hint}]]</p>
         </div>
-        <div class="flex flex-wrap gap-2">
-            <a th:href="@{/ims/inbox}" class="btn btn-primary btn-sm">
-                <i class="bi bi-inbox" aria-hidden="true"></i>
-                <span>کارتابل وظایف</span>
-            </a>
-            <a sec:authorize="hasAuthority('IMS_DOCUMENT_PAGE') || hasAuthority('ADMIN')"
-               th:href="@{/ims/templates}" class="btn btn-outline-secondary btn-sm">
-                <i class="bi bi-file-earmark-word" aria-hidden="true"></i>
-                <span>فرم‌ساز و قالب Word</span>
-            </a>
+        <div class="ims-actions">
+            <a sec:authorize="hasAuthority('IMS_DOCUMENT_MANAGE') || hasAuthority('IMS_DOCUMENT_SUBMIT_DRAFT') || hasAuthority('ADMIN')"
+               th:href="@{/ims/documents(open='new')}" class="btn btn-outline-secondary btn-sm">
+                <i class="bi bi-plus-lg" aria-hidden="true"></i>[[#{ims.ui.document.new}]]</a>
+            <a sec:authorize="hasAuthority('IMS_CAPA_MANAGE') || hasAuthority('ADMIN')"
+               th:href="@{/ims/capa(open='new')}" class="btn btn-outline-secondary btn-sm">
+                <i class="bi bi-plus-lg" aria-hidden="true"></i>[[#{ims.ui.capa.new}]]</a>
         </div>
     </header>
+    <th:block th:replace="~{ims/parts.html :: flash}"></th:block>
 
-    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4 mb-5">
-        <a th:href="@{/ims/audits}" class="card hover:border-brand-300">
-            <div class="card-body">
-                <div class="text-xs text-ink-500">برنامه‌های ممیزی</div>
-                <div class="mt-1 text-2xl font-bold text-ink-900 technical" th:text="${programmeCount}">0</div>
+    <div class="mb-5 grid grid-cols-2 gap-3 xl:grid-cols-4">
+        <a sec:authorize="hasAuthority('IMS_DOCUMENT_PAGE') || hasAuthority('ADMIN')"
+           th:href="@{/ims/documents(status='ACTIVE')}" class="ims-stat">
+            <i class="bi bi-file-earmark-check" aria-hidden="true"></i>
+            <div><strong th:text="${documents.active()}"></strong><span>[[#{ims.ui.dashboard.active}]]</span></div>
+        </a>
+        <a sec:authorize="hasAuthority('IMS_DOCUMENT_PAGE') || hasAuthority('ADMIN')"
+           th:href="@{/ims/documents(status='DRAFT')}" class="ims-stat">
+            <i class="bi bi-pencil-square" aria-hidden="true"></i>
+            <div><strong th:text="${documents.draft()}"></strong><span>[[#{ims.ui.dashboard.draft}]]</span></div>
+        </a>
+        <a sec:authorize="hasAuthority('IMS_CAPA_PAGE') || hasAuthority('ADMIN')"
+           th:href="${cases.counts().overdue() > 0} ? @{/ims/capa(view='overdue')} : @{/ims/capa(view='open')}" class="ims-stat">
+            <i class="bi bi-wrench-adjustable-circle" aria-hidden="true"></i>
+            <div>
+                <strong th:text="${cases.counts().open()}"></strong>
+                <span>[[#{ims.ui.dashboard.open}]]
+                    <b th:if="${cases.counts().overdue() > 0}" class="text-red-700">[[#{ims.ui.dashboard.late(${cases.counts().overdue()})}]]</b></span>
             </div>
         </a>
-        <a th:href="@{/ims/capa}" class="card hover:border-brand-300">
-            <div class="card-body">
-                <div class="text-xs text-ink-500">پرونده‌های CAPA باز</div>
-                <div class="mt-1 flex items-baseline gap-2">
-                    <span class="text-2xl font-bold text-ink-900 technical" th:text="${openCapaCount}">0</span>
-                    <span th:if="${overdueCapaCount > 0}" class="badge badge-danger" th:text="${overdueCapaCount + ' معوق'}"></span>
-                </div>
-            </div>
-        </a>
-        <a th:href="@{/ims/documents}" class="card hover:border-brand-300">
-            <div class="card-body">
-                <div class="text-xs text-ink-500">اسناد کنترل‌شده نافذ / کل</div>
-                <div class="mt-1 text-2xl font-bold text-ink-900 technical" th:text="${activeDocCount + ' / ' + totalDocCount}">0 / 0</div>
-            </div>
-        </a>
-        <a th:href="@{/ims/templates}" class="card hover:border-brand-300">
-            <div class="card-body">
-                <div class="text-xs text-ink-500">قالب‌های فرم و Word</div>
-                <div class="mt-1 text-2xl font-bold text-ink-900 technical" th:text="${templateCount}">0</div>
-            </div>
+        <a sec:authorize="hasAuthority('IMS_AUDIT_PAGE') || hasAuthority('ADMIN')" th:href="@{/ims/audits}" class="ims-stat">
+            <i class="bi bi-clipboard2-check" aria-hidden="true"></i>
+            <div><strong th:text="${programmeCount}"></strong><span>[[#{ims.ui.dashboard.audits}]]</span></div>
         </a>
     </div>
 
     <div class="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <section class="card">
             <div class="card-body">
-                <div class="section-heading">
-                    <i class="bi bi-inbox" aria-hidden="true"></i>
-                    <h2>وظایف باز من</h2>
-                    <a th:href="@{/ims/inbox}" class="btn btn-sm btn-outline-secondary ms-auto">مشاهده همه</a>
+                <div class="ims-section-head">
+                    <h2>[[#{ims.ui.dashboard.mine}]]</h2>
+                    <a sec:authorize="hasAuthority('IMS_INBOX_PAGE') || hasAuthority('ADMIN')" th:href="@{/ims/inbox}" class="btn btn-sm btn-primary">[[#{ims.ui.dashboard.inbox}]]</a>
                 </div>
-                <p th:if="${#lists.isEmpty(myOpenTasks)}" class="text-sm text-ink-500">وظیفه بازی در کارتابل شما وجود ندارد.</p>
-                <ul th:unless="${#lists.isEmpty(myOpenTasks)}" class="divide-y divide-ink-100">
-                    <li th:each="t : ${myOpenTasks}" class="flex items-center justify-between gap-2 py-2.5">
+                <th:block th:if="${#lists.isEmpty(myOpenTasks)}"><div th:replace="~{ims/parts.html :: empty('bi-check2-circle', #{ims.ui.dashboard.nothing})}"></div></th:block>
+                <ul th:unless="${#lists.isEmpty(myOpenTasks)}" class="ims-rows">
+                    <li th:each="t : ${myOpenTasks}" class="flex items-center justify-between gap-3">
                         <div class="min-w-0">
                             <a th:href="${t.subjectType() == 'CONTROLLED_DOCUMENT'} ? @{/ims/inbox} : @{/ims/inbox(task=${t.externalId()})}"
-                               class="block truncate text-sm font-medium text-ink-900 hover:text-brand-700" th:text="${t.title()}"></a>
-                            <div class="text-xs text-ink-500">
-                                <span th:text="${#messages.msg('ims.taskState.' + t.status().name())}"></span>
-                                <span th:if="${t.currentDueAt() != null}" class="technical ms-2" dir="ltr" th:text="${@jalali.format(t.currentDueAt())}"></span>
-                            </div>
+                               class="block font-medium text-ink-900 hover:text-brand-700" th:text="${t.title()}"></a>
+                            <span th:if="${t.currentDueAt() != null}" class="ims-date" th:classappend="${t.overdue()} ? 'is-late'">[[#{ims.ui.due}]]:
+                                <span dir="ltr" th:text="${@jalali.format(t.currentDueAt())}"></span></span>
                         </div>
-                        <span th:if="${t.overdue()}" class="badge badge-danger">معوق</span>
+                        <span th:replace="~{ims/parts.html :: state('taskState', ${t.status().name()})}"></span>
                     </li>
                 </ul>
             </div>
         </section>
 
-        <section class="card">
+        <section sec:authorize="hasAuthority('IMS_CAPA_PAGE') || hasAuthority('ADMIN')" class="card">
             <div class="card-body">
-                <div class="section-heading">
-                    <i class="bi bi-wrench-adjustable-circle" aria-hidden="true"></i>
-                    <h2>آخرین پرونده‌های CAPA</h2>
-                    <a th:href="@{/ims/capa}" class="btn btn-sm btn-outline-secondary ms-auto">فهرست CAPA</a>
+                <div class="ims-section-head">
+                    <h2>[[#{ims.ui.dashboard.recent}]]</h2>
+                    <a th:href="@{/ims/capa}" class="btn btn-sm btn-outline-secondary">[[#{ims.ui.all}]]</a>
                 </div>
-                <p th:if="${#lists.isEmpty(recentCases)}" class="text-sm text-ink-500">هنوز پرونده‌ای ثبت نشده است.</p>
-                <ul th:unless="${#lists.isEmpty(recentCases)}" class="divide-y divide-ink-100">
-                    <li th:each="c : ${recentCases}" class="flex items-center justify-between gap-2 py-2.5">
-                        <a th:href="@{/ims/capa/{id}(id=${c.externalId()})}" class="min-w-0 hover:text-brand-700">
-                            <span class="technical text-xs font-semibold text-brand-700" th:text="${c.code()}"></span>
-                            <span class="ms-2 text-sm text-ink-900" th:text="${c.title()}"></span>
-                        </a>
-                        <span class="badge" th:text="${c.status()}"></span>
+                <th:block th:if="${#lists.isEmpty(cases.slice().items())}"><div th:replace="~{ims/parts.html :: empty('bi-folder2-open', #{ims.ui.capa.none})}"></div></th:block>
+                <ul th:unless="${#lists.isEmpty(cases.slice().items())}" class="ims-rows">
+                    <li th:each="c : ${cases.slice().items()}" class="flex items-center justify-between gap-3">
+                        <div class="min-w-0">
+                            <a th:href="@{/ims/capa/{id}(id=${c.externalId()})}" class="block font-medium text-ink-900 hover:text-brand-700" th:text="${c.title()}"></a>
+                            <span class="ims-code" th:text="${c.code()}"></span>
+                        </div>
+                        <span th:replace="~{ims/parts.html :: state('capaState', ${c.status()})}"></span>
                     </li>
                 </ul>
             </div>

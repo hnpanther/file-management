@@ -3,112 +3,79 @@
       xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
 <head>
     <th:block th:replace="~{fragments.html :: head-assets}"></th:block>
-    <title th:text="#{nav.ims.audits}">ممیزی داخلی و خارجی</title>
+    <title th:text="#{nav.ims.audits}"></title>
 </head>
 <body>
 <div th:replace="~{navbar.html :: navbar}"></div>
-<main class="container-fluid app-content workspace-page">
-    <header class="page-header">
+<main class="container-fluid app-content workspace-page" x-data="{ panel: '' }">
+    <header class="ims-header">
         <div>
-            <div class="page-kicker" th:text="#{nav.section.ims}">سامانه مدیریت یکپارچه (IMS)</div>
-            <h1 th:text="#{nav.ims.audits}">برنامه‌های ممیزی (ISO 19011)</h1>
-            <p class="page-description">برنامه‌ریزی ممیزی‌های داخلی و خارجی، جلسات ممیزی، ثبت یافته‌ها و صدور گزارش رسمی.</p>
+            <h1 th:text="#{nav.ims.audits}"></h1>
+            <p>[[#{ims.ui.audits.hint}]]</p>
         </div>
-        <a th:href="@{/ims/audits/export.xlsx(q=${q})}" class="btn btn-outline-secondary btn-sm">
-            <i class="bi bi-file-earmark-excel" aria-hidden="true"></i>
-            <span th:text="#{excel.export}">خروجی اکسل</span>
-        </a>
+        <div class="ims-actions">
+            <button sec:authorize="hasAuthority('IMS_AUDIT_MANAGE') || hasAuthority('ADMIN')" type="button" class="btn btn-primary btn-sm"
+                    @click="panel = panel ? '' : 'new'" :aria-expanded="panel === 'new'">
+                <i class="bi bi-plus-lg" aria-hidden="true"></i>[[#{ims.ui.audit.new}]]</button>
+            <a th:href="@{/ims/audits/export.xlsx(q=${q})}" class="btn btn-outline-secondary btn-sm">
+                <i class="bi bi-file-earmark-excel" aria-hidden="true"></i><span th:text="#{excel.export}"></span></a>
+        </div>
     </header>
+    <th:block th:replace="~{ims/parts.html :: flash}"></th:block>
 
-    <div th:if="${imsSuccess != null}" class="alert alert-success" role="status" th:text="${imsSuccess}"></div>
-    <div th:if="${imsError != null}" class="alert alert-warning" role="alert" th:text="${imsError}"></div>
-
-    <section sec:authorize="hasAuthority('IMS_AUDIT_MANAGE') || hasAuthority('ADMIN')" class="card mb-5">
-        <div class="card-body">
-            <h2 class="mb-3 text-base font-semibold">ایجاد برنامه ممیزی جدید</h2>
-            <form th:action="@{/ims/audits}" method="post" class="grid grid-cols-1 gap-3 md:grid-cols-3">
-                <div>
-                    <label class="text-xs font-medium">عنوان برنامه</label>
-                    <input type="text" name="title" required class="form-control" placeholder="برنامه ممیزی داخلی سال ۱۴۰۵">
+    <section sec:authorize="hasAuthority('IMS_AUDIT_MANAGE') || hasAuthority('ADMIN')" class="ims-panel" x-show="panel === 'new'" x-cloak>
+        <div th:replace="~{ims/parts.html :: panel-head(#{ims.ui.audit.new}, #{ims.ui.audit.new.hint})}"></div>
+        <form th:action="@{/ims/audits}" method="post" class="ims-form">
+            <label class="ims-field sm:col-span-2"><span class="is-required">[[#{ims.ui.title}]]</span><input type="text" name="title" required class="form-control"></label>
+            <label class="ims-field"><span>[[#{ims.ui.audit.type}]]</span>
+                <select name="auditType" class="form-control">
+                    <th:block th:replace="~{ims/parts.html :: options('auditType', ${ {'INTERNAL','EXTERNAL'} }, 'INTERNAL')}"></th:block>
+                </select></label>
+            <label class="ims-field"><span>[[#{ims.ui.audit.unit}]]</span>
+                <select name="ownerUnitId" class="form-control"><option value="">[[#{ims.ui.unit.all}]]</option>
+                    <th:block th:replace="~{ims/parts.html :: units(${units}, null)}"></th:block></select></label>
+            <div class="ims-field"><span>[[#{ims.ui.start}]]</span><th:block th:replace="~{fragments.html :: jalali-date-picker('ap-start', 'plannedStartDate', '')}"></th:block></div>
+            <div class="ims-field"><span>[[#{ims.ui.end}]]</span><th:block th:replace="~{fragments.html :: jalali-date-picker('ap-end', 'plannedEndDate', '')}"></th:block></div>
+            <details class="ims-more is-wide">
+                <summary>[[#{ims.ui.more}]]</summary>
+                <div class="ims-more-body ims-form">
+                    <label class="ims-field"><span>[[#{ims.ui.audit.year}]]</span><input type="number" name="jalaliYear" min="1390" max="1500" class="form-control" th:placeholder="#{ims.ui.audit.year.now}"></label>
+                    <label class="ims-field"><span>[[#{ims.ui.audit.coordinator}]]</span>
+                        <select th:replace="~{ims/parts.html :: person('coordinatorUserId', #{ims.ui.audit.coordinator}, #{ims.ui.me}, false)}"></select></label>
+                    <label class="ims-field"><span>[[#{ims.ui.level}]]</span>
+                        <select name="confidentiality" class="form-control">
+                            <th:block th:replace="~{ims/parts.html :: options('level', ${ {'ORDINARY','CONFIDENTIAL','HIGHLY_CONFIDENTIAL'} }, 'ORDINARY')}"></th:block>
+                        </select></label>
+                    <label class="ims-field is-wide"><span>[[#{ims.ui.audit.scope}]]</span><input type="text" name="scope" class="form-control"></label>
                 </div>
-                <div>
-                    <label class="text-xs font-medium">نوع ممیزی</label>
-                    <select name="auditType" class="form-control">
-                        <option value="INTERNAL">ممیزی داخلی</option>
-                        <option value="EXTERNAL">ممیزی خارجی / شخص ثالث</option>
-                    </select>
-                </div>
-                <div>
-                    <label class="text-xs font-medium">سال شمسی</label>
-                    <input type="number" name="jalaliYear" class="form-control technical" dir="ltr" value="1405">
-                </div>
-                <div>
-                    <label class="text-xs font-medium">واحد متولی</label>
-                    <select name="ownerUnitId" class="form-control">
-                        <option value="">— کل سازمان —</option>
-                        <option th:each="u : ${units}" th:value="${u.id()}" th:text="${u.code() + ' — ' + u.name()}"></option>
-                    </select>
-                </div>
-                <div>
-                    <label class="text-xs font-medium">هماهنگ‌کننده</label>
-                    <select name="coordinatorUserId" class="form-control">
-                        <option th:each="u : ${users}" th:value="${u.id()}" th:text="${u.displayLabel()}"></option>
-                    </select>
-                </div>
-                <div>
-                    <label class="text-xs font-medium">سطح محرمانگی</label>
-                    <select name="confidentiality" class="form-control">
-                        <option value="ORDINARY">عادی</option>
-                        <option value="CONFIDENTIAL">محرمانه</option>
-                        <option value="HIGHLY_CONFIDENTIAL">به‌کلی محرمانه</option>
-                    </select>
-                </div>
-                <div>
-                    <label class="text-xs font-medium">تاریخ شروع (شمسی)</label>
-                    <th:block th:replace="~{fragments.html :: jalali-date-picker('ap-start', 'plannedStartDate', '')}"></th:block>
-                </div>
-                <div>
-                    <label class="text-xs font-medium">تاریخ پایان (شمسی)</label>
-                    <th:block th:replace="~{fragments.html :: jalali-date-picker('ap-end', 'plannedEndDate', '')}"></th:block>
-                </div>
-                <div>
-                    <label class="text-xs font-medium">دامنه ممیزی</label>
-                    <input type="text" name="scope" class="form-control" placeholder="کلیه واحدهای عملیاتی و ستادی">
-                </div>
-                <div class="md:col-span-3">
-                    <button type="submit" class="btn btn-primary btn-sm">ثبت برنامه ممیزی</button>
-                </div>
-            </form>
-        </div>
+            </details>
+            <div class="is-wide"><button type="submit" class="btn btn-primary">[[#{ims.ui.audit.save}]]</button></div>
+        </form>
     </section>
 
-    <section class="card">
-        <div class="card-body">
-            <th:block th:replace="~{fragments.html :: ims-search-bar('/ims/audits', ${q}, 'جستجو در کد، عنوان یا واحد برنامه ممیزی...')}"></th:block>
-            <p th:if="${#lists.isEmpty(programmes)}" class="text-sm text-ink-500">هیچ برنامه ممیزی ثبت نشده است.</p>
-            <div th:unless="${#lists.isEmpty(programmes)}" class="overflow-x-auto">
-            <table class="table">
-                <thead>
-                <tr><th>کد</th><th>عنوان</th><th>نوع</th><th>سال</th><th>واحد</th><th>جلسات</th><th>وضعیت</th></tr>
-                </thead>
+    <section class="ims-list">
+        <th:block th:replace="~{fragments.html :: ims-search-bar('/ims/audits', ${q}, #{ims.ui.documents.search})}"></th:block>
+        <th:block th:if="${#lists.isEmpty(programmes)}"><div th:replace="~{ims/parts.html :: empty('bi-clipboard2-check', #{ims.ui.audits.none})}"></div></th:block>
+        <div th:unless="${#lists.isEmpty(programmes)}" class="overflow-x-auto">
+            <table class="ims-table">
+                <thead><tr><th>[[#{ims.ui.audit.programme}]]</th><th class="hidden md:table-cell">[[#{ims.ui.type}]]</th><th class="hidden md:table-cell">[[#{ims.ui.audit.year}]]</th>
+                    <th class="hidden lg:table-cell">[[#{ims.ui.unit}]]</th><th class="hidden md:table-cell">[[#{ims.ui.audit.sessions}]]</th><th>[[#{ims.ui.state}]]</th></tr></thead>
                 <tbody>
                 <tr th:each="p : ${programmes}">
-                    <td class="technical" dir="ltr"><a th:href="@{/ims/audits/{id}(id=${p.externalId()})}" class="font-semibold text-brand-700" th:text="${p.code()}"></a></td>
-                    <td><a th:href="@{/ims/audits/{id}(id=${p.externalId()})}" th:text="${p.title()}"></a></td>
-                    <td th:text="${p.auditType() == 'INTERNAL'} ? 'داخلی' : 'خارجی'"></td>
-                    <td class="technical" th:text="${p.jalaliYear()}"></td>
-                    <td th:text="${p.ownerUnitName() != null ? p.ownerUnitName() : 'کل سازمان'}"></td>
-                    <td class="technical" th:text="${p.sessionCount()}"></td>
-                    <td><span class="badge" th:text="${p.status()}"></span></td>
+                    <td class="is-main"><a th:href="@{/ims/audits/{id}(id=${p.externalId()})}" th:text="${p.title()}"></a><span class="ims-code" th:text="${p.code()}"></span></td>
+                    <td class="hidden md:table-cell" th:text="${#messages.msgOrNull('ims.auditType.' + p.auditType()) ?: p.auditType()}"></td>
+                    <td class="hidden md:table-cell" th:text="${p.jalaliYear()}"></td>
+                    <td class="hidden lg:table-cell" th:text="${p.ownerUnitName()} ?: #{ims.ui.unit.all}"></td>
+                    <td class="hidden md:table-cell" th:text="${p.sessionCount()}"></td>
+                    <td><span th:replace="~{ims/parts.html :: state('programmeState', ${p.status()})}"></span></td>
                 </tr>
                 </tbody>
             </table>
-            </div>
-            <th:block th:replace="~{fragments.html :: ims-pagination('/ims/audits', ${q}, ${pageSlice})}"></th:block>
         </div>
+        <th:block th:replace="~{fragments.html :: ims-pagination('/ims/audits', ${q}, ${pageSlice})}"></th:block>
     </section>
 </main>
 <th:block th:replace="~{fragments.html :: scripts}"></th:block>
-<script th:src="@{/js/ims-select.js}" defer></script>
+<th:block th:replace="~{ims/parts.html :: scripts}"></th:block>
 </body>
 </html>

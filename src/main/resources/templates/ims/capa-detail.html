@@ -3,164 +3,196 @@
       xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
 <head>
     <th:block th:replace="~{fragments.html :: head-assets}"></th:block>
-    <title th:text="${actionCase.code() + ' — ' + actionCase.title()}">پرونده CAPA</title>
+    <title th:text="${actionCase.title()}"></title>
 </head>
 <body>
 <div th:replace="~{navbar.html :: navbar}"></div>
-<main class="container-fluid app-content workspace-page">
-    <header class="page-header">
+<main class="container-fluid app-content workspace-page"
+      th:with="closed=${actionCase.status() == 'CLOSED' or actionCase.status() == 'NO_ACTION_REQUIRED'},here=${'/ims/capa/' + actionCase.externalId()}">
+    <header class="ims-header">
         <div>
-            <div class="page-kicker technical" dir="ltr" th:text="${actionCase.code() + ' · ' + actionCase.caseType() + ' · ' + actionCase.severity()}"></div>
-            <h1 th:text="${actionCase.title()}"></h1>
-            <p class="page-description" th:text="${actionCase.problemStatement()}"></p>
+            <span class="ims-code" th:text="${actionCase.code()}"></span>
+            <div class="ims-header-title">
+                <h1 th:text="${actionCase.title()}"></h1>
+                <span th:replace="~{ims/parts.html :: state('capaState', ${actionCase.status()})}"></span>
+                <span th:if="${actionCase.overdue()}" class="badge badge-danger">[[#{ims.ui.late}]]</span>
+                <span th:replace="~{ims/parts.html :: level(${actionCase.confidentiality()})}"></span>
+            </div>
         </div>
-        <div class="flex flex-wrap items-center gap-2">
-            <span class="badge badge-success" th:text="${actionCase.status()}"></span>
-            <a th:href="@{/ims/capa}" class="btn btn-outline-secondary btn-sm">بازگشت</a>
-        </div>
+        <a th:href="@{/ims/capa}" class="btn btn-outline-secondary btn-sm">[[#{ims.ui.capa.back}]]</a>
     </header>
+    <th:block th:replace="~{ims/parts.html :: flash}"></th:block>
 
-    <div th:if="${imsSuccess != null}" class="alert alert-success" role="status" th:text="${imsSuccess}"></div>
-    <div th:if="${imsError != null}" class="alert alert-warning" role="alert" th:text="${imsError}"></div>
+    <section class="card mb-5">
+        <div class="card-body">
+            <ol th:replace="~{ims/parts.html :: progress('CAPA', ${actionCase.status()})}"></ol>
+            <div class="ims-next mb-5">
+                <h2>[[#{ims.ui.next}]]</h2>
+                <p th:text="${#messages.msgOrNull('ims.hint.capa.' + actionCase.status())}"></p>
+                <th:block sec:authorize="hasAuthority('IMS_CAPA_MANAGE') || hasAuthority('ADMIN')">
+                    <div th:replace="~{ims/parts.html :: next-steps(@{/ims/capa/{id}/transition(id=${actionCase.externalId()})}, ${nextSteps}, 'capa', 'note')}"></div>
+                </th:block>
+            </div>
+            <p class="mb-5 whitespace-pre-line text-sm leading-7 text-ink-800" th:text="${actionCase.problemStatement()}"></p>
+            <dl class="ims-facts">
+                <div><dt>[[#{ims.ui.type}]]</dt><dd><span th:text="${#messages.msgOrNull('ims.caseType.' + actionCase.caseType()) ?: actionCase.caseType()}"></span>
+                    <span th:if="${actionCase.severity() != null and actionCase.severity() != 'NONE'}" th:text="${'(' + (#messages.msgOrNull('ims.severity.' + actionCase.severity()) ?: actionCase.severity()) + ')'}"></span></dd></div>
+                <div><dt>[[#{ims.ui.unit.owner}]]</dt><dd th:text="${actionCase.ownerUnitName()} ?: #{ims.ui.unit.all}"></dd></div>
+                <div><dt>[[#{ims.ui.capa.owner}]]</dt><dd th:text="${actionCase.ownerName()}"></dd></div>
+                <div><dt>[[#{ims.ui.due}]]</dt><dd><span class="ims-date" th:classappend="${actionCase.overdue()} ? 'is-late'" dir="ltr" th:text="${actionCase.dueDate() != null ? @jalali.format(actionCase.dueDate()) : '—'}"></span></dd></div>
+                <div th:if="${actionCase.effectivenessCriteria() != null}" class="col-span-full"><dt>[[#{ims.ui.capa.criteria}]]</dt><dd th:text="${actionCase.effectivenessCriteria()}"></dd></div>
+            </dl>
+        </div>
+    </section>
 
-    <div class="grid grid-cols-1 gap-5 lg:grid-cols-2 mb-5">
+    <th:block th:replace="~{fragments.html :: ims-extension-requests(${extensionRequests}, ${here})}"></th:block>
+
+    <section class="card mb-5" x-data="{ panel: '' }">
+        <div class="card-body">
+            <div class="ims-section-head">
+                <h2>[[#{ims.ui.capa.tasks}]]</h2>
+                <button th:unless="${closed}" sec:authorize="hasAuthority('IMS_CAPA_MANAGE') || hasAuthority('ADMIN')" type="button"
+                        class="btn btn-sm btn-outline-secondary" @click="panel = panel ? '' : 'task'" :aria-expanded="panel === 'task'">
+                    <i class="bi bi-plus-lg" aria-hidden="true"></i>[[#{ims.ui.capa.task.new}]]</button>
+            </div>
+            <div th:unless="${closed}" sec:authorize="hasAuthority('IMS_CAPA_MANAGE') || hasAuthority('ADMIN')" class="ims-panel" x-show="panel === 'task'" x-cloak>
+                <form th:action="@{/ims/capa/{id}/tasks(id=${actionCase.externalId()})}" method="post" class="ims-form">
+                    <label class="ims-field is-wide"><span class="is-required">[[#{ims.ui.capa.task.title}]]</span><input type="text" name="title" required class="form-control"></label>
+                    <label class="ims-field"><span>[[#{ims.ui.task.assignee}]]</span>
+                        <select th:replace="~{ims/parts.html :: person('assigneeUserId', #{ims.ui.task.assignee}, #{ims.ui.capa.owner}, false)}"></select></label>
+                    <label class="ims-field"><span>[[#{ims.ui.task.verifier}]]</span>
+                        <select th:replace="~{ims/parts.html :: person('verifierUserId', #{ims.ui.task.verifier}, #{ims.ui.task.verifier.any}, false)}"></select>
+                        <small>[[#{ims.ui.task.verifier.hint}]]</small></label>
+                    <div class="ims-field"><span>[[#{ims.ui.due}]]</span>
+                        <th:block th:replace="~{fragments.html :: jalali-date-picker('task-due', 'dueDate', '')}"></th:block></div>
+                    <label class="ims-field"><span>[[#{ims.ui.priority}]]</span>
+                        <select name="priority" class="form-control">
+                            <th:block th:replace="~{ims/parts.html :: options('priority', ${ {'LOW','MEDIUM','HIGH','CRITICAL'} }, 'MEDIUM')}"></th:block>
+                        </select></label>
+                    <label class="ims-field sm:col-span-2"><span>[[#{ims.ui.note}]]</span><input type="text" name="description" class="form-control"></label>
+                    <div class="is-wide"><button type="submit" class="btn btn-primary btn-sm">[[#{ims.ui.capa.task.save}]]</button></div>
+                </form>
+            </div>
+            <p th:if="${#lists.isEmpty(tasks)}" class="text-sm text-ink-500">[[#{ims.ui.capa.tasks.none}]]</p>
+            <ul th:unless="${#lists.isEmpty(tasks)}" class="ims-rows">
+                <li th:each="t : ${tasks}" class="flex flex-wrap items-start justify-between gap-3">
+                    <div class="min-w-0">
+                        <strong class="font-medium text-ink-900" th:text="${t.title()}"></strong>
+                        <span th:replace="~{ims/parts.html :: state('taskState', ${t.status().name()})}"></span>
+                        <p class="mt-1 text-xs text-ink-500">
+                            <span th:if="${t.assigneeName() != null}">[[#{ims.ui.task.assignee}]]: [[${t.assigneeName()}]]</span>
+                            <span th:if="${t.verifierName() != null}">· [[#{ims.ui.task.verifier}]]: [[${t.verifierName()}]]</span>
+                            <span th:if="${t.currentDueAt() != null}">· [[#{ims.ui.due}]]: <span class="ims-date" th:classappend="${t.overdue()} ? 'is-late'" dir="ltr" th:text="${@jalali.format(t.currentDueAt())}"></span></span>
+                        </p>
+                        <p th:if="${t.submissionNote() != null}" class="mt-1 text-sm text-ink-700" th:text="${t.submissionNote()}"></p>
+                    </div>
+                    <div class="ims-actions">
+                        <details th:if="${(t.status().name() == 'OPEN' or t.status().name() == 'IN_PROGRESS' or t.status().name() == 'RETURNED') and (viewerAdmin or t.assigneeUserId() == currentUserId)}" name="ims-ask" class="ims-ask">
+                            <summary class="btn btn-sm btn-outline-secondary">[[#{ims.ui.task.done}]]</summary>
+                            <form th:action="@{/ims/tasks/{id}/submit(id=${t.externalId()})}" method="post">
+                                <input type="hidden" name="returnTo" th:value="${here}">
+                                <input type="text" name="note" class="form-control" th:placeholder="#{ims.ui.task.report}" th:aria-label="#{ims.ui.task.report}">
+                                <button type="submit" class="btn btn-sm btn-primary">[[#{ims.ui.task.done}]]</button>
+                            </form>
+                        </details>
+                        <details th:if="${t.status().name() == 'SUBMITTED' and t.submittedByUserId() != currentUserId and (viewerAdmin or t.verifierUserId() == null or t.verifierUserId() == currentUserId)}"
+                                 sec:authorize="hasAuthority('IMS_CAPA_VERIFY') || hasAuthority('ADMIN')" name="ims-ask" class="ims-ask">
+                            <summary class="btn btn-sm btn-outline-secondary">[[#{ims.ui.task.verify}]]</summary>
+                            <form th:action="@{/ims/tasks/{id}/verify(id=${t.externalId()})}" method="post">
+                                <input type="hidden" name="returnTo" th:value="${here}">
+                                <input type="text" name="note" class="form-control" th:placeholder="#{ims.ui.task.verify.note}" th:aria-label="#{ims.ui.note}">
+                                <div class="ims-actions">
+                                    <button type="submit" name="approved" value="true" class="btn btn-sm btn-primary">[[#{ims.ui.approve}]]</button>
+                                    <button type="submit" name="approved" value="false" class="btn btn-sm btn-danger-outline">[[#{ims.ui.return}]]</button>
+                                </div>
+                            </form>
+                        </details>
+                    </div>
+                </li>
+            </ul>
+        </div>
+    </section>
+
+    <div class="mb-5 grid grid-cols-1 items-start gap-5 lg:grid-cols-2">
         <section class="card">
             <div class="card-body">
-                <h2 class="mb-3 text-base font-semibold">تحلیل علل ریشه‌ای (Root Cause Analysis)</h2>
-                <form sec:authorize="hasAuthority('IMS_CAPA_MANAGE') || hasAuthority('ADMIN')"
-                      th:action="@{/ims/capa/{id}/root-causes(id=${actionCase.externalId()})}" method="post" class="flex flex-col gap-2 mb-4">
-                    <select name="method" class="form-control">
-                        <option value="5-WHY">تکنیک ۵ چرا (5-Why)</option>
-                        <option value="FISHBONE">نمودار استخوان ماهی (Ishikawa)</option>
-                        <option value="FAULT-TREE">درخت خطا (FTA)</option>
-                        <option value="OTHER">سایر روش‌ها</option>
-                    </select>
-                    <textarea name="analysisText" required rows="2" class="form-control" placeholder="شرح تحلیل ریشه‌ای..."></textarea>
-                    <button type="submit" class="btn btn-primary btn-sm self-start">ثبت تحلیل ریشه‌ای</button>
-                </form>
-                <ul class="divide-y divide-ink-100 text-sm">
-                    <li th:each="rc : ${rootCauses}" class="py-2">
-                        <div class="flex items-center justify-between text-xs text-ink-500">
-                            <span class="badge" th:text="${rc.method()}"></span>
-                            <span th:text="${rc.authorName()}"></span>
-                        </div>
-                        <p class="mt-1 text-ink-800" th:text="${rc.analysisText()}"></p>
+                <div class="ims-section-head"><h2>[[#{ims.ui.capa.causes}]]</h2></div>
+                <p th:if="${#lists.isEmpty(rootCauses)}" class="text-sm text-ink-500">[[#{ims.ui.capa.causes.none}]]</p>
+                <ul th:unless="${#lists.isEmpty(rootCauses)}" class="ims-rows">
+                    <li th:each="rc : ${rootCauses}">
+                        <p class="text-sm text-ink-800" th:text="${rc.analysisText()}"></p>
+                        <p class="mt-1 text-xs text-ink-500" th:text="${(#messages.msgOrNull('ims.method.' + rc.method()) ?: rc.method()) + ' · ' + rc.authorName()}"></p>
                     </li>
                 </ul>
+                <details th:unless="${closed}" sec:authorize="hasAuthority('IMS_CAPA_MANAGE') || hasAuthority('ADMIN')" class="ims-more mt-4">
+                    <summary>[[#{ims.ui.capa.cause.new}]]</summary>
+                    <form th:action="@{/ims/capa/{id}/root-causes(id=${actionCase.externalId()})}" method="post" class="ims-more-body flex flex-col gap-3">
+                        <label class="ims-field"><span class="is-required">[[#{ims.ui.capa.cause.text}]]</span><textarea name="analysisText" required rows="3" class="form-control"></textarea></label>
+                        <label class="ims-field"><span>[[#{ims.ui.capa.cause.method}]]</span>
+                            <select name="method" class="form-control">
+                                <th:block th:replace="~{ims/parts.html :: options('method', ${ {'5-WHY','FISHBONE','FAULT-TREE','OTHER'} }, '5-WHY')}"></th:block>
+                            </select></label>
+                        <button type="submit" class="btn btn-primary btn-sm self-start">[[#{ims.ui.capa.cause.new}]]</button>
+                    </form>
+                </details>
             </div>
         </section>
 
         <section class="card">
             <div class="card-body">
-                <h2 class="mb-3 text-base font-semibold">ارزیابی اثربخشی (Effectiveness Assessment)</h2>
-                <form sec:authorize="hasAuthority('IMS_CAPA_EFFECTIVENESS') || hasAuthority('ADMIN')"
-                      th:action="@{/ims/capa/{id}/effectiveness(id=${actionCase.externalId()})}" method="post" class="flex flex-col gap-2 mb-4">
-                    <div class="grid grid-cols-2 gap-2">
-                        <select name="decision" class="form-control">
-                            <option value="EFFECTIVE">اثربخش (بستن پرونده)</option>
-                            <option value="INEFFECTIVE">غیراثربخش (بازگشایی پرونده)</option>
-                            <option value="NEEDS_REVIEW">نیازمند بررسی مجدد</option>
-                        </select>
-                        <input type="number" name="scorePercent" min="0" max="100" class="form-control technical" dir="ltr" placeholder="امتیاز ۰ تا ۱۰۰">
-                    </div>
-                    <input type="text" name="criteria" class="form-control" th:value="${actionCase.effectivenessCriteria()}" placeholder="معیار ارزیابی">
-                    <textarea name="notes" rows="2" class="form-control" placeholder="شواهد و توضیحات ارزیابی اثربخشی"></textarea>
-                    <button type="submit" class="btn btn-primary btn-sm self-start">ثبت نتیجه اثربخشی</button>
-                </form>
-                <ul class="divide-y divide-ink-100 text-sm">
-                    <li th:each="ea : ${assessments}" class="py-2">
-                        <div class="flex items-center justify-between">
-                            <span class="badge" th:classappend="${ea.decision() == 'EFFECTIVE'} ? 'badge-success' : 'badge-danger'"
-                                  th:text="${'دور ' + ea.roundNumber() + ': ' + ea.decision() + (ea.scorePercent() != null ? ' (' + ea.scorePercent() + '%)' : '')}"></span>
-                            <span class="text-xs text-ink-500" th:text="${ea.assessorName()}"></span>
-                        </div>
-                        <p th:if="${ea.notes() != null}" class="mt-1 text-xs text-ink-700" th:text="${ea.notes()}"></p>
+                <div class="ims-section-head"><h2>[[#{ims.ui.capa.effect}]]</h2></div>
+                <p th:if="${#lists.isEmpty(assessments)}" class="text-sm text-ink-500">[[#{ims.ui.capa.effect.none}]]</p>
+                <ul th:unless="${#lists.isEmpty(assessments)}" class="ims-rows">
+                    <li th:each="ea : ${assessments}">
+                        <span th:replace="~{ims/parts.html :: state('decision', ${ea.decision()})}"></span>
+                        <span th:if="${ea.scorePercent() != null}" class="text-sm font-medium" th:text="#{ims.ui.percent(${ea.scorePercent()})}"></span>
+                        <span class="text-xs text-ink-500" th:text="${ea.assessorName()}"></span>
+                        <p th:if="${ea.notes() != null}" class="mt-1 text-sm text-ink-700" th:text="${ea.notes()}"></p>
                     </li>
                 </ul>
+                <details th:if="${assessable}" th:open="${actionCase.status() == 'PENDING_EFFECTIVENESS'}" sec:authorize="hasAuthority('IMS_CAPA_EFFECTIVENESS') || hasAuthority('ADMIN')" class="ims-more mt-4">
+                    <summary>[[#{ims.ui.capa.effect.new}]]</summary>
+                    <form th:action="@{/ims/capa/{id}/effectiveness(id=${actionCase.externalId()})}" method="post" class="ims-form ims-form-narrow ims-more-body">
+                    <label class="ims-field"><span>[[#{ims.ui.capa.effect.result}]]</span>
+                        <select name="decision" class="form-control">
+                            <th:block th:replace="~{ims/parts.html :: options('decision', ${ {'EFFECTIVE','INEFFECTIVE','NEEDS_REVIEW'} }, 'EFFECTIVE')}"></th:block>
+                        </select></label>
+                    <label class="ims-field"><span>[[#{ims.ui.capa.effect.score}]]</span><input type="number" name="scorePercent" min="0" max="100" class="form-control"></label>
+                    <input type="hidden" name="criteria" th:value="${actionCase.effectivenessCriteria()}">
+                    <label class="ims-field is-wide"><span>[[#{ims.ui.capa.effect.notes}]]</span><textarea name="notes" rows="2" class="form-control"></textarea></label>
+                    <div class="is-wide"><button type="submit" class="btn btn-primary btn-sm">[[#{ims.ui.capa.effect.save}]]</button></div>
+                </form>
+                </details>
             </div>
         </section>
     </div>
 
-    <th:block th:replace="~{fragments.html :: ims-extension-requests(${extensionRequests}, ${'/ims/capa/' + actionCase.externalId()})}"></th:block>
-
     <section class="card mb-5">
         <div class="card-body">
-            <h2 class="mb-3 text-base font-semibold">وظایف اقدام اصلاحی و صحه‌سنجی مستقل</h2>
-            <form sec:authorize="hasAuthority('IMS_CAPA_MANAGE') || hasAuthority('ADMIN')"
-                  th:action="@{/ims/capa/{id}/tasks(id=${actionCase.externalId()})}" method="post" class="grid grid-cols-1 gap-2 md:grid-cols-4 mb-4">
-                <input type="text" name="title" required class="form-control md:col-span-2" placeholder="شرح اقدام اصلاحی">
-                <select name="assigneeUserId" class="form-control">
-                    <option th:each="u : ${users}" th:value="${u.id()}" th:text="${'مجری: ' + u.displayLabel()}"></option>
-                </select>
-                <select name="verifierUserId" class="form-control">
-                    <option th:each="u : ${users}" th:value="${u.id()}" th:text="${'صحه‌سنج مستقل: ' + u.displayLabel()}"></option>
-                </select>
-                <div>
-                    <th:block th:replace="~{fragments.html :: jalali-date-picker('task-due', 'dueDate', '')}"></th:block>
-                </div>
-                <select name="priority" class="form-control">
-                    <option value="MEDIUM">اولویت متوسط</option>
-                    <option value="HIGH">بالا</option>
-                    <option value="CRITICAL">بحرانی</option>
-                    <option value="LOW">کم</option>
-                </select>
-                <input type="text" name="description" class="form-control md:col-span-2" placeholder="توضیحات تکمیلی">
-                <div class="md:col-span-4">
-                    <button type="submit" class="btn btn-primary btn-sm">افزودن وظیفه اقدام</button>
-                </div>
-            </form>
-
-            <div th:if="${!#lists.isEmpty(tasks)}" class="overflow-x-auto">
-            <table class="table table-sm">
-                <thead><tr><th>عنوان وظیفه</th><th>مجری</th><th>صحه‌سنج</th><th>مهلت</th><th>وضعیت</th><th>عملیات</th></tr></thead>
-                <tbody>
-                <tr th:each="t : ${tasks}">
-                    <td th:text="${t.title()}"></td>
-                    <td th:text="${t.assigneeName()}"></td>
-                    <td th:text="${t.verifierName()}"></td>
-                    <td class="technical text-xs" dir="ltr" th:text="${@jalali.format(t.currentDueAt())}"></td>
-                    <td><span class="badge" th:classappend="${t.status().name() == 'VERIFIED'} ? 'badge-success' : ''" th:text="${#messages.msg('ims.taskState.' + t.status().name())}"></span></td>
-                    <td>
-                        <form th:if="${(t.status().name() == 'OPEN' or t.status().name() == 'IN_PROGRESS' or t.status().name() == 'RETURNED') and (viewerAdmin or t.assigneeUserId() == currentUserId)}"
-                              th:action="@{/ims/tasks/{id}/submit(id=${t.externalId()})}" method="post" class="inline">
-                            <input type="hidden" name="returnTo" th:value="${'/ims/capa/' + actionCase.externalId()}">
-                            <button type="submit" class="btn btn-sm btn-outline-secondary">ثبت انجام</button>
-                        </form>
-                        <form th:if="${t.status().name() == 'SUBMITTED' and (viewerAdmin or t.verifierUserId() == null or t.verifierUserId() == currentUserId)}"
-                              sec:authorize="hasAuthority('IMS_CAPA_VERIFY') || hasAuthority('ADMIN')"
-                              th:action="@{/ims/tasks/{id}/verify(id=${t.externalId()})}" method="post" class="inline">
-                            <input type="hidden" name="returnTo" th:value="${'/ims/capa/' + actionCase.externalId()}">
-                            <button type="submit" name="approved" value="true" class="btn btn-sm btn-primary">صحه‌سنجی</button>
-                        </form>
-                    </td>
-                </tr>
-                </tbody>
-            </table>
-            </div>
+            <div class="ims-section-head"><h2>[[#{ims.ui.links}]]</h2></div>
+            <p th:if="${#lists.isEmpty(links)}" class="text-sm text-ink-500">[[#{ims.ui.links.none}]]</p>
+            <ul th:unless="${#lists.isEmpty(links)}" class="ims-rows">
+                <li th:each="l : ${links}"><div th:replace="~{ims/parts.html :: link(${l})}"></div></li>
+            </ul>
+            <details th:unless="${closed}" sec:authorize="hasAuthority('IMS_CAPA_MANAGE') || hasAuthority('ADMIN')" class="ims-more mt-4">
+                <summary>[[#{ims.ui.links.add}]]</summary>
+                <form th:action="@{/ims/capa/{id}/links(id=${actionCase.externalId()})}" method="post" class="ims-more-body ims-form">
+                    <label class="ims-field sm:col-span-2"><span class="is-required">[[#{ims.ui.links.file}]]</span>
+                        <select name="file" required class="form-control" th:attr="data-source=@{/ims/capa/files}"><option value="">[[#{ims.ui.links.file.search}]]</option></select></label>
+                    <label class="ims-field"><span>[[#{ims.ui.links.purpose}]]</span>
+                        <select name="purpose" class="form-control">
+                            <th:block th:replace="~{ims/parts.html :: options('purpose', ${ {'EVIDENCE','REQUIREMENT','RELATED'} }, 'EVIDENCE')}"></th:block>
+                        </select></label>
+                    <label class="ims-field is-wide"><span>[[#{ims.ui.note}]]</span><input type="text" name="note" class="form-control"></label>
+                    <div class="is-wide"><button type="submit" class="btn btn-primary btn-sm">[[#{ims.ui.links.save}]]</button></div>
+                </form>
+            </details>
         </div>
     </section>
 
-    <section class="card" th:if="${!#lists.isEmpty(events)}">
-        <div class="card-body">
-            <h2 class="mb-3 text-base font-semibold">تاریخچه غیرقابل تغییر پرونده</h2>
-            <div class="overflow-x-auto">
-            <table class="table table-sm">
-                <thead><tr><th>زمان</th><th>فرمان</th><th>وضعیت</th><th>کاربر</th><th>توضیح</th></tr></thead>
-                <tbody>
-                <tr th:each="ev : ${events}">
-                    <td class="technical text-xs" dir="ltr" th:text="${@jalali.format(ev.createdAt())}"></td>
-                    <td class="technical text-xs" th:text="${ev.command()}"></td>
-                    <td class="technical text-xs" th:text="${(ev.fromState() != null ? ev.fromState() + ' → ' : '') + ev.toState()}"></td>
-                    <td th:text="${ev.actorName()}"></td>
-                    <td th:text="${ev.reason()}"></td>
-                </tr>
-                </tbody>
-            </table>
-            </div>
-        </div>
-    </section>
+    <details th:replace="~{ims/parts.html :: history(${events}, 'capaState')}"></details>
 </main>
 <th:block th:replace="~{fragments.html :: scripts}"></th:block>
-<script th:src="@{/js/ims-select.js}" defer></script>
+<th:block th:replace="~{ims/parts.html :: scripts}"></th:block>
 </body>
 </html>

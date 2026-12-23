@@ -432,70 +432,53 @@
 </div>
 
 <!-- Reusable search bar for IMS lists -->
-<form th:fragment="ims-search-bar(actionUrl, q, placeholder)" th:action="${actionUrl}" method="get"
-      class="mb-4 flex flex-wrap items-center gap-2">
-    <input type="search" name="q" th:value="${q}" class="form-control !max-w-sm !py-1.5 text-sm"
-           th:placeholder="${placeholder}">
-    <button type="submit" class="btn btn-outline-secondary btn-sm">
-        <i class="bi bi-search" aria-hidden="true"></i>
-        <span>جستجو</span>
-    </button>
-    <a th:if="${q != null and !q.isBlank()}" th:href="${actionUrl}" class="btn btn-sm btn-outline-secondary">پاک‌کردن فیلتر</a>
+<form th:fragment="ims-search-bar(actionUrl, q, placeholder)" th:action="${actionUrl}" method="get" class="ims-filter">
+    <div class="is-search"><i class="bi bi-search" aria-hidden="true"></i>
+        <input type="search" name="q" th:value="${q}" class="form-control" th:placeholder="${placeholder}" th:aria-label="#{ims.ui.search}"></div>
+    <button type="submit" class="btn btn-outline-secondary btn-sm" th:text="#{ims.ui.search}"></button>
+    <a th:if="${!#strings.isEmpty(q)}" th:href="${actionUrl}" class="btn btn-sm btn-outline-secondary" th:text="#{ims.ui.clear}"></a>
 </form>
 
 <!-- Deadline extensions this person may answer (the inbox, a CAPA case) -->
 <section th:fragment="ims-extension-requests(requests, returnTo)" th:if="${!#lists.isEmpty(requests)}"
          id="extension-requests" class="card mb-5">
     <div class="card-body">
-        <h2 class="mb-3 text-base font-semibold" th:text="#{ims.extension.heading}"></h2>
-        <div class="overflow-x-auto">
-            <table class="table table-sm">
-                <thead><tr>
-                    <th th:text="#{ims.extension.task}"></th><th th:text="#{ims.extension.requester}"></th>
-                    <th th:text="#{ims.extension.currentDue}"></th><th th:text="#{ims.extension.requestedDue}"></th>
-                    <th th:text="#{ims.extension.reason}"></th><th th:text="#{ims.extension.decision}"></th>
-                </tr></thead>
-                <tbody>
-                <tr th:each="e : ${requests}">
-                    <td th:text="${e.task().title()}"></td>
-                    <td th:text="${e.requestedByName()}"></td>
-                    <td class="technical text-xs" dir="ltr" th:text="${e.task().currentDueAt() != null ? @jalali.format(e.task().currentDueAt()) : '-'}"></td>
-                    <td class="technical text-xs" dir="ltr" th:text="${@jalali.format(e.requestedDueAt())}"></td>
-                    <td th:text="${e.reason()}"></td>
-                    <td>
-                        <form th:action="@{/ims/tasks/{t}/extensions/{e}/decide(t=${e.task().externalId()},e=${e.id()})}"
-                              method="post" class="flex flex-wrap items-center gap-1">
-                            <input type="hidden" name="returnTo" th:value="${returnTo}">
-                            <input type="text" name="note" maxlength="1000" class="form-control !w-44 !py-1 text-xs"
-                                   th:placeholder="#{ims.extension.note}" th:aria-label="#{ims.extension.note}">
-                            <button type="submit" name="approved" value="true" class="btn btn-sm btn-primary" th:text="#{ims.extension.approve}"></button>
-                            <button type="submit" name="approved" value="false" class="btn btn-sm btn-danger-outline" th:text="#{ims.extension.reject}"></button>
-                        </form>
-                    </td>
-                </tr>
-                </tbody>
-            </table>
-        </div>
+        <div class="ims-section-head"><h2 th:text="#{ims.extension.heading}"></h2></div>
+        <ul class="ims-rows">
+            <li th:each="e : ${requests}" class="flex flex-wrap items-start justify-between gap-3">
+                <div class="min-w-0">
+                    <strong class="font-medium text-ink-900" th:text="${e.task().title()}"></strong>
+                    <p class="mt-1 text-xs text-ink-500">
+                        <span th:text="${e.requestedByName()}"></span> ·
+                        <span th:text="#{ims.extension.currentDue}"></span>: <span class="ims-date" dir="ltr" th:text="${e.task().currentDueAt() != null ? @jalali.format(e.task().currentDueAt()) : '—'}"></span> ·
+                        <span th:text="#{ims.extension.requestedDue}"></span>: <strong class="ims-date" dir="ltr" th:text="${@jalali.format(e.requestedDueAt())}"></strong>
+                    </p>
+                    <p class="mt-1 text-sm text-ink-700" th:text="${e.reason()}"></p>
+                </div>
+                <form th:action="@{/ims/tasks/{t}/extensions/{e}/decide(t=${e.task().externalId()},e=${e.id()})}" method="post" class="ims-actions">
+                    <input type="hidden" name="returnTo" th:value="${returnTo}">
+                    <input type="text" name="note" maxlength="1000" class="form-control sm:w-52" th:placeholder="#{ims.extension.note}" th:aria-label="#{ims.extension.note}">
+                    <button type="submit" name="approved" value="true" class="btn btn-sm btn-primary" th:text="#{ims.extension.approve}"></button>
+                    <button type="submit" name="approved" value="false" class="btn btn-sm btn-danger-outline" th:text="#{ims.extension.reject}"></button>
+                </form>
+            </li>
+        </ul>
     </div>
 </section>
 
 <!-- Reusable pagination bar for IMS lists; a list with filters gives its own as the model's pageQuery -->
-<nav th:fragment="ims-pagination(baseUrl, q, pageSlice)"
-     th:if="${pageSlice != null and pageSlice.totalItems() > 0}"
-     class="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-ink-100 pt-3 text-xs text-ink-600"
-     aria-label="صفحه‌بندی">
-    <div>
-        <span>مجموع: <strong class="technical" th:text="${pageSlice.totalItems()}">0</strong> مورد</span>
-        <span class="mx-1">·</span>
-        <span>صفحه <strong class="technical" th:text="${pageSlice.page()}">1</strong> از <strong class="technical" th:text="${pageSlice.totalPages()}">1</strong></span>
-    </div>
-    <div th:if="${pageSlice.totalPages() > 1}" class="flex items-center gap-1">
-        <a th:if="${pageSlice.hasPrev()}"
-           th:href="@{${baseUrl}(q=${q}, page=${pageSlice.page() - 1}, size=${pageSlice.size()})} + ${pageQuery ?: ''}"
-           class="btn btn-sm btn-outline-secondary">قبلی</a>
-        <a th:if="${pageSlice.hasNext()}"
-           th:href="@{${baseUrl}(q=${q}, page=${pageSlice.page() + 1}, size=${pageSlice.size()})} + ${pageQuery ?: ''}"
-           class="btn btn-sm btn-outline-secondary">بعدی</a>
+<nav th:fragment="ims-pagination(baseUrl, q, pageSlice)" th:if="${pageSlice != null and pageSlice.totalItems() > 0}"
+     class="ims-pages" th:aria-label="#{ims.ui.pages}">
+    <span th:text="#{ims.ui.pages.total(${pageSlice.totalItems()})}"></span>
+    <div th:if="${pageSlice.totalPages() > 1}" class="ims-actions"
+         th:with="shown=${#numbers.sequence(pageSlice.page() > 3 ? pageSlice.page() - 2 : 1, pageSlice.page() + 2 < pageSlice.totalPages() ? pageSlice.page() + 2 : pageSlice.totalPages())}">
+        <a th:if="${pageSlice.hasPrev()}" class="btn btn-sm btn-outline-secondary" th:text="#{ims.ui.pages.prev}"
+           th:href="@{${baseUrl}(q=${q}, page=${pageSlice.page() - 1}, size=${pageSlice.size()})} + ${pageQuery ?: ''}"></a>
+        <a th:each="n : ${shown}" class="btn btn-sm" th:classappend="${n == pageSlice.page()} ? 'btn-primary' : 'btn-outline-secondary'"
+           th:attr="aria-current=${n == pageSlice.page() ? 'page' : null}" th:text="${n}"
+           th:href="@{${baseUrl}(q=${q}, page=${n}, size=${pageSlice.size()})} + ${pageQuery ?: ''}"></a>
+        <a th:if="${pageSlice.hasNext()}" class="btn btn-sm btn-outline-secondary" th:text="#{ims.ui.pages.next}"
+           th:href="@{${baseUrl}(q=${q}, page=${pageSlice.page() + 1}, size=${pageSlice.size()})} + ${pageQuery ?: ''}"></a>
     </div>
 </nav>
 </body>

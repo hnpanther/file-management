@@ -251,6 +251,8 @@
     .badge-secondary { @apply border-ink-200 bg-ink-100 text-ink-700; }
     .badge-success   { @apply border-brand-300 bg-brand-50 text-brand-800; }
     .badge-danger    { @apply border-red-200 bg-red-50 text-red-700; }
+    .badge-warning   { @apply border-amber-200 bg-amber-50 text-amber-800; }
+    .badge-progress  { @apply border-sky-200 bg-sky-50 text-sky-800; }
 
     /* The probe's answer on the content-kinds page: a two-column definition list. */
     .probe-result { @apply grid gap-2 text-sm; }
@@ -607,6 +609,133 @@
     .custom-select:disabled { @apply cursor-not-allowed border-ink-200 bg-ink-50 text-ink-500; }
 }
 
+/* ------------------------------------------------------------------ IMS */
+/* The pages of the IMS module share these: a header with its actions, a list that comes before its forms, a panel a
+   button opens for each form, the row of steps of a record, and one box that says what comes next. */
+@layer components {
+    .ims-header         { @apply mb-4 flex flex-wrap items-start justify-between gap-3; }
+    .ims-header h1      { @apply text-xl font-semibold; overflow-wrap: anywhere; }
+    .ims-header p       { @apply mt-1 max-w-3xl text-sm text-ink-500; }
+    .ims-header-title   { @apply flex flex-wrap items-center gap-2; }
+    .ims-actions        { @apply flex flex-wrap items-center gap-2; }
+    .ims-code           { @apply font-mono text-xs text-ink-500; unicode-bidi: plaintext; }
+
+    /* A form a button opened. */
+    .ims-panel          { @apply mb-5 rounded-[var(--radius-card)] border border-brand-200 bg-white p-5 shadow-[var(--shadow-panel)]; }
+    .ims-panel-head     { @apply mb-4 flex items-start justify-between gap-3; }
+    .ims-panel-head h2  { @apply text-base font-semibold; }
+    .ims-panel-head p   { @apply mt-1 text-xs text-ink-500; }
+    .ims-form           { @apply grid grid-cols-1 gap-x-4 gap-y-3.5 sm:grid-cols-2 lg:grid-cols-3; }
+    .ims-form-narrow    { @apply lg:grid-cols-2; }
+    .ims-form .is-wide  { @apply sm:col-span-full; }
+    .ims-field          { @apply block min-w-0; }
+    .ims-field > span   { @apply mb-1 block text-xs font-medium text-ink-700; }
+    .ims-field > small  { @apply mt-1 block text-xs text-ink-500; }
+    .ims-field .is-required::after { content: " *"; color: var(--color-red-600); }
+    .ims-check          { @apply flex min-h-9 cursor-pointer items-center gap-2 text-sm text-ink-700; }
+    .ims-check input    { @apply size-4 shrink-0 accent-[var(--color-brand-600)]; }
+
+    /* The lists. */
+    .ims-list           { @apply rounded-[var(--radius-card)] border border-ink-200 bg-white; }
+    .ims-list > .page-tabs { @apply px-4; }
+    .ims-count          { @apply rounded-full bg-ink-100 px-1.5 text-xs tabular-nums text-ink-600; }
+    .page-tab.is-active .ims-count { @apply bg-brand-100 text-brand-800; }
+    .ims-count.is-late  { @apply bg-red-100 text-red-700; }
+    .ims-filter > .form-control,
+    .ims-filter > .ims-choice { @apply min-w-32 flex-1 sm:flex-none; }
+    .ims-filter         { @apply flex flex-wrap items-center gap-2 border-b border-ink-100 px-4 py-3; }
+    .ims-filter .form-control { @apply py-1.5 sm:w-44; }
+    .ims-filter .is-search { @apply relative w-full sm:w-72; }
+    .ims-filter .is-search .form-control { @apply w-full ps-9; }
+    .ims-filter .is-search .bi { @apply pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-ink-400; }
+    .ims-filter .ims-choice { @apply sm:w-52; }
+    .ims-filter .ims-choice .form-control { @apply w-full; }
+    .ims-table          { @apply w-full border-collapse text-sm; }
+    .ims-table th       { @apply border-b border-ink-200 bg-ink-50 px-4 py-2 text-start text-xs font-semibold whitespace-nowrap text-ink-500; }
+    .ims-table td       { @apply border-b border-ink-100 px-4 py-3 text-start align-middle text-ink-700; overflow-wrap: anywhere; }
+    .ims-table tbody tr { @apply transition-colors hover:bg-ink-50; }
+    .ims-table tbody tr:last-child td { @apply border-b-0; }
+    .ims-table .is-main { @apply w-2/5; }
+    .ims-table .is-main > a { @apply block font-semibold text-ink-900 hover:text-brand-700; }
+    .ims-date           { @apply text-xs whitespace-nowrap tabular-nums text-ink-600; }
+    .ims-date.is-late   { @apply font-semibold text-red-700; }
+    .ims-pages          { @apply flex flex-wrap items-center justify-between gap-2 border-t border-ink-100 px-4 py-3 text-xs text-ink-600; }
+
+    .ims-empty          { @apply flex flex-col items-center gap-2 px-4 py-12 text-center text-sm text-ink-500; }
+    .ims-empty .bi      { @apply text-3xl text-ink-300; }
+    .ims-empty strong   { @apply text-ink-700; }
+
+    /* A record's page. */
+    .ims-steps          { @apply mb-4 flex list-none gap-1 overflow-x-auto overflow-y-hidden p-0 pb-0.5; }
+    .ims-step           { @apply flex min-w-0 flex-1 flex-col gap-1.5 text-xs text-ink-400; }
+    .ims-step::before   { @apply block h-1 rounded-full bg-ink-200; content: ""; }
+    .ims-step.is-done   { @apply text-ink-600; }
+    .ims-step.is-done::before { @apply bg-brand-500; }
+    .ims-step.is-current { @apply font-semibold text-brand-700; }
+    .ims-step.is-current::before { @apply bg-brand-300; }
+    /* A small screen has room for the name of one. */
+    @media (width < 40rem) {
+        .ims-step:not(.is-current, .is-done:last-child) { font-size: 0; }
+        .ims-step { white-space: nowrap; }
+    }
+    .ims-next           { @apply rounded-[var(--radius-card)] border border-brand-200 bg-brand-50/60 p-4; }
+    .ims-next h2,
+    .ims-next h3        { @apply text-sm font-semibold text-brand-900; }
+    .ims-next p         { @apply mt-1 text-sm text-ink-600; }
+    .ims-next-actions   { @apply mt-3 flex flex-wrap items-start gap-2; }
+    .ims-facts          { @apply grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-3 lg:grid-cols-4; }
+    .ims-facts .ims-date { white-space: normal; }
+    .ims-table .badge   { white-space: nowrap; }
+    .ims-facts dt       { @apply text-xs text-ink-500; }
+    .ims-facts dd       { @apply m-0 mt-0.5 font-medium text-ink-800; overflow-wrap: anywhere; }
+    .ims-section-head   { @apply mb-3 flex flex-wrap items-center justify-between gap-2; }
+    .ims-section-head h2 { @apply text-base font-semibold; }
+    .ims-rows           { @apply m-0 list-none divide-y divide-ink-100 p-0; }
+    .ims-rows > li      { @apply py-3 first:pt-0 last:pb-0; }
+
+    /* What is wanted now and then stays folded away. */
+    .ims-more > summary { @apply flex cursor-pointer list-none items-center gap-2 text-sm font-semibold text-ink-700 select-none hover:text-brand-700; }
+    .ims-more > summary::-webkit-details-marker { display: none; }
+    .ims-more > summary::before { @apply inline-block size-1.5 shrink-0 border-s-2 border-t-2 border-current transition-transform; content: ""; transform: rotate(-135deg); }
+    .ims-more[open] > summary::before { transform: rotate(135deg); }
+    .ims-more-body      { @apply mt-3; }
+    /* The same for one small form beside a record's buttons. */
+    .ims-ask            { @apply relative; }
+    .ims-ask > summary  { @apply list-none; }
+    .ims-ask > summary::-webkit-details-marker { display: none; }
+    .ims-ask[open] > summary { @apply border-brand-300 bg-brand-50 text-brand-800; }
+    .ims-ask > form     { @apply mt-2 flex w-72 max-w-full flex-col gap-2 rounded-[var(--radius-control)] border border-ink-200 bg-white p-3 shadow-[var(--shadow-panel)]; }
+
+    @media (width >= 48rem) {
+        /* Over what is under it, where nothing cuts it off; in a table it takes its own room. */
+        .ims-rows .ims-ask > form,
+        .ims-next-actions .ims-ask > form { @apply absolute end-0 top-full z-20 mt-1 max-w-none; }
+        .ims-next-actions .ims-ask > form { @apply start-0 end-auto; }
+        .ims-table .ims-ask > form { @apply static mt-2; }
+    }
+
+    /* The figures of the dashboard. */
+    .ims-stat           { @apply flex items-center gap-3 max-sm:p-3 rounded-[var(--radius-card)] border border-ink-200 bg-white p-4 text-ink-800 transition-colors hover:border-brand-300 hover:text-ink-900; }
+    .ims-stat > .bi     { @apply flex size-10 shrink-0 items-center justify-center rounded-[var(--radius-control)] bg-brand-50 text-lg text-brand-700; }
+    .ims-stat strong    { @apply block text-2xl leading-tight font-bold tabular-nums; }
+    .ims-stat span      { @apply block text-xs text-ink-500; }
+
+    /* A long select, searched in its own box (js/ims-select.js). */
+    .ims-choice         { @apply relative; }
+    .ims-choice > .form-control { @apply pe-8; }
+    .ims-choice::after  { @apply pointer-events-none absolute end-2 top-1/2 size-2 border-e border-b border-ink-700; content: ""; transform: translateY(-75%) rotate(-45deg); }
+    [dir="ltr"] .ims-choice::after { transform: translateY(-75%) rotate(45deg); }
+    .ims-choice-list    { @apply absolute inset-x-0 top-full z-30 m-0 mt-1 max-h-60 list-none overflow-y-auto rounded-[var(--radius-control)] border border-ink-200 bg-white p-1 text-sm shadow-[var(--shadow-pop)]; }
+    .ims-choice-list > li { @apply cursor-pointer rounded px-2.5 py-1.5 text-ink-800; overflow-wrap: anywhere; }
+    .ims-choice-list > li:hover,
+    .ims-choice-list > li[aria-selected="true"] { @apply bg-brand-50 text-brand-800; }
+    .ims-choice-list > .ims-choice-none { @apply cursor-default bg-transparent text-ink-500; }
+    .ims-choice > select.ims-choice-value {
+        @apply pointer-events-none absolute inset-x-0 bottom-0 h-px p-0 opacity-0;
+        min-height: 0;
+    }
+}
+
 /* ------------------------------------------------------------------ application shell */
 @layer components {
     /* Alpine hides these until it initialises; without the rule they flash on load. */
@@ -908,7 +1037,8 @@
     /* Self-hosted Jalali date picker (no external CDN or third-party widget). */
     .jalali-picker                    { @apply relative; }
     .jalali-picker-input-wrap         { @apply relative flex items-center; }
-    .jalali-picker-input-wrap input   { @apply pe-9; }
+    /* The date is written left to right and the button is at the end of a page read right to left: the left of both. */
+    .jalali-picker-input-wrap input   { @apply pl-9; }
     .jalali-picker-trigger            { @apply absolute end-1.5 inline-flex h-7 w-7 items-center justify-center rounded text-ink-500 hover:bg-ink-100 hover:text-ink-800; }
     .jalali-picker-popup              { @apply absolute start-0 z-40 mt-1.5 w-72 rounded-[var(--radius-card)] border border-ink-200 bg-white p-3 shadow-[var(--shadow-pop)]; }
     .jalali-picker-head               { @apply mb-2 flex items-center justify-between gap-1; }

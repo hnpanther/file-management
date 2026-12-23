@@ -3,97 +3,121 @@
       xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
 <head>
     <th:block th:replace="~{fragments.html :: head-assets}"></th:block>
-    <title th:text="#{nav.ims.capa}">اقدامات اصلاحی و بهبود (CAPA)</title>
+    <title th:text="#{nav.ims.capa}"></title>
 </head>
 <body>
 <div th:replace="~{navbar.html :: navbar}"></div>
-<main class="container-fluid app-content workspace-page">
-    <header class="page-header">
+<main class="container-fluid app-content workspace-page" x-data="{ panel: new URLSearchParams(location.search).get('open') || '' }">
+    <header class="ims-header">
         <div>
-            <div class="page-kicker" th:text="#{nav.section.ims}">سامانه مدیریت یکپارچه (IMS)</div>
-            <h1 th:text="#{nav.ims.capa}">اقدامات اصلاحی و بهبود (CAPA — ISO 9001 §10.2)</h1>
-            <p class="page-description">مدیریت پرونده‌های عدم انطباق و فرصت بهبود، تحلیل علل ریشه‌ای، وظایف اقدام، صحه‌سنجی مستقل و اثربخشی.</p>
+            <h1 th:text="#{nav.ims.capa}"></h1>
+            <p>[[#{ims.ui.capa.hint}]]</p>
         </div>
-        <a th:href="@{/ims/capa/export.xlsx(q=${q})}" class="btn btn-outline-secondary btn-sm">
-            <i class="bi bi-file-earmark-excel" aria-hidden="true"></i>
-            <span th:text="#{excel.export}">خروجی اکسل</span>
-        </a>
+        <div class="ims-actions">
+            <button sec:authorize="hasAuthority('IMS_CAPA_MANAGE') || hasAuthority('ADMIN')"
+                    type="button" class="btn btn-primary btn-sm" @click="panel = panel === 'new' ? '' : 'new'" :aria-expanded="panel === 'new'">
+                <i class="bi bi-plus-lg" aria-hidden="true"></i>[[#{ims.ui.capa.create}]]</button>
+            <a th:href="@{/ims/capa/export.xlsx(q=${q},view=${view},unitId=${selectedUnitId})}" class="btn btn-outline-secondary btn-sm">
+                <i class="bi bi-file-earmark-excel" aria-hidden="true"></i><span th:text="#{excel.export}"></span></a>
+        </div>
     </header>
+    <th:block th:replace="~{ims/parts.html :: flash}"></th:block>
 
-    <div th:if="${imsSuccess != null}" class="alert alert-success" role="status" th:text="${imsSuccess}"></div>
-    <div th:if="${imsError != null}" class="alert alert-warning" role="alert" th:text="${imsError}"></div>
-
-    <section sec:authorize="hasAuthority('IMS_CAPA_MANAGE') || hasAuthority('ADMIN')" class="card mb-5">
-        <div class="card-body">
-            <h2 class="mb-3 text-base font-semibold">ایجاد پرونده اقدام اصلاحی / بهبود</h2>
-            <form th:action="@{/ims/capa}" method="post" class="grid grid-cols-1 gap-3 md:grid-cols-3">
-                <select name="caseType" class="form-control">
-                    <option value="NONCONFORMITY">عدم انطباق (اقدام اصلاحی)</option>
-                    <option value="IMPROVEMENT">فرصت بهبود</option>
-                </select>
-                <select name="severity" class="form-control">
-                    <option value="MIN">جزئی (MIN)</option>
-                    <option value="MAJ">عمده (MAJ)</option>
-                    <option value="NONE">ندارد (برای بهبود)</option>
-                </select>
+    <section sec:authorize="hasAuthority('IMS_CAPA_MANAGE') || hasAuthority('ADMIN')" class="ims-panel" x-show="panel === 'new'" x-cloak x-data="{ type: 'NONCONFORMITY' }">
+        <div th:replace="~{ims/parts.html :: panel-head(#{ims.ui.capa.create}, null)}"></div>
+        <form th:action="@{/ims/capa}" method="post" class="ims-form">
+            <label class="ims-field is-wide"><span class="is-required">[[#{ims.ui.title}]]</span><input type="text" name="title" required class="form-control"></label>
+            <label class="ims-field is-wide"><span class="is-required">[[#{ims.ui.capa.problem}]]</span>
+                <textarea name="problemStatement" required rows="3" class="form-control" th:placeholder="#{ims.ui.capa.problem.hint}"></textarea></label>
+            <label class="ims-field"><span>[[#{ims.ui.type}]]</span>
+                <select name="caseType" class="form-control" x-model="type">
+                    <th:block th:replace="~{ims/parts.html :: options('caseType', ${ {'NONCONFORMITY','IMPROVEMENT'} }, 'NONCONFORMITY')}"></th:block>
+                </select></label>
+            <label class="ims-field" x-show="type === 'NONCONFORMITY'"><span>[[#{ims.ui.capa.severity}]]</span>
+                <select name="severity" class="form-control" :disabled="type !== 'NONCONFORMITY'">
+                    <th:block th:replace="~{ims/parts.html :: options('severity', ${ {'MIN','MAJ'} }, 'MIN')}"></th:block>
+                </select></label>
+            <label class="ims-field"><span>[[#{ims.ui.priority}]]</span>
                 <select name="priority" class="form-control">
-                    <option value="MEDIUM">اولویت متوسط</option>
-                    <option value="HIGH">اولویت بالا</option>
-                    <option value="CRITICAL">بحرانی</option>
-                    <option value="LOW">کم</option>
-                </select>
-                <input type="text" name="title" required class="form-control md:col-span-3" placeholder="عنوان پرونده">
-                <textarea name="problemStatement" required rows="2" class="form-control md:col-span-3" placeholder="شرح دقیق مشکل / عدم انطباق"></textarea>
+                    <th:block th:replace="~{ims/parts.html :: options('priority', ${ {'LOW','MEDIUM','HIGH','CRITICAL'} }, 'MEDIUM')}"></th:block>
+                </select></label>
+            <label class="ims-field"><span>[[#{ims.ui.unit.owner}]]</span>
                 <select name="ownerUnitId" class="form-control">
-                    <option value="">— واحد مالک —</option>
-                    <option th:each="u : ${units}" th:value="${u.id()}" th:text="${u.code() + ' — ' + u.name()}"></option>
-                </select>
-                <select name="ownerUserId" class="form-control">
-                    <option th:each="u : ${users}" th:value="${u.id()}" th:text="${'مسئول پیگیری: ' + u.displayLabel()}"></option>
-                </select>
-                <div>
-                    <th:block th:replace="~{fragments.html :: jalali-date-picker('capa-due', 'dueDate', '')}"></th:block>
+                    <option value="">[[#{ims.ui.unit.all}]]</option>
+                    <th:block th:replace="~{ims/parts.html :: units(${units}, null)}"></th:block>
+                </select></label>
+            <label class="ims-field"><span>[[#{ims.ui.capa.owner}]]</span>
+                <select th:replace="~{ims/parts.html :: person('ownerUserId', #{ims.ui.capa.owner}, #{ims.ui.me}, false)}"></select></label>
+            <div class="ims-field"><span>[[#{ims.ui.due}]]</span>
+                <th:block th:replace="~{fragments.html :: jalali-date-picker('capa-due', 'dueDate', '')}"></th:block></div>
+            <details class="ims-more is-wide">
+                <summary>[[#{ims.ui.more}]]</summary>
+                <div class="ims-more-body ims-form">
+                    <label class="ims-field is-wide"><span>[[#{ims.ui.capa.criteria}]]</span><input type="text" name="effectivenessCriteria" class="form-control"></label>
+                    <label class="ims-field"><span>[[#{ims.ui.level}]]</span>
+                        <select name="confidentiality" class="form-control">
+                            <th:block th:replace="~{ims/parts.html :: options('level', ${ {'ORDINARY','CONFIDENTIAL','HIGHLY_CONFIDENTIAL'} }, 'ORDINARY')}"></th:block>
+                        </select></label>
+                    <label class="ims-check"><input type="checkbox" name="mocRequired" value="true"><span>[[#{ims.ui.capa.moc}]]</span></label>
                 </div>
-                <input type="text" name="effectivenessCriteria" class="form-control md:col-span-2" placeholder="معیار ارزیابی اثربخشی">
-                <label class="flex items-center gap-2 text-xs">
-                    <input type="checkbox" name="mocRequired" value="true">
-                    <span>نیازمند مدیریت تغییر (MOC)</span>
-                </label>
-                <div class="md:col-span-3">
-                    <button type="submit" class="btn btn-primary btn-sm">ثبت پرونده CAPA</button>
-                </div>
-            </form>
-        </div>
+            </details>
+            <div class="is-wide"><button type="submit" class="btn btn-primary">[[#{ims.ui.capa.save}]]</button></div>
+        </form>
     </section>
 
-    <section class="card">
-        <div class="card-body">
-            <th:block th:replace="~{fragments.html :: ims-search-bar('/ims/capa', ${q}, 'جستجو در کد، عنوان، واحد یا مسئول CAPA...')}"></th:block>
-            <p th:if="${#lists.isEmpty(cases)}" class="text-sm text-ink-500">پرونده‌ای ثبت نشده است.</p>
-            <div th:unless="${#lists.isEmpty(cases)}" class="overflow-x-auto">
-            <table class="table">
-                <thead><tr><th>کد</th><th>عنوان</th><th>نوع / شدت</th><th>واحد</th><th>مسئول</th><th>مهلت</th><th>وضعیت</th></tr></thead>
+    <section class="ims-list">
+        <nav class="page-tabs" th:aria-label="#{ims.ui.state}">
+            <a class="page-tab" th:each="tab : ${ {'all', 'open', 'overdue', 'closed'} }" th:with="on=${tab == view}"
+               th:classappend="${on} ? 'is-active'" th:attr="aria-current=${on ? 'page' : null}"
+               th:href="@{/ims/capa(view=${tab},q=${q},unitId=${selectedUnitId})}">
+                <span th:text="${#messages.msg('ims.capaView.' + tab)}"></span>
+                <span class="ims-count" th:classappend="${tab == 'overdue' and counts.overdue() > 0} ? 'is-late'"
+                      th:text="${tab == 'all' ? counts.all() : tab == 'open' ? counts.open() : tab == 'overdue' ? counts.overdue() : counts.closed()}"></span>
+            </a>
+        </nav>
+        <form th:action="@{/ims/capa}" method="get" class="ims-filter">
+            <input type="hidden" name="view" th:value="${view}">
+            <div class="is-search"><i class="bi bi-search" aria-hidden="true"></i>
+                <input type="search" name="q" th:value="${q}" class="form-control" th:placeholder="#{ims.ui.capa.search}" th:aria-label="#{ims.ui.search}"></div>
+            <select name="unitId" class="form-control" th:aria-label="#{ims.ui.unit.owner}">
+                <option value="">[[#{ims.ui.unit.any}]]</option>
+                <th:block th:replace="~{ims/parts.html :: units(${units}, ${selectedUnitId})}"></th:block>
+            </select>
+            <button type="submit" class="btn btn-outline-secondary btn-sm">[[#{ims.ui.search}]]</button>
+            <a th:if="${!#strings.isEmpty(q) or selectedUnitId != null}" th:href="@{/ims/capa(view=${view})}" class="btn btn-outline-secondary btn-sm">[[#{ims.ui.clear}]]</a>
+        </form>
+        <th:block th:if="${#lists.isEmpty(cases)}"><div th:replace="~{ims/parts.html :: empty('bi-folder2-open', #{ims.ui.capa.notFound})}"></div></th:block>
+        <div th:unless="${#lists.isEmpty(cases)}" class="overflow-x-auto">
+            <table class="ims-table">
+                <thead><tr>
+                    <th>[[#{ims.ui.capa.case}]]</th><th class="hidden lg:table-cell">[[#{ims.ui.type}]]</th><th class="hidden md:table-cell">[[#{ims.ui.unit}]]</th>
+                    <th class="hidden lg:table-cell">[[#{ims.ui.capa.owner}]]</th><th class="hidden md:table-cell">[[#{ims.ui.due}]]</th><th>[[#{ims.ui.state}]]</th>
+                </tr></thead>
                 <tbody>
                 <tr th:each="c : ${cases}">
-                    <td class="technical" dir="ltr"><a th:href="@{/ims/capa/{id}(id=${c.externalId()})}" class="font-semibold text-brand-700" th:text="${c.code()}"></a></td>
-                    <td><a th:href="@{/ims/capa/{id}(id=${c.externalId()})}" th:text="${c.title()}"></a></td>
-                    <td class="technical text-xs" th:text="${c.caseType() + ' / ' + c.severity()}"></td>
-                    <td th:text="${c.ownerUnitName() != null ? c.ownerUnitName() : '-'}"></td>
-                    <td th:text="${c.ownerName()}"></td>
-                    <td class="technical text-xs" dir="ltr">
-                        <span th:if="${c.dueDate() != null}" th:text="${@jalali.format(c.dueDate())}"></span>
-                        <span th:if="${c.overdue()}" class="badge badge-danger ms-1">معوق</span>
+                    <td class="is-main">
+                        <a th:href="@{/ims/capa/{id}(id=${c.externalId()})}" th:text="${c.title()}"></a>
+                        <span class="ims-code" th:text="${c.code()}"></span>
                     </td>
-                    <td><span class="badge" th:classappend="${c.status() == 'CLOSED'} ? 'badge-success' : ''" th:text="${c.status()}"></span></td>
+                    <td class="hidden lg:table-cell">
+                        <span th:text="${#messages.msgOrNull('ims.caseType.' + c.caseType()) ?: c.caseType()}"></span>
+                        <span th:if="${c.severity() == 'MAJ'}" class="badge badge-danger ms-1" th:text="#{ims.severity.MAJ}"></span>
+                    </td>
+                    <td class="hidden md:table-cell" th:text="${c.ownerUnitName()} ?: #{ims.ui.unit.all}"></td>
+                    <td class="hidden lg:table-cell" th:text="${c.ownerName()}"></td>
+                    <td class="hidden md:table-cell"><span class="ims-date" th:classappend="${c.overdue()} ? 'is-late'" dir="ltr" th:text="${c.dueDate() != null ? @jalali.format(c.dueDate()) : '—'}"></span></td>
+                    <td>
+                        <span th:replace="~{ims/parts.html :: state('capaState', ${c.status()})}"></span>
+                        <span th:if="${c.overdue()}" class="badge badge-danger">[[#{ims.ui.late}]]</span>
+                    </td>
                 </tr>
                 </tbody>
             </table>
-            </div>
-            <th:block th:replace="~{fragments.html :: ims-pagination('/ims/capa', ${q}, ${pageSlice})}"></th:block>
         </div>
+        <th:block th:replace="~{fragments.html :: ims-pagination('/ims/capa', ${q}, ${pageSlice})}"></th:block>
     </section>
 </main>
 <th:block th:replace="~{fragments.html :: scripts}"></th:block>
-<script th:src="@{/js/ims-select.js}" defer></script>
+<th:block th:replace="~{ims/parts.html :: scripts}"></th:block>
 </body>
 </html>

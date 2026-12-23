@@ -49,6 +49,7 @@ Architectural boundaries are enforced automatically on every build by:
   * `ims_document_revision.approval_mode` (`SEQUENTIAL` | `PARALLEL`).
   * `ims_document_approval_step.stage_number` (`INT >= 1`), `stage_rule` (`ALL` | `ANY`), and `WAITING` / `SKIPPED` lifecycle states.
   * `user_notification_preference` — personal notification webhook configuration (`webhook_enabled`, `webhook_url`, `webhook_secret`).
+* `V3.34__Ims_list_search_keys.sql` — `search_key` (code and title, folded) with a trigram index on `ims_controlled_document`, `ims_action_case` and `ims_audit_programme`; it fills the rows that exist.
 
 ---
 
@@ -102,6 +103,11 @@ creation aborts the write. Existing stored files are left in place.
    `WRITE` on its unit. A delegate is bound like the assignee. Those same people answer a request, never their own.
    A task that names no verifier is verified under the same unit rule.
 8. **Signature images** are shown to their owner and to an administrator only.
+9. **The lists ask the database.** The scope above is also a condition of every list's statement
+   (`ImsListQuery.readableBy`), so a page reads its own rows only. The rule therefore stands in two places,
+   `ReadScope.allows` and `readableBy`: change both, and `ImsListEquivalenceTest` compares them over random readers. The
+   search box folds its term as the files' search does (`ImsSearchKey`): ي and ی, ك and ک, Persian and ASCII digits and
+   half-spaces make no difference.
 
 ---
 
@@ -179,6 +185,7 @@ DRAFT ──▶ PENDING_IMS_CHECK ──▶ IN_REVIEW (Stage 1 ──▶ Stage 2
   managers are notified, once each: replace them, or the review stands still. When an administrator decides in an
   approver's place, the approver's task and notification close. The verifier named for a CAPA action must hold
   `IMS_CAPA_VERIFY` - nobody else could verify it; with none named, whoever gave the work is told that it is done.
+  An action that names nobody to do it goes to the case's owner.
 * **A deadline extension is asked for and answered.** The request is listed in the inbox of everybody who may answer it
   and on its CAPA case. The named verifier is notified; if they may no longer verify, everybody who oversees the task;
   if there is nobody, the administrators. Approving moves the current deadline and never the original one, a rejection
@@ -201,6 +208,13 @@ DRAFT ──▶ PENDING_IMS_CHECK ──▶ IN_REVIEW (Stage 1 ──▶ Stage 2
 * The document author or an administrator can draft a successor after final approval (`APPROVED`) or publication (`EFFECTIVE`). Publish the approved version before starting the next review because the finalization queue belongs to the document. A new register entry without a revision may receive its first file.
 * Word templates default to `Word Templates` under the configured IMS root. Configure the root in General Settings before creating or uploading templates.
 * For older cycles containing both a return and a later approval in an `ANY` stage, review the timestamps in history. If the first decision was a return, use **Return to draft** with a reason, then let the author resubmit. This closes the pooled tasks and preserves both events. A legacy `PENDING_IMS_CHECK` record without a task can also be opened from the register by an IMS manager. No automatic replay changes past decisions.
+
+### The pages
+
+What a page of the module is made of, and the rules it follows, is in [ui.md](ui.md#the-pages-of-the-ims). Two answers it
+gives come from the services, so that a page never offers what the server refuses: `ImsNextStep` (where a CAPA case, an
+audit programme or a session may go from here, and whether a reason is asked) and `ImsProgress` (the stages of its way).
+Evidence is attached by searching a file by name (`GET /ims/capa/files`, the files the viewer may read), not by its number.
 
 ### Excel (`.xlsx`) Export Across All Lists & Bulk User Excel Import
 
@@ -367,4 +381,6 @@ Any authenticated user can receive real-time push notifications to an internal b
 * `ImsV329EnhancementsTest` — mandatory IMS root folder error, hierarchical org-unit DMS folders, unit supervisors & member listings, next-code preview, hidden draft DMS search & draft file replacement, multi-stage `SEQUENTIAL` (`ANY` → `SKIPPED` → `WAITING` → `PENDING` → `ALL`) workflow, zero duplicate notifications, top-bar open-task counter, legacy pre-coded upload, Approved IMS Library, default `USER` unit-member visibility & downloads, personnel-code user search, direct audit evidence uploads, and signed personal notification webhook delivery.
 * `ImsWorkflowFixesTest` — regular author uploads/replaces drafts under IMS root with `folder-access.enabled=true` and zero DMS folder grants, strict `DRAFT` stage-setup lock, multi-IMS-manager pooled inbox (`DOCUMENT_IMS_CHECK` / `DOCUMENT_FINALIZE` / `DOCUMENT_DRAFT_REVISION`) and notifications, multi-approver stages (`ANY` then `ALL`), and org-unit member & supervisor removal.
 * `ImsScopeAndLifecycleTest` — audits, CAPA cases and tasks closed to another unit by id, approval and effectiveness rules, what an obsolete document withdraws, who a signed copy names, the title of a document in force, repeating-group checks, signature images.
+* `ImsPagesTest` — every page as a person uses it: a document, a CAPA case, an audit and a form from first form to last state, what a reader without rights is not offered, and that a document's page asks no more statements with ten revisions than with two.
+* `ims/lists` — the lists' scope, filters, search and order against the rule in Java (`ImsListEquivalenceTest`), the folded keys `V3.34` writes against `SearchKey` (`ImsSearchKeyMigrationTest`), and their time at size (`ImsListScaleTest`, tagged `scale`).
 * `ImsWebAndNavigationTest` — navigation visibility, RBAC enforcement, and page rendering.

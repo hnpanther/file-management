@@ -41,6 +41,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * ISO 9001 §7.5 Controlled Document & Revision Lifecycle service (roadmap 8.19).
@@ -71,7 +72,7 @@ public class ImsControlledDocumentService {
     private static final String RETURNED_TO_AUTHOR = "برگشت سند به پیش‌نویس: ";
     /** A label with one number at its end; one with several (a date, "2/3") says nothing certain. */
     private static final java.util.regex.Pattern LABEL_NUMBER = java.util.regex.Pattern.compile("\\P{Nd}*(\\p{Nd}{1,3})");
-    private static final Set<String> VALID_TYPES = Set.of("PR", "WI", "BL", "FR", "PL", "ST");
+    static final Set<String> VALID_TYPES = Set.of("PR", "WI", "BL", "FR", "PL", "ST");
 
     public record DocumentInboxItemDTO(
             int taskId, String kind, String documentExternalId, String documentCode,
@@ -107,7 +108,25 @@ public class ImsControlledDocumentService {
             String effectiveRevisionLabel, String effectiveRevisionExternalId,
             LocalDate effectiveFrom, boolean hasEffectiveFile, boolean hasEffectiveSignedFile,
             Instant createdAt
-    ) {}
+    ) {
+        /** @param eff the revision in force, or null */
+        static ControlledDocumentDTO of(ImsControlledDocument d, Map<Integer, OrgUnitService.OrgUnitDTO> units,
+                                        String folderLabel, ImsDocumentRevision eff) {
+            OrgUnitService.OrgUnitDTO unit = d.getOwnerUnitId() == null ? null : units.get(d.getOwnerUnitId());
+            return new ControlledDocumentDTO(
+                    d.getId(), d.getExternalId(), d.getCode(), d.getDocumentType(), d.getTitle(),
+                    d.getOwnerUnitId(), unit != null ? unit.name() : null,
+                    d.getFolderId(), folderLabel, d.getFileInfoId(),
+                    d.getReviewCycleMonths(), d.getNextReviewDate(), d.getStatus(),
+                    d.getConfidentiality(),
+                    eff != null ? eff.getRevisionLabel() : null,
+                    eff != null ? eff.getExternalId() : null,
+                    eff != null ? eff.getEffectiveFrom() : null,
+                    eff != null && eff.getFileDetailsId() != null,
+                    eff != null && eff.getSignedFileDetailsId() != null,
+                    d.getCreatedAt());
+        }
+    }
 
     public record RevisionDTO(
             int id, String externalId, int revisionNumber, String revisionLabel,
@@ -239,43 +258,6 @@ public class ImsControlledDocumentService {
         return java.util.Optional.of(toDto(doc, orgUnitService.mapAll(), principalId));
     }
 
-    public List<ControlledDocumentDTO> listVisible(int principalId) {
-        Map<Integer, OrgUnitService.OrgUnitDTO> units = orgUnitService.mapAll();
-        var scope = scopeService.readScope(principalId, units.values());
-        var effective = effectiveRevisions();
-        boolean coordinator = isImsDocumentCoordinator(principalId);
-        return documentRepository.findAllByOrderByCodeAsc().stream()
-                .filter(d -> scope.allows(d.getOwnerUnitId(), d.getConfidentiality(),
-                        coordinator || Objects.equals(d.getCreatedByUserId(), principalId)))
-                .map(d -> toDto(d, units, null, effective.get(d.getId())))
-                .toList();
-    }
-
-    /**
-     * Lists approved/effective ({@code ACTIVE}) controlled documents visible to {@code principalId},
-     * with optional unit, document type, and free-text filters for the Approved IMS Library page.
-     */
-    public List<ControlledDocumentDTO> listApprovedForViewer(int principalId, Integer unitFilter,
-                                                             String documentType, String query) {
-        String cleanType = (documentType != null && !documentType.isBlank()) ? documentType.trim().toUpperCase() : null;
-        String cleanQ = (query != null && !query.isBlank()) ? query.trim().toLowerCase() : null;
-        Map<Integer, OrgUnitService.OrgUnitDTO> units = orgUnitService.mapAll();
-        var scope = scopeService.readScope(principalId, units.values());
-        var effective = effectiveRevisions();
-        return documentRepository.findAllByOrderByCodeAsc().stream()
-                .filter(d -> "ACTIVE".equals(d.getStatus()))
-                .filter(d -> unitFilter == null || Objects.equals(d.getOwnerUnitId(), unitFilter))
-                .filter(d -> cleanType == null || cleanType.equalsIgnoreCase(d.getDocumentType()))
-                .filter(d -> scope.allows(d.getOwnerUnitId(), d.getConfidentiality(), false))
-                .map(d -> toDto(d, units, null, effective.get(d.getId())))
-                .filter(dto -> dto.effectiveRevisionLabel() != null)
-                .filter(dto -> cleanQ == null
-                        || (dto.code() != null && dto.code().toLowerCase().contains(cleanQ))
-                        || (dto.title() != null && dto.title().toLowerCase().contains(cleanQ))
-                        || (dto.ownerUnitName() != null && dto.ownerUnitName().toLowerCase().contains(cleanQ)))
-                .toList();
-    }
-
     public String previewCode(String type, Integer ownerUnitId, int userId) {
         if (ownerUnitId != null) {
             scopeService.requireWrite(userId, ownerUnitId, ImsConfidentiality.ORDINARY,
@@ -381,6 +363,9 @@ public class ImsControlledDocumentService {
         }
         Map<Integer, ImsIdentityPort.UserSummary> users = identityPort.findUsersById(userIds);
         boolean viewerAdmin = identityPort.isAdmin(principalId);
+        Map<ImsDocumentPort.FileKey, ImsDocumentPort.DocumentRef> files = documentPort.resolveControlledForViewer(
+                revs.stream().flatMap(r -> Stream.of(fileOf(doc, r), signedFileOf(r))).filter(Objects::nonNull)
+                        .collect(Collectors.toSet()), principalId);
 
         List<RevisionDTO> result = new ArrayList<>(revs.size());
         for (ImsDocumentRevision r : revs) {
@@ -405,12 +390,8 @@ public class ImsControlledDocumentService {
             boolean allApproved = !activeCycleSteps.isEmpty()
                     && activeCycleSteps.stream().allMatch(st -> "APPROVED".equals(st.getStatus()));
 
-            ImsDocumentPort.DocumentRef fileRef = r.getFileDetailsId() != null
-                    ? documentPort.resolveControlledForViewer(null, r.getFileDetailsId(), principalId)
-                    : documentPort.resolveControlledForViewer(doc.getFileInfoId(), null, principalId);
-            ImsDocumentPort.DocumentRef signedRef = (r.getSignedFileInfoId() != null || r.getSignedFileDetailsId() != null)
-                    ? documentPort.resolveControlledForViewer(r.getSignedFileInfoId(), r.getSignedFileDetailsId(), principalId)
-                    : null;
+            ImsDocumentPort.DocumentRef fileRef = files.get(fileOf(doc, r));
+            ImsDocumentPort.DocumentRef signedRef = files.get(signedFileOf(r));
 
             result.add(new RevisionDTO(
                     r.getId(), r.getExternalId(), r.getRevisionNumber(), r.getRevisionLabel(),
@@ -422,6 +403,17 @@ public class ImsControlledDocumentService {
                     nameOf(users, r.getCreatedByUserId()), isActive(users.get(r.getCreatedByUserId()))));
         }
         return result;
+    }
+
+    private static ImsDocumentPort.FileKey fileOf(ImsControlledDocument doc, ImsDocumentRevision r) {
+        return r.getFileDetailsId() != null ? new ImsDocumentPort.FileKey(null, r.getFileDetailsId())
+                : new ImsDocumentPort.FileKey(doc.getFileInfoId(), null);
+    }
+
+    /** The signed copy, or null where none was made. */
+    private static ImsDocumentPort.FileKey signedFileOf(ImsDocumentRevision r) {
+        return r.getSignedFileInfoId() == null && r.getSignedFileDetailsId() == null ? null
+                : new ImsDocumentPort.FileKey(r.getSignedFileInfoId(), r.getSignedFileDetailsId());
     }
 
     /** Lists controlled document approval steps currently awaiting the given user's decision (for /ims/inbox). */
@@ -1013,6 +1005,11 @@ public class ImsControlledDocumentService {
     }
 
     private boolean isImsDocumentCoordinator(int userId) {
+        return isDocumentCoordinator(identityPort, userId);
+    }
+
+    /** Who manages or publishes documents has a part in every one of them. */
+    static boolean isDocumentCoordinator(ImsIdentityPort identityPort, int userId) {
         return identityPort.isAdmin(userId)
                 || identityPort.hasAuthority(userId, "IMS_DOCUMENT_MANAGE")
                 || identityPort.hasAuthority(userId, "IMS_DOCUMENT_PUBLISH");
@@ -2085,33 +2082,11 @@ public class ImsControlledDocumentService {
         return step;
     }
 
-    private Map<Integer, ImsDocumentRevision> effectiveRevisions() {
-        return revisionRepository.findByStatus("EFFECTIVE").stream()
-                .collect(Collectors.toMap(ImsDocumentRevision::getDocumentId, rev -> rev));
-    }
-
     private ControlledDocumentDTO toDto(ImsControlledDocument d, Map<Integer, OrgUnitService.OrgUnitDTO> units, int principalId) {
         String folderLabel = d.getFolderId() == null ? null
                 : documentPort.folderLabelIfReadable(d.getFolderId(), principalId).orElse(null);
-        return toDto(d, units, folderLabel,
+        return ControlledDocumentDTO.of(d, units, folderLabel,
                 revisionRepository.findByDocumentIdAndStatus(d.getId(), "EFFECTIVE").orElse(null));
-    }
-
-    private ControlledDocumentDTO toDto(ImsControlledDocument d, Map<Integer, OrgUnitService.OrgUnitDTO> units,
-                                        String folderLabel, ImsDocumentRevision eff) {
-        OrgUnitService.OrgUnitDTO unit = d.getOwnerUnitId() == null ? null : units.get(d.getOwnerUnitId());
-        return new ControlledDocumentDTO(
-                d.getId(), d.getExternalId(), d.getCode(), d.getDocumentType(), d.getTitle(),
-                d.getOwnerUnitId(), unit != null ? unit.name() : null,
-                d.getFolderId(), folderLabel, d.getFileInfoId(),
-                d.getReviewCycleMonths(), d.getNextReviewDate(), d.getStatus(),
-                d.getConfidentiality(),
-                eff != null ? eff.getRevisionLabel() : null,
-                eff != null ? eff.getExternalId() : null,
-                eff != null ? eff.getEffectiveFrom() : null,
-                eff != null && eff.getFileDetailsId() != null,
-                eff != null && eff.getSignedFileDetailsId() != null,
-                d.getCreatedAt());
     }
 
     private static boolean isActive(ImsIdentityPort.UserSummary user) {

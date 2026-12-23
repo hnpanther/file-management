@@ -1,6 +1,7 @@
 package com.hnp.filemanagement.ims.capa.domain;
 
 import com.hnp.filemanagement.ims.core.domain.ImsConfidentiality;
+import com.hnp.filemanagement.ims.core.domain.ImsSearchKey;
 import com.hnp.filemanagement.shared.domain.AbstractEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -8,6 +9,7 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
+import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -48,6 +50,11 @@ public class ImsActionCase extends AbstractEntity {
 
     @Column(name = "title", nullable = false, length = 250)
     private String title;
+
+    /** The code and the title as the list's search compares them; written with either of them, never by itself. */
+    @Setter(AccessLevel.NONE)
+    @Column(name = "search_key", nullable = false)
+    private String searchKey;
 
     @Column(name = "problem_statement", nullable = false, length = 4000)
     private String problemStatement;
@@ -101,4 +108,14 @@ public class ImsActionCase extends AbstractEntity {
 
     @Column(name = "updated_at")
     private Instant updatedAt;
+
+    public void setCode(String code) {
+        this.code = code;
+        this.searchKey = ImsSearchKey.of(code, title);
+    }
+
+    public void setTitle(String title) {
+        this.title = title;
+        this.searchKey = ImsSearchKey.of(code, title);
+    }
 }

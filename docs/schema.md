@@ -112,7 +112,7 @@ written by Hibernate in the JVM's zone; `created_by` / `updated_by` are foreign 
 the magic-number columns described in [arch.md](arch.md#magic-number-columns).
 
 <!-- generated from information_schema by SchemaDocumentationTest: do not edit below this line -->
-_As of migration `V3.33`. Types and defaults are PostgreSQL's own; every table is in the `public` schema of a `UTF8` database with ICU's root collation ([deployment.md](deployment.md#creating-the-database-and-its-account))._
+_As of migration `V3.34`. Types and defaults are PostgreSQL's own; every table is in the `public` schema of a `UTF8` database with ICU's root collation ([deployment.md](deployment.md#creating-the-database-and-its-account))._
 
 ### `access_review`
 
@@ -727,6 +727,7 @@ _As of migration `V3.33`. Types and defaults are PostgreSQL's own; every table i
 | `created_by_user_id` | `integer` | no |  |  |
 | `created_at` | `timestamptz(0)` | no |  |  |
 | `updated_at` | `timestamptz(0)` | yes |  |  |
+| `search_key` | `text` | no |  |  |
 
 * **primary key** `id`
 * **unique** `uq_ims_ac_code_upper` (`upper(code)`)
@@ -737,7 +738,9 @@ _As of migration `V3.33`. Types and defaults are PostgreSQL's own; every table i
 * **foreign key** `fk_ims_ac_unit` `owner_unit_id` → `org_unit` (`id`)
 * **index** `fk_ims_ac_closed_by` (`closed_by_user_id`)
 * **index** `fk_ims_ac_created_by` (`created_by_user_id`)
+* **index** `ix_ims_ac_created` (`created_at`, `id`)
 * **index** `ix_ims_ac_owner` (`owner_user_id`)
+* **index** `ix_ims_ac_search_key_trgm` (`search_key`, trigram GIN for `LIKE '%term%'` (`gin_trgm_ops`))
 * **index** `ix_ims_ac_status_due` (`status`, `due_date`)
 * **index** `ix_ims_ac_unit` (`owner_unit_id`)
 
@@ -780,6 +783,7 @@ _As of migration `V3.33`. Types and defaults are PostgreSQL's own; every table i
 | `created_by_user_id` | `integer` | no |  |  |
 | `created_at` | `timestamptz(0)` | no |  |  |
 | `updated_at` | `timestamptz(0)` | yes |  |  |
+| `search_key` | `text` | no |  |  |
 
 * **primary key** `id`
 * **unique** `uq_ims_ap_code_upper` (`upper(code)`)
@@ -791,6 +795,7 @@ _As of migration `V3.33`. Types and defaults are PostgreSQL's own; every table i
 * **index** `fk_ims_ap_approved_by` (`approved_by_user_id`)
 * **index** `fk_ims_ap_coordinator` (`coordinator_user_id`)
 * **index** `fk_ims_ap_created_by` (`created_by_user_id`)
+* **index** `ix_ims_ap_search_key_trgm` (`search_key`, trigram GIN for `LIKE '%term%'` (`gin_trgm_ops`))
 * **index** `ix_ims_ap_unit` (`owner_unit_id`)
 * **index** `ix_ims_ap_year_status` (`jalali_year`, `status`)
 
@@ -915,6 +920,7 @@ _As of migration `V3.33`. Types and defaults are PostgreSQL's own; every table i
 | `created_by_user_id` | `integer` | no |  |  |
 | `created_at` | `timestamptz(0)` | no |  |  |
 | `updated_at` | `timestamptz(0)` | yes |  |  |
+| `search_key` | `text` | no |  |  |
 
 * **primary key** `id`
 * **unique** `uq_ims_cd_code_upper` (`upper(code)`)
@@ -924,8 +930,10 @@ _As of migration `V3.33`. Types and defaults are PostgreSQL's own; every table i
 * **foreign key** `fk_ims_cd_folder` `folder_id` → `folder` (`id`)
 * **foreign key** `fk_ims_cd_unit` `owner_unit_id` → `org_unit` (`id`)
 * **index** `fk_ims_cd_created_by` (`created_by_user_id`)
+* **index** `ix_ims_cd_created` (`created_at`, `id`)
 * **index** `ix_ims_cd_file_info` (`file_info_id`)
 * **index** `ix_ims_cd_folder` (`folder_id`)
+* **index** `ix_ims_cd_search_key_trgm` (`search_key`, trigram GIN for `LIKE '%term%'` (`gin_trgm_ops`))
 * **index** `ix_ims_cd_status_review` (`status`, `next_review_date`)
 * **index** `ix_ims_cd_unit` (`owner_unit_id`)
 

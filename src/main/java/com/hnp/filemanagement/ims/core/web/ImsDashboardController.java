@@ -7,10 +7,10 @@ import com.hnp.filemanagement.ims.capa.domain.ImsCapaService;
 import com.hnp.filemanagement.ims.core.domain.ImsExcelExportService;
 import com.hnp.filemanagement.ims.core.domain.ImsTaskOversight;
 import com.hnp.filemanagement.ims.document.domain.ImsControlledDocumentService;
+import com.hnp.filemanagement.ims.document.domain.ImsDocumentListService;
 import com.hnp.filemanagement.ims.document.domain.ImsFormTemplateService;
 import com.hnp.filemanagement.ims.document.domain.ImsUserSignatureService;
 import com.hnp.filemanagement.ims.port.ImsIdentityPort;
-import com.hnp.filemanagement.notification.domain.NotificationService;
 import com.hnp.filemanagement.shared.util.ExcelWorkbookBuilder;
 import com.hnp.filemanagement.task.domain.WorkTaskDTO;
 import com.hnp.filemanagement.task.domain.WorkTaskService;
@@ -39,11 +39,11 @@ public class ImsDashboardController {
     private final ImsAuditService auditService;
     private final ImsCapaService capaService;
     private final ImsControlledDocumentService documentService;
+    private final ImsDocumentListService documentLists;
     private final ImsFormTemplateService templateService;
     private final ImsUserSignatureService signatureService;
     private final WorkTaskService workTaskService;
     private final ImsTaskOversight oversight;
-    private final NotificationService notificationService;
     private final ImsIdentityPort identityPort;
     private final ImsExcelExportService excelExportService;
 
@@ -51,22 +51,22 @@ public class ImsDashboardController {
                                   ImsAuditService auditService,
                                   ImsCapaService capaService,
                                   ImsControlledDocumentService documentService,
+                                  ImsDocumentListService documentLists,
                                   ImsFormTemplateService templateService,
                                   ImsUserSignatureService signatureService,
                                   WorkTaskService workTaskService,
                                   ImsTaskOversight oversight,
-                                  NotificationService notificationService,
                                   ImsIdentityPort identityPort,
                                   ImsExcelExportService excelExportService) {
         this.featureGuard = featureGuard;
         this.auditService = auditService;
         this.capaService = capaService;
         this.documentService = documentService;
+        this.documentLists = documentLists;
         this.templateService = templateService;
         this.signatureService = signatureService;
         this.workTaskService = workTaskService;
         this.oversight = oversight;
-        this.notificationService = notificationService;
         this.identityPort = identityPort;
         this.excelExportService = excelExportService;
     }
@@ -86,22 +86,12 @@ public class ImsDashboardController {
     public String dashboard(@AuthenticationPrincipal UserDetailsImpl principal, Model model) {
         featureGuard.requireEnabled();
         int uid = principal.getId();
-        List<ImsAuditService.ProgrammeDTO> programmes = auditService.listProgrammes(uid);
-        List<ImsCapaService.ActionCaseDTO> cases = capaService.listVisible(uid);
-        List<ImsControlledDocumentService.ControlledDocumentDTO> docs = documentService.listVisible(uid);
-        List<ImsFormTemplateService.TemplateDTO> templates = templateService.listTemplates(uid);
         List<WorkTaskDTO> myTasks = workTaskService.listInbox(uid);
-
-        model.addAttribute("programmeCount", programmes.size());
-        model.addAttribute("openCapaCount", cases.stream().filter(c -> !"CLOSED".equals(c.status()) && !"NO_ACTION_REQUIRED".equals(c.status())).count());
-        model.addAttribute("overdueCapaCount", cases.stream().filter(ImsCapaService.ActionCaseDTO::overdue).count());
-        model.addAttribute("activeDocCount", docs.stream().filter(d -> "ACTIVE".equals(d.status())).count());
-        model.addAttribute("totalDocCount", docs.size());
-        model.addAttribute("templateCount", templates.size());
+        model.addAttribute("cases", capaService.page(uid, ImsCapaService.Filter.NONE, 1, 5));
+        model.addAttribute("documents", documentLists.counts(uid, ImsDocumentListService.Filter.NONE));
+        model.addAttribute("programmeCount", auditService.countProgrammes(uid));
+        model.addAttribute("templateCount", templateService.countTemplates(uid));
         model.addAttribute("myOpenTasks", myTasks.stream().filter(t -> !t.status().isTerminal()).limit(8).toList());
-        model.addAttribute("unreadNotifications", notificationService.unreadCount(uid));
-        model.addAttribute("recentCases", cases.stream().limit(5).toList());
-        model.addAttribute("recentProgrammes", programmes.stream().limit(5).toList());
         return "ims/dashboard.html";
     }
 
@@ -142,7 +132,6 @@ public class ImsDashboardController {
         model.addAttribute("taskHistory", workTaskService.recentActions(uid));
         model.addAttribute("pendingDocApprovals", pendingApprovals);
         model.addAttribute("mySignature", signatureService.findByUserId(uid).orElse(null));
-        model.addAttribute("users", identityPort.listActiveUsers());
         model.addAttribute("currentUserId", uid);
         return "ims/inbox.html";
     }

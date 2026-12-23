@@ -3,104 +3,79 @@
       xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
 <head>
     <th:block th:replace="~{fragments.html :: head-assets}"></th:block>
-    <title th:text="#{nav.ims.templates}">فرم‌ساز و قالب‌های Word</title>
+    <title th:text="#{nav.ims.templates}"></title>
 </head>
 <body>
 <div th:replace="~{navbar.html :: navbar}"></div>
-<main class="container-fluid app-content workspace-page">
-    <header class="page-header">
+<main class="container-fluid app-content workspace-page" x-data="{ panel: '' }">
+    <header class="ims-header">
         <div>
-            <div class="page-kicker" th:text="#{nav.section.ims}">سامانه مدیریت یکپارچه (IMS)</div>
-            <h1 th:text="#{nav.ims.templates}">فرم‌ساز نسخه‌بندی‌شده و تولید خودکار اسناد Word (.docx)</h1>
-            <p class="page-description">فیلدهای فرم را تعریف کنید، قالب Word با تگ‌های <code>{{field_key}}</code> بارگذاری کنید، و با هر بار تکمیل فرم، فایل Word تکمیل‌شده مستقیماً در پوشه DMS ذخیره شود.</p>
+            <h1 th:text="#{nav.ims.templates}"></h1>
+            <p>[[#{ims.ui.templates.hint}]]</p>
         </div>
-        <a th:href="@{/ims/templates/export.xlsx(q=${q})}" class="btn btn-outline-secondary btn-sm">
-            <i class="bi bi-file-earmark-excel" aria-hidden="true"></i>
-            <span th:text="#{excel.export}">خروجی اکسل</span>
-        </a>
+        <div class="ims-actions">
+            <button sec:authorize="hasAuthority('IMS_FORM_TEMPLATE_MANAGE') || hasAuthority('ADMIN')" type="button" class="btn btn-primary btn-sm"
+                    @click="panel = panel ? '' : 'new'" :aria-expanded="panel === 'new'"><i class="bi bi-plus-lg" aria-hidden="true"></i>[[#{ims.ui.template.new}]]</button>
+            <a th:href="@{/ims/templates/export.xlsx(q=${q})}" class="btn btn-outline-secondary btn-sm">
+                <i class="bi bi-file-earmark-excel" aria-hidden="true"></i><span th:text="#{excel.export}"></span></a>
+        </div>
     </header>
+    <th:block th:replace="~{ims/parts.html :: flash}"></th:block>
 
-    <div th:if="${imsSuccess != null}" class="alert alert-success" role="status" th:text="${imsSuccess}"></div>
-    <div th:if="${imsError != null}" class="alert alert-warning" role="alert" th:text="${imsError}"></div>
-
-    <section sec:authorize="hasAuthority('IMS_FORM_TEMPLATE_MANAGE') || hasAuthority('ADMIN')" class="card mb-5">
-        <div class="card-body">
-            <h2 class="mb-3 text-base font-semibold">ایجاد قالب فرم / Word جدید</h2>
-            <form th:action="@{/ims/templates}" method="post" class="grid grid-cols-1 gap-3 md:grid-cols-3">
-                <input type="text" name="templateKey" required class="form-control technical" dir="ltr" placeholder="FR_MEETING_MINUTES">
-                <input type="text" name="title" required class="form-control" placeholder="فرم صورتجلسه / دستورالعمل">
+    <section sec:authorize="hasAuthority('IMS_FORM_TEMPLATE_MANAGE') || hasAuthority('ADMIN')" class="ims-panel" x-show="panel === 'new'" x-cloak>
+        <div th:replace="~{ims/parts.html :: panel-head(#{ims.ui.template.new}, #{ims.ui.template.new.hint})}"></div>
+        <form th:action="@{/ims/templates}" method="post" class="ims-form">
+            <label class="ims-field sm:col-span-2"><span class="is-required">[[#{ims.ui.title}]]</span><input type="text" name="title" required class="form-control" th:placeholder="#{ims.ui.template.title.example}"></label>
+            <label class="ims-field"><span class="is-required">[[#{ims.ui.template.key}]]</span><input type="text" name="templateKey" required class="form-control technical" dir="ltr" placeholder="FR_MEETING"></label>
+            <label class="ims-field"><span>[[#{ims.ui.document.type}]]</span>
                 <select name="documentType" class="form-control">
-                    <option value="FR">FR — فرم</option>
-                    <option value="PR">PR — روش اجرایی</option>
-                    <option value="WI">WI — دستورالعمل</option>
-                    <option value="BL">BL — آیین‌نامه</option>
-                </select>
-                <select name="ownerUnitId" class="form-control">
-                    <option value="">— واحد مالک (اختیاری) —</option>
-                    <option th:each="u : ${units}" th:value="${u.id()}" th:text="${u.code() + ' — ' + u.name()}"></option>
-                </select>
-                <input type="text" name="description" class="form-control" placeholder="توضیحات">
-                <div class="md:col-span-3">
-                    <button type="submit" class="btn btn-primary btn-sm">ایجاد قالب</button>
-                </div>
-            </form>
-        </div>
+                    <th:block th:replace="~{ims/parts.html :: options('docType', ${ {'FR','PR','WI','BL'} }, 'FR')}"></th:block>
+                </select></label>
+            <label class="ims-field"><span>[[#{ims.ui.unit.owner}]]</span>
+                <select name="ownerUnitId" class="form-control"><option value="">[[#{ims.ui.unit.all}]]</option>
+                    <th:block th:replace="~{ims/parts.html :: units(${units}, null)}"></th:block></select></label>
+            <label class="ims-field"><span>[[#{ims.ui.note}]]</span><input type="text" name="description" class="form-control"></label>
+            <div class="is-wide"><button type="submit" class="btn btn-primary">[[#{ims.ui.template.save}]]</button></div>
+        </form>
     </section>
 
-    <div class="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <section class="card">
-            <div class="card-body">
-                <h2 class="mb-3 text-base font-semibold">قالب‌های تعریف‌شده</h2>
-                <th:block th:replace="~{fragments.html :: ims-search-bar('/ims/templates', ${q}, 'جستجو در کلید، عنوان یا نوع قالب...')}"></th:block>
-                <p th:if="${#lists.isEmpty(templates)}" class="text-sm text-ink-500">هنوز قالبی ایجاد نشده است.</p>
-                <div th:unless="${#lists.isEmpty(templates)}" class="overflow-x-auto">
-                <table class="table table-sm">
-                    <thead><tr><th>کلید</th><th>عنوان</th><th>نسخه منتشرشده</th><th>پوشه مقصد</th></tr></thead>
-                    <tbody>
-                    <tr th:each="t : ${templates}">
-                        <td class="technical text-xs" dir="ltr"><a th:href="@{/ims/templates/{id}(id=${t.externalId()})}" class="font-semibold text-brand-700" th:text="${t.templateKey()}"></a></td>
-                        <td><a th:href="@{/ims/templates/{id}(id=${t.externalId()})}" th:text="${t.title()}"></a></td>
-                        <td>
-                            <span th:if="${t.publishedVersionNumber() != null}" class="badge badge-success" th:text="${'v' + t.publishedVersionNumber()}"></span>
-                            <span th:if="${t.publishedVersionNumber() == null}" class="badge">پیش‌نویس</span>
-                        </td>
-                        <td class="text-xs" th:text="${t.targetFolderLabel() != null ? t.targetFolderLabel() : '-'}"></td>
-                    </tr>
-                    </tbody>
-                </table>
-                </div>
-                <th:block th:replace="~{fragments.html :: ims-pagination('/ims/templates', ${q}, ${pageSlice})}"></th:block>
-            </div>
-        </section>
+    <section class="ims-list mb-5">
+        <th:block th:replace="~{fragments.html :: ims-search-bar('/ims/templates', ${q}, #{ims.ui.templates.search})}"></th:block>
+        <th:block th:if="${#lists.isEmpty(templates)}"><div th:replace="~{ims/parts.html :: empty('bi-ui-checks', #{ims.ui.templates.none})}"></div></th:block>
+        <div th:unless="${#lists.isEmpty(templates)}" class="overflow-x-auto">
+            <table class="ims-table">
+                <thead><tr><th>[[#{ims.ui.template}]]</th><th class="hidden md:table-cell">[[#{ims.ui.document.type}]]</th><th class="hidden md:table-cell">[[#{ims.ui.unit.owner}]]</th><th>[[#{ims.ui.state}]]</th><th></th></tr></thead>
+                <tbody>
+                <tr th:each="t : ${templates}">
+                    <td class="is-main"><a th:href="@{/ims/templates/{id}(id=${t.externalId()})}" th:text="${t.title()}"></a><span class="ims-code" th:text="${t.templateKey()}"></span></td>
+                    <td class="hidden md:table-cell" th:text="${#messages.msgOrNull('ims.docType.' + t.documentType()) ?: t.documentType()}"></td>
+                    <td class="hidden md:table-cell" th:text="${t.ownerUnitName()} ?: #{ims.ui.unit.all}"></td>
+                    <td><span th:replace="~{ims/parts.html :: state('templateState', ${t.publishedVersionNumber() != null ? 'PUBLISHED' : 'DRAFT'})}"></span></td>
+                    <td><a th:if="${t.publishedVersionNumber() != null}" sec:authorize="hasAuthority('IMS_FORM_SUBMIT') || hasAuthority('ADMIN')"
+                           th:href="@{/ims/templates/{id}(id=${t.externalId()})}" class="btn btn-sm btn-primary">[[#{ims.ui.template.fill}]]</a></td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+        <th:block th:replace="~{fragments.html :: ims-pagination('/ims/templates', ${q}, ${pageSlice})}"></th:block>
+    </section>
 
-        <section class="card">
-            <div class="card-body">
-                <h2 class="mb-3 text-base font-semibold">آخرین فرم‌های تکمیل‌شده و فایل‌های Word تولیدی</h2>
-                <p th:if="${#lists.isEmpty(submissions)}" class="text-sm text-ink-500">هنوز فرمی تکمیل نشده است.</p>
-                <div th:unless="${#lists.isEmpty(submissions)}" class="overflow-x-auto">
-                <table class="table table-sm">
-                    <thead><tr><th>کد ثبت</th><th>عنوان</th><th>قالب</th><th>فایل Word در DMS</th></tr></thead>
-                    <tbody>
-                    <tr th:each="s : ${submissions}">
-                        <td class="technical text-xs" dir="ltr" th:text="${s.submissionCode()}"></td>
-                        <td class="text-xs" th:text="${s.title()}"></td>
-                        <td class="text-xs" th:text="${s.templateTitle() + ' v' + s.templateVersionNumber()}"></td>
-                        <td>
-                            <a th:if="${s.generatedFileRef() != null and s.generatedFileRef().accessible()}"
-                               th:href="@{/files/file-info/{id}(id=${s.generatedFileRef().fileInfoId()})}"
-                               class="text-brand-700 text-xs font-medium" th:text="${s.generatedFileRef().fileName()}"></a>
-                            <span th:if="${s.generatedFileRef() != null and !s.generatedFileRef().accessible()}"
-                                  class="text-xs text-ink-500 italic" th:text="#{ims.document.restricted}"></span>
-                        </td>
-                    </tr>
-                    </tbody>
-                </table>
-                </div>
-            </div>
-        </section>
-    </div>
+    <section th:if="${!#lists.isEmpty(submissions)}" class="card">
+        <div class="card-body">
+            <div class="ims-section-head"><h2>[[#{ims.ui.submissions}]]</h2></div>
+            <ul class="ims-rows">
+                <li th:each="s : ${submissions}" class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="min-w-0"><strong class="font-medium text-ink-900" th:text="${s.title()}"></strong>
+                        <p class="mt-0.5 text-xs text-ink-500"><span class="ims-code" th:text="${s.submissionCode()}"></span> · <span th:text="${s.templateTitle()}"></span></p></div>
+                    <a th:if="${s.generatedFileRef() != null and s.generatedFileRef().accessible()}" class="btn btn-sm btn-outline-secondary"
+                       th:href="@{/files/file-info/{id}(id=${s.generatedFileRef().fileInfoId()})}"><i class="bi bi-file-earmark-word" aria-hidden="true"></i>[[#{ims.ui.submission.file}]]</a>
+                    <span th:if="${s.generatedFileRef() != null and !s.generatedFileRef().accessible()}" class="text-xs text-ink-500" th:text="#{ims.document.restricted}"></span>
+                </li>
+            </ul>
+        </div>
+    </section>
 </main>
 <th:block th:replace="~{fragments.html :: scripts}"></th:block>
-<script th:src="@{/js/ims-select.js}" defer></script>
+<th:block th:replace="~{ims/parts.html :: scripts}"></th:block>
 </body>
 </html>

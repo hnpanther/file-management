@@ -44,10 +44,10 @@ automated verification at all (issues 36–38). Doing it first is what made the 
 files are in its `Documents`, and n8n writes them there. (2.16.0 from 2026-10-17, 2.15.0 from 2026-10-10;
 MySQL decommissioned 2026-09-30.)
 
-**Priority - the next thing to build** (set by the owner on 2026-12-22, not started): **the IMS lists paged by the
-database** ([8.24](#824-the-ims-lists-paged-by-the-database--priority-set-2026-12-22-not-started),
-[issue 131](issues.md#131-the-ims-lists-read-everything-they-may-show-and-cut-the-page-in-java--s2)). Today a page of 15
-documents reads every document of every unit. Before the old documents are imported in bulk.
+**Done on 2026-12-23, not released**: **the IMS lists paged by the database**
+([8.24](#824-the-ims-lists-paged-by-the-database--done-2026-12-23)), the owner's priority of 2026-12-22 - so the old documents can be
+imported in bulk - and **the pages of the IMS redone** ([ui.md](ui.md#the-pages-of-the-ims)). One migration (`V3.34`),
+which fills the new search columns.
 
 **Next: deploy 2.17.0 - folder classes** ([Phase 14](#phase-14--folder-classes-a-type-on-each-folder-and-access-by-type-2170-agreed-2026-10-17),
 [deployment.md](deployment.md#upgrading-from-2161-to-2170--folder-classes)): one migration (`V3.17`) that gives no
@@ -2464,13 +2464,34 @@ a case opened from the finding, its tasks done, verified and assessed effective,
 the person whose step it is, within their scope, each in the record's history; and the rest of the application
 behaves exactly as before with IMS switched off.
 
-### 8.24 The IMS lists paged by the database — **priority, set 2026-12-22; not started**
+### 8.24 The IMS lists paged by the database — **done 2026-12-23**
 
 [Issue 131](issues.md#131-the-ims-lists-read-everything-they-may-show-and-cut-the-page-in-java--s2). The documents, the
-approved library, the CAPA cases and the audit programmes are read whole, and the reader's scope, the search, the order
-and the page are worked out in Java (`listVisible`, `listApprovedForViewer`, `ImsPagination.slice`). Nothing leaks; the
-cost of one page grows with every record of every unit. The files' lists already do it the other way: the query answers
-one page, the reader's scope in it.
+approved library, the CAPA cases and the audit programmes were read whole, and the reader's scope, the search, the order
+and the page worked out in Java. Nothing leaked; the cost of one page grew with every record of every unit. Now the
+query answers one page, the reader's scope in it, as the files' lists do.
+
+**As built.** `ImsListQuery` writes the statement of a list: `readableBy` is `ImsScopeService.ReadScope` as a condition,
+`search` the search box, then the filters, the order, the page and its count. `ImsDocumentListService` asks it for the
+documents and the library, `ImsCapaService` and `ImsAuditService` for theirs, the dashboard and the Excel files too.
+`V3.34` adds `search_key` (code and title folded as `SearchKey` does, by `ImsSearchKey`) with a trigram index. The units a
+reader may see go in as **one array parameter**, not by path as planned below: they are the organization's units, already
+read for the page, and one parameter however many - what issue 114 was about cannot happen.
+
+`ImsListScaleTest`, 50,000 documents, 20,000 cases and 500 programmes, before and after, in milliseconds (after: the range of three
+runs, for an administrator and for a reader of some units):
+
+| Page | Before | After |
+|---|---|---|
+| Dashboard | 2,067 - 2,602 | 55 - 127 |
+| Documents | 762 - 985 | 35 - 89 |
+| Documents, a search | 713 - 796 | 26 - 86 |
+| Documents, by title | 804 - 1,483 | 56 - 104 |
+| Approved library | 638 - 641 | 45 - 66 |
+| CAPA cases | 342 - 375 | 34 - 61 |
+| Audit programmes | 42 - 46 | 16 - 45 |
+
+The plan it was built from:
 
 | Step | What | Schema |
 |---|---|---|
@@ -2480,7 +2501,7 @@ one page, the reader's scope in it.
 | 4 | **The audit programmes**, the same way - few of them, so less pressing | none expected |
 | 5 | **The search by folded keys**: code, title and unit name as the files' search does it (`SearchKey`, a trigram index), so that ی/ي and ک/ك are one letter here too | a migration: the key columns and their indexes |
 
-1 - 3 first, as one change; 4 and 5 after it.
+All five as one change.
 
 **The reader's scope is the part to be careful with.** It is `ImsScopeService`'s: own unit, the grants with what is below
 them, `IMS_COORDINATE`, the confidentiality clearances, and taking part in the record (a document's author or
@@ -2490,7 +2511,7 @@ matched in the query by path, never as a list of ids that grows (issue 114). The
 **Done when**
 
 * the old way and the new give the same records in the same order, page by page, for random units, grants, clearances
-  and participants (as `FolderClassAccessTest` does for folders);
+  and participants (as `FolderClassAccessTest` does for folders) - `ImsListEquivalenceTest`;
 * the statements of each page are counted by a test, and do not grow with the records;
 * a `scale` test measures the lists and the dashboard over many documents and cases - the figures of today's way are
   taken first, for what it gains is a guess until then;

@@ -143,8 +143,8 @@ class ImsScopeAndLifecycleTest extends DatabaseSupport {
         refused(() -> audits.submitFinding(finding.externalId(), stranger));
         refused(() -> audits.reviewFinding(finding.externalId(), true, null, stranger));
         refused(() -> capa.createFromFinding(finding.externalId(), null, null, stranger));
-        assertThat(audits.listProgrammes(stranger)).extracting(ImsAuditService.ProgrammeDTO::id).doesNotContain(programme.id());
-        assertThat(audits.listProgrammes(insider.getId())).filteredOn(p -> p.id() == programme.id()).hasSize(1);
+        assertThat(audits.listProgrammes(stranger, null)).extracting(ImsAuditService.ProgrammeDTO::id).doesNotContain(programme.id());
+        assertThat(audits.listProgrammes(insider.getId(), null)).filteredOn(p -> p.id() == programme.id()).hasSize(1);
     }
 
     @Test
@@ -161,7 +161,7 @@ class ImsScopeAndLifecycleTest extends DatabaseSupport {
         refused(() -> capa.addActionTask(kase.externalId(), "کار", null, stranger, null, WorkTaskPriority.LOW, null, stranger));
         refused(() -> capa.recordEffectiveness(kase.externalId(), "EFFECTIVE", 90, null, null, stranger));
         refused(() -> capa.requireWriteAccess(kase.externalId(), stranger));
-        assertThat(capa.listVisible(stranger)).extracting(ImsCapaService.ActionCaseDTO::id).doesNotContain(kase.id());
+        assertThat(capa.listVisible(stranger, ImsCapaService.Filter.NONE)).extracting(ImsCapaService.ActionCaseDTO::id).doesNotContain(kase.id());
 
         assertThatThrownBy(() -> capa.recordEffectiveness(kase.externalId(), "EFFECTIVE", 90, null, null, insider.getId()))
                 .isInstanceOf(BusinessException.class);

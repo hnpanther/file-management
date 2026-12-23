@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Second-tier authorization for IMS records: organizational unit scope + record participation +
@@ -100,7 +101,21 @@ public class ImsScopeService {
     }
 
     /** Reuse one permission snapshot for a listing rather than loading grants per row. */
-    public record ReadScope(Set<Integer> units, boolean confidential, boolean restricted) {
+    public record ReadScope(Set<Integer> units, boolean everyUnit, boolean confidential, boolean restricted) {
+
+        public boolean everyLevel() {
+            return confidential && restricted;
+        }
+
+        /** The confidentiality levels this person is cleared for, as they are stored. */
+        public List<String> levels() {
+            return Stream.of(ImsConfidentiality.values()).filter(level -> switch (level) {
+                case ORDINARY -> true;
+                case CONFIDENTIAL -> confidential;
+                case HIGHLY_CONFIDENTIAL -> restricted;
+            }).map(Enum::name).toList();
+        }
+
         public boolean allows(Integer unit, ImsConfidentiality level, boolean participant) {
             if (level == ImsConfidentiality.CONFIDENTIAL && !confidential) return false;
             if (level == ImsConfidentiality.HIGHLY_CONFIDENTIAL && !restricted) return false;
@@ -109,8 +124,9 @@ public class ImsScopeService {
     }
 
     public ReadScope readScope(int userId, java.util.Collection<OrgUnitService.OrgUnitDTO> units) {
-        return new ReadScope(selectableUnits(List.copyOf(units), userId, false, true).stream()
-                .map(OrgUnitService.OrgUnitDTO::id).collect(Collectors.toUnmodifiableSet()),
+        Set<Integer> readable = selectableUnits(List.copyOf(units), userId, false, true).stream()
+                .map(OrgUnitService.OrgUnitDTO::id).collect(Collectors.toUnmodifiableSet());
+        return new ReadScope(readable, readable.size() == units.size(),
                 hasConfidentialityClearance(userId, ImsConfidentiality.CONFIDENTIAL),
                 hasConfidentialityClearance(userId, ImsConfidentiality.HIGHLY_CONFIDENTIAL));
     }

@@ -3,168 +3,172 @@
       xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
 <head>
     <th:block th:replace="~{fragments.html :: head-assets}"></th:block>
-    <title th:text="${auditSession.code() + ' — ' + auditSession.title()}">جلسه ممیزی</title>
+    <title th:text="${auditSession.title()}"></title>
 </head>
 <body>
 <div th:replace="~{navbar.html :: navbar}"></div>
-<main class="container-fluid app-content workspace-page">
-    <header class="page-header">
+<main class="container-fluid app-content workspace-page" x-data="{ panel: '' }"
+      th:with="over=${auditSession.status() == 'COMPLETED' or auditSession.status() == 'CANCELLED'}">
+    <header class="ims-header">
         <div>
-            <div class="page-kicker technical" dir="ltr" th:text="${auditSession.programmeCode() + ' / ' + auditSession.code()}"></div>
-            <h1 th:text="${auditSession.title()}"></h1>
-            <p class="page-description" th:text="${'سرممیز: ' + auditSession.leadAuditorName() + (auditSession.auditedUnitName() != null ? ' — واحد: ' + auditSession.auditedUnitName() : '')}"></p>
+            <span class="ims-code" th:text="${auditSession.programmeCode() + ' / ' + auditSession.code()}"></span>
+            <div class="ims-header-title">
+                <h1 th:text="${auditSession.title()}"></h1>
+                <span th:replace="~{ims/parts.html :: state('sessionState', ${auditSession.status()})}"></span>
+                <span th:replace="~{ims/parts.html :: level(${auditSession.confidentiality()})}"></span>
+            </div>
         </div>
-        <div class="flex flex-wrap items-center gap-2">
-            <span class="badge badge-success" th:text="${auditSession.status()}"></span>
+        <div class="ims-actions">
             <a th:href="@{/ims/audits/sessions/{id}/report.docx(id=${auditSession.externalId()})}" class="btn btn-outline-secondary btn-sm">
-                <i class="bi bi-file-earmark-word" aria-hidden="true"></i>
-                <span>دانلود گزارش Word</span>
-            </a>
-            <a th:href="@{/ims/audits/{id}(id=${auditSession.programmeExternalId()})}" class="btn btn-outline-secondary btn-sm">بازگشت به برنامه</a>
+                <i class="bi bi-file-earmark-word" aria-hidden="true"></i>[[#{ims.ui.session.report}]]</a>
+            <a th:href="@{/ims/audits/{id}(id=${auditSession.programmeExternalId()})}" class="btn btn-outline-secondary btn-sm">[[#{ims.ui.session.back}]]</a>
         </div>
     </header>
+    <th:block th:replace="~{ims/parts.html :: flash}"></th:block>
 
-    <div th:if="${imsSuccess != null}" class="alert alert-success" role="status" th:text="${imsSuccess}"></div>
-    <div th:if="${imsError != null}" class="alert alert-warning" role="alert" th:text="${imsError}"></div>
-
-    <section sec:authorize="hasAuthority('IMS_FINDING_MANAGE') || hasAuthority('ADMIN')" class="card mb-5">
+    <section class="card mb-5">
         <div class="card-body">
-            <h2 class="mb-3 text-base font-semibold">ثبت یافته ممیزی جدید</h2>
-            <form th:action="@{/ims/audits/sessions/{id}/findings(id=${auditSession.externalId()})}" method="post" class="grid grid-cols-1 gap-3 md:grid-cols-3">
-                <select name="findingType" class="form-control" required>
-                    <option value="MAJ">MAJ — عدم انطباق عمده</option>
-                    <option value="MIN" selected>MIN — عدم انطباق جزئی</option>
-                    <option value="OFI">OFI — فرصت بهبود</option>
-                    <option value="PO">PO — نقطه قوت / مشاهده مثبت</option>
-                    <option value="REFERENCE">REFERENCE — ارجاع (عدم انطباق محسوب نمی‌شود)</option>
-                </select>
-                <select name="clauseId" class="form-control">
-                    <option value="">— بند استاندارد (اختیاری) —</option>
-                    <option th:each="c : ${clauses}" th:value="${c.id()}" th:text="${c.code() + ' — ' + c.title()}"></option>
-                </select>
-                <select name="confidentiality" class="form-control">
-                    <option value="ORDINARY">عادی</option>
-                    <option value="CONFIDENTIAL">محرمانه</option>
-                    <option value="HIGHLY_CONFIDENTIAL">به‌کلی محرمانه</option>
-                </select>
-                <input type="text" name="title" required class="form-control md:col-span-3" placeholder="عنوان یافته">
-                <textarea name="description" required rows="2" class="form-control md:col-span-3" placeholder="شرح دقیق یافته و مغایرت مشاهده‌شده"></textarea>
-                <input type="text" name="requirementText" class="form-control md:col-span-2" placeholder="الزام استاندارد یا روش اجرایی نقض‌شده">
-                <input type="text" name="objectiveEvidence" class="form-control" placeholder="شواهد عینی مشاهده‌شده">
-                <div class="md:col-span-3">
-                    <button type="submit" class="btn btn-primary btn-sm">ثبت یافته</button>
-                </div>
-            </form>
+            <ol th:replace="~{ims/parts.html :: progress('SESSION', ${auditSession.status()})}"></ol>
+            <div class="ims-next mb-5">
+                <h2>[[#{ims.ui.next}]]</h2>
+                <p th:text="${#messages.msgOrNull('ims.hint.session.' + auditSession.status())}"></p>
+                <th:block sec:authorize="hasAuthority('IMS_AUDIT_MANAGE') || hasAuthority('IMS_AUDIT_APPROVE') || hasAuthority('ADMIN')">
+                    <div th:replace="~{ims/parts.html :: next-steps(@{/ims/audits/sessions/{id}/transition(id=${auditSession.externalId()})}, ${nextSteps}, 'session', 'reason')}"></div>
+                </th:block>
+            </div>
+            <dl class="ims-facts">
+                <div><dt>[[#{ims.ui.session.unit}]]</dt><dd th:text="${auditSession.auditedUnitName()} ?: #{ims.ui.unit.all}"></dd></div>
+                <div><dt>[[#{ims.ui.session.lead}]]</dt><dd th:text="${auditSession.leadAuditorName()}"></dd></div>
+                <div><dt>[[#{ims.ui.date}]]</dt><dd><span class="ims-date" dir="ltr" th:text="${auditSession.actualDate() != null ? @jalali.format(auditSession.actualDate()) : (auditSession.plannedDate() != null ? @jalali.format(auditSession.plannedDate()) : '—')}"></span></dd></div>
+                <div th:if="${!#strings.isEmpty(auditSession.summary())}" class="col-span-full"><dt>[[#{ims.ui.note}]]</dt><dd th:text="${auditSession.summary()}"></dd></div>
+            </dl>
         </div>
     </section>
 
     <section class="card mb-5">
         <div class="card-body">
-            <h2 class="mb-3 text-base font-semibold">یافته‌های ممیزی (<span th:text="${findings.size()}">0</span>)</h2>
-            <p th:if="${#lists.isEmpty(findings)}" class="text-sm text-ink-500">یافته‌ای برای این جلسه ثبت نشده است.</p>
-            <div th:unless="${#lists.isEmpty(findings)}" class="flex flex-col gap-3">
-                <article th:each="f : ${findings}" class="rounded-[var(--radius-card)] border border-ink-200 p-3">
-                    <div class="flex flex-wrap items-start justify-between gap-2">
-                        <div>
-                            <span class="technical text-xs font-semibold text-brand-700" th:text="${f.code()}"></span>
-                            <span class="badge ms-1" th:classappend="${f.findingType() == 'MAJ'} ? 'badge-danger' : ''" th:text="${f.findingType()}"></span>
-                            <span class="badge ms-1" th:classappend="${f.status() == 'APPROVED'} ? 'badge-success' : ''" th:text="${f.status()}"></span>
-                            <span th:if="${f.clauseLabel() != null}" class="text-xs text-ink-500 ms-2" th:text="${f.clauseLabel()}"></span>
-                            <h3 class="mt-1 text-sm font-semibold" th:text="${f.title()}"></h3>
-                            <p class="mt-1 text-xs text-ink-700" th:text="${f.description()}"></p>
-                        </div>
-                        <div class="flex flex-wrap gap-1">
-                            <form th:if="${f.status() == 'DRAFT' or f.status() == 'RETURNED'}"
-                                  sec:authorize="hasAuthority('IMS_FINDING_MANAGE') || hasAuthority('ADMIN')"
-                                  th:action="@{/ims/audits/findings/{id}/submit(id=${f.externalId()})}" method="post" class="inline">
-                                <input type="hidden" name="sessionExternalId" th:value="${auditSession.externalId()}">
-                                <button type="submit" class="btn btn-sm btn-outline-secondary">ارسال برای تأیید</button>
-                            </form>
-                            <form th:if="${f.status() == 'SUBMITTED' or f.status() == 'DRAFT'}"
-                                  sec:authorize="hasAuthority('IMS_FINDING_APPROVE') || hasAuthority('ADMIN')"
-                                  th:action="@{/ims/audits/findings/{id}/review(id=${f.externalId()})}" method="post" class="inline">
-                                <input type="hidden" name="sessionExternalId" th:value="${auditSession.externalId()}">
-                                <input type="hidden" name="approve" value="true">
-                                <button type="submit" class="btn btn-sm btn-primary">تأیید یافته</button>
-                            </form>
-                            <form th:if="${f.status() == 'APPROVED' and (f.findingType() == 'MAJ' or f.findingType() == 'MIN' or f.findingType() == 'OFI')}"
-                                  sec:authorize="hasAuthority('IMS_CAPA_MANAGE') || hasAuthority('ADMIN')"
-                                  th:action="@{/ims/audits/findings/{id}/open-capa(id=${f.externalId()})}" method="post" class="inline">
-                                <input type="hidden" name="sessionExternalId" th:value="${auditSession.externalId()}">
-                                <button type="submit" class="btn btn-sm btn-secondary">ایجاد / مشاهده پرونده CAPA</button>
-                            </form>
-                        </div>
-                    </div>
-                </article>
+            <div class="ims-section-head">
+                <h2>[[#{ims.ui.findings}]] <span class="ims-count" th:text="${findings.size()}"></span></h2>
+                <button th:unless="${over}" sec:authorize="hasAuthority('IMS_FINDING_MANAGE') || hasAuthority('ADMIN')" type="button"
+                        class="btn btn-sm btn-outline-secondary" @click="panel = panel ? '' : 'new'" :aria-expanded="panel === 'new'">
+                    <i class="bi bi-plus-lg" aria-hidden="true"></i>[[#{ims.ui.finding.new}]]</button>
             </div>
+            <div th:unless="${over}" sec:authorize="hasAuthority('IMS_FINDING_MANAGE') || hasAuthority('ADMIN')" class="ims-panel" x-show="panel === 'new'" x-cloak>
+                <form th:action="@{/ims/audits/sessions/{id}/findings(id=${auditSession.externalId()})}" method="post" class="ims-form">
+                    <label class="ims-field sm:col-span-2"><span class="is-required">[[#{ims.ui.title}]]</span><input type="text" name="title" required class="form-control"></label>
+                    <label class="ims-field"><span>[[#{ims.ui.type}]]</span>
+                        <select name="findingType" class="form-control" required>
+                            <th:block th:replace="~{ims/parts.html :: options('findingType', ${ {'MIN','MAJ','OFI','PO','REFERENCE'} }, 'MIN')}"></th:block>
+                        </select></label>
+                    <label class="ims-field is-wide"><span class="is-required">[[#{ims.ui.finding.text}]]</span><textarea name="description" required rows="3" class="form-control"></textarea></label>
+                    <label class="ims-field is-wide"><span>[[#{ims.ui.finding.evidence}]]</span><input type="text" name="objectiveEvidence" class="form-control"></label>
+                    <details class="ims-more is-wide">
+                        <summary>[[#{ims.ui.more}]]</summary>
+                        <div class="ims-more-body ims-form">
+                            <label class="ims-field"><span>[[#{ims.ui.finding.clause}]]</span>
+                                <select name="clauseId" class="form-control"><option value="">[[#{ims.ui.none}]]</option>
+                                    <option th:each="c : ${clauses}" th:value="${c.id()}" th:text="${c.code() + ' — ' + c.title()}"></option></select></label>
+                            <label class="ims-field"><span>[[#{ims.ui.level}]]</span>
+                                <select name="confidentiality" class="form-control">
+                                    <th:block th:replace="~{ims/parts.html :: options('level', ${ {'ORDINARY','CONFIDENTIAL','HIGHLY_CONFIDENTIAL'} }, 'ORDINARY')}"></th:block>
+                                </select></label>
+                            <label class="ims-field is-wide"><span>[[#{ims.ui.finding.requirement}]]</span><input type="text" name="requirementText" class="form-control"></label>
+                        </div>
+                    </details>
+                    <div class="is-wide"><button type="submit" class="btn btn-primary btn-sm">[[#{ims.ui.finding.save}]]</button></div>
+                </form>
+            </div>
+            <p th:if="${#lists.isEmpty(findings)}" class="text-sm text-ink-500">[[#{ims.ui.findings.none}]]</p>
+            <ul th:unless="${#lists.isEmpty(findings)}" class="ims-rows">
+                <li th:each="f : ${findings}" class="flex flex-wrap items-start justify-between gap-3">
+                    <div class="min-w-0 flex-1 basis-72">
+                        <div class="ims-header-title">
+                            <strong class="font-medium text-ink-900" th:text="${f.title()}"></strong>
+                            <span class="badge" th:classappend="${f.findingType() == 'MAJ'} ? 'badge-danger' : (${f.findingType() == 'MIN'} ? 'badge-warning' : (${f.findingType() == 'PO'} ? 'badge-success' : ''))"
+                                  th:text="${#messages.msgOrNull('ims.findingType.' + f.findingType()) ?: f.findingType()}"></span>
+                            <span th:replace="~{ims/parts.html :: state('findingState', ${f.status()})}"></span>
+                        </div>
+                        <p class="mt-1 text-sm text-ink-700" th:text="${f.description()}"></p>
+                        <p th:if="${f.status() == 'RETURNED' and f.reviewNote() != null}" class="mt-1 text-sm text-red-700">[[#{ims.ui.return.reason}]]: [[${f.reviewNote()}]]</p>
+                        <p class="mt-1 text-xs text-ink-500"><span class="ims-code" th:text="${f.code()}"></span>
+                            <span th:if="${f.clauseLabel() != null}" th:text="${' · ' + f.clauseLabel()}"></span></p>
+                    </div>
+                    <div class="ims-actions">
+                        <form th:if="${f.status() == 'DRAFT' or f.status() == 'RETURNED'}" sec:authorize="hasAuthority('IMS_FINDING_MANAGE') || hasAuthority('ADMIN')"
+                              th:action="@{/ims/audits/findings/{id}/submit(id=${f.externalId()})}" method="post">
+                            <input type="hidden" name="sessionExternalId" th:value="${auditSession.externalId()}">
+                            <button type="submit" class="btn btn-sm btn-outline-secondary">[[#{ims.ui.finding.submit}]]</button>
+                        </form>
+                        <details th:if="${f.status() == 'SUBMITTED' or f.status() == 'DRAFT'}" sec:authorize="hasAuthority('IMS_FINDING_APPROVE') || hasAuthority('ADMIN')" name="ims-ask" class="ims-ask">
+                            <summary class="btn btn-sm btn-outline-secondary">[[#{ims.ui.decide}]]</summary>
+                            <form th:action="@{/ims/audits/findings/{id}/review(id=${f.externalId()})}" method="post">
+                                <input type="hidden" name="sessionExternalId" th:value="${auditSession.externalId()}">
+                                <input type="text" name="note" class="form-control" th:placeholder="#{ims.ui.task.verify.note}" th:aria-label="#{ims.ui.note}">
+                                <div class="ims-actions">
+                                    <button type="submit" name="approve" value="true" class="btn btn-sm btn-primary">[[#{ims.ui.approve}]]</button>
+                                    <button type="submit" name="approve" value="false" class="btn btn-sm btn-danger-outline">[[#{ims.ui.return}]]</button>
+                                </div>
+                            </form>
+                        </details>
+                        <form th:if="${f.status() == 'APPROVED' and (f.findingType() == 'MAJ' or f.findingType() == 'MIN' or f.findingType() == 'OFI')}"
+                              sec:authorize="hasAuthority('IMS_CAPA_MANAGE') || hasAuthority('ADMIN')"
+                              th:action="@{/ims/audits/findings/{id}/open-capa(id=${f.externalId()})}" method="post">
+                            <input type="hidden" name="sessionExternalId" th:value="${auditSession.externalId()}">
+                            <button type="submit" class="btn btn-sm btn-outline-secondary">[[#{ims.ui.finding.capa}]]</button>
+                        </form>
+                    </div>
+                </li>
+            </ul>
         </div>
     </section>
 
-    <div class="grid grid-cols-1 gap-5 lg:grid-cols-2">
+    <div class="mb-5 grid grid-cols-1 items-start gap-5 lg:grid-cols-2">
         <section class="card">
             <div class="card-body">
-                <h2 class="mb-3 text-base font-semibold">مستندات و شواهد ممیزی (بارگذاری مستقیم)</h2>
-                <form sec:authorize="hasAuthority('IMS_AUDIT_MANAGE') || hasAuthority('ADMIN')"
-                      th:action="@{/ims/audits/sessions/{id}/links(id=${auditSession.externalId()})}"
-                      method="post" enctype="multipart/form-data" class="flex flex-col gap-2 mb-4">
-                    <input type="file" name="evidenceFile" required class="form-control text-xs">
-                    <p class="text-[0.7rem] text-ink-500">فایل مستقیماً در پوشهٔ ممیزی واحد زیر پوشهٔ IMS ذخیره و به این جلسه متصل می‌شود.</p>
-                    <div class="grid grid-cols-2 gap-2">
-                        <select name="purpose" class="form-control">
-                            <option value="EVIDENCE">EVIDENCE (شاهد عینی)</option>
-                            <option value="REQUIREMENT">REQUIREMENT (الزام/مرجع)</option>
-                            <option value="RELATED">RELATED (مرتبط)</option>
-                        </select>
-                        <input type="text" name="note" class="form-control" placeholder="توضیح مستند">
-                    </div>
-                    <button type="submit" class="btn btn-primary btn-sm self-start">بارگذاری و پیوست مستند</button>
-                </form>
-                <ul class="divide-y divide-ink-100 text-sm">
-                    <li th:each="l : ${links}" class="py-2 flex items-center justify-between gap-2">
-                        <div>
-                            <span class="badge text-xs" th:text="${l.purpose()}"></span>
-                            <a th:if="${l.document() != null and l.document().accessible()}"
-                               th:href="@{/files/file-info/{id}(id=${l.document().fileInfoId()})}"
-                               class="ms-2 text-brand-700 font-medium"
-                               th:text="${l.document().fileName() + ' (v' + l.document().version() + ')'}"></a>
-                            <span th:if="${l.document() != null and !l.document().accessible() and !l.document().inTrash()}"
-                                  class="ms-2 text-ink-500 italic" th:text="#{ims.document.restricted}"></span>
-                            <span th:if="${l.document() != null and l.document().inTrash()}"
-                                  class="ms-2 text-amber-700" th:text="#{ims.document.inTrash}"></span>
-                        </div>
-                        <span class="text-xs text-ink-500" th:text="${l.note()}"></span>
-                    </li>
-                </ul>
+                <div class="ims-section-head"><h2>[[#{ims.ui.links}]]</h2></div>
+                <p th:if="${#lists.isEmpty(links)}" class="text-sm text-ink-500">[[#{ims.ui.links.none}]]</p>
+                <ul th:unless="${#lists.isEmpty(links)}" class="ims-rows"><li th:each="l : ${links}"><div th:replace="~{ims/parts.html :: link(${l})}"></div></li></ul>
+                <details th:unless="${over}" sec:authorize="hasAuthority('IMS_AUDIT_MANAGE') || hasAuthority('ADMIN')" class="ims-more mt-4">
+                    <summary>[[#{ims.ui.links.add}]]</summary>
+                    <form th:action="@{/ims/audits/sessions/{id}/links(id=${auditSession.externalId()})}" method="post" enctype="multipart/form-data" class="ims-more-body ims-form ims-form-narrow">
+                        <label class="ims-field is-wide"><span class="is-required">[[#{ims.ui.file}]]</span><input type="file" name="evidenceFile" required class="form-control"></label>
+                        <label class="ims-field"><span>[[#{ims.ui.links.purpose}]]</span>
+                            <select name="purpose" class="form-control">
+                                <th:block th:replace="~{ims/parts.html :: options('purpose', ${ {'EVIDENCE','REQUIREMENT','RELATED'} }, 'EVIDENCE')}"></th:block>
+                            </select></label>
+                        <label class="ims-field"><span>[[#{ims.ui.note}]]</span><input type="text" name="note" class="form-control"></label>
+                        <div class="is-wide"><button type="submit" class="btn btn-primary btn-sm">[[#{ims.ui.links.save}]]</button></div>
+                    </form>
+                </details>
             </div>
         </section>
-
         <section class="card">
             <div class="card-body">
-                <h2 class="mb-3 text-base font-semibold">نسخه‌های فریز‌شده گزارش رسمی ممیزی</h2>
-                <form sec:authorize="hasAuthority('IMS_AUDIT_APPROVE') || hasAuthority('ADMIN')"
-                      th:action="@{/ims/audits/sessions/{id}/reports(id=${auditSession.externalId()})}" method="post" class="flex flex-col gap-2 mb-4">
-                    <div class="grid grid-cols-1 gap-2">
-                        <input type="text" name="formCode" class="form-control technical" dir="ltr" value="FR-IMS-AUD-001" placeholder="کد فرم">
-                    </div>
-                    <input type="text" name="reason" class="form-control" placeholder="علت صدور / بازنگری گزارش">
-                    <button type="submit" class="btn btn-primary btn-sm self-start">صدور و فریز نسخه جدید گزارش</button>
-                </form>
-                <ul class="divide-y divide-ink-100 text-sm">
-                    <li th:each="r : ${reports}" class="py-2 flex items-center justify-between gap-2">
-                        <div>
-                            <span class="technical font-semibold" dir="ltr" th:text="${r.formCode() + ' R' + r.revisionNumber()}"></span>
-                            <span class="text-xs text-ink-500 ms-2" th:text="${@jalali.format(r.issuedAt())}"></span>
-                        </div>
-                        <a th:if="${r.fileRef() != null and r.fileRef().accessible()}"
-                           th:href="@{/files/file-info/{id}(id=${r.fileRef().fileInfoId()})}"
-                           class="btn btn-sm btn-outline-secondary">مشاهده فایل در DMS</a>
+                <div class="ims-section-head"><h2>[[#{ims.ui.reports}]]</h2></div>
+                <p th:if="${#lists.isEmpty(reports)}" class="text-sm text-ink-500">[[#{ims.ui.reports.none}]]</p>
+                <ul th:unless="${#lists.isEmpty(reports)}" class="ims-rows">
+                    <li th:each="r : ${reports}" class="flex items-center justify-between gap-2">
+                        <div><span class="ims-code" th:text="${r.formCode() + ' R' + r.revisionNumber()}"></span>
+                            <span class="ims-date ms-2" dir="ltr" th:text="${@jalali.format(r.issuedAt())}"></span></div>
+                        <a th:if="${r.fileRef() != null and r.fileRef().accessible()}" th:href="@{/files/file-info/{id}(id=${r.fileRef().fileInfoId()})}" class="btn btn-sm btn-outline-secondary">[[#{ims.ui.open}]]</a>
                     </li>
                 </ul>
+                <details sec:authorize="hasAuthority('IMS_AUDIT_APPROVE') || hasAuthority('ADMIN')" class="ims-more mt-4">
+                    <summary>[[#{ims.ui.report.issue}]]</summary>
+                    <form th:action="@{/ims/audits/sessions/{id}/reports(id=${auditSession.externalId()})}" method="post" class="ims-more-body ims-form ims-form-narrow">
+                        <p class="is-wide text-xs text-ink-500">[[#{ims.ui.report.issue.hint}]]</p>
+                        <label class="ims-field"><span>[[#{ims.ui.report.code}]]</span><input type="text" name="formCode" class="form-control technical" dir="ltr" value="FR-IMS-AUD-001"></label>
+                        <label class="ims-field"><span>[[#{ims.ui.reason}]]</span><input type="text" name="reason" class="form-control"></label>
+                        <div class="is-wide"><button type="submit" class="btn btn-primary btn-sm">[[#{ims.ui.report.save}]]</button></div>
+                    </form>
+                </details>
             </div>
         </section>
     </div>
+
+    <details th:replace="~{ims/parts.html :: history(${events}, 'sessionState')}"></details>
 </main>
 <th:block th:replace="~{fragments.html :: scripts}"></th:block>
-<script th:src="@{/js/ims-select.js}" defer></script>
+<th:block th:replace="~{ims/parts.html :: scripts}"></th:block>
 </body>
 </html>

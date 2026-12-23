@@ -165,6 +165,10 @@ follow it. This file adds only the points worth repeating for an AI assistant wo
   from the tree, and `files` is a reserved top-level name. Do not move bytes on a rename or a
   move — what each operation may touch (tree, keys, bytes, tags) is tabulated in
   [docs/arch.md](docs/arch.md#what-each-operation-touches); keep it true.
+* **An IMS list is a statement: `ImsListQuery`** (roadmap 8.24): never a list read whole and cut in Java. The reader's
+  scope stands in two places, `ImsScopeService.ReadScope.allows` and `ImsListQuery.readableBy` - change both, and
+  `ImsListEquivalenceTest` holds them equal. `search_key` is written by the entities with the code and the title
+  (`ImsSearchKey`), so a row inserted in SQL writes it too.
 * **Times are `Instant`s; a zone appears only where a person reads or types one**, and it is
   `filemanagement.time-zone` - the `Clock` bean's zone - never the server's (2.2.0,
   [issue 24](docs/issues.md#24-timestamps-are-hand-set-localdatetime--s2)). No

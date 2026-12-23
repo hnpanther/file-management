@@ -8,11 +8,14 @@ import com.hnp.filemanagement.ims.audit.persistence.ImsAuditSessionRepository;
 import com.hnp.filemanagement.ims.audit.persistence.ImsAuditorAssignmentRepository;
 import com.hnp.filemanagement.ims.audit.persistence.ImsFindingRepository;
 import com.hnp.filemanagement.ims.core.domain.ImsConfidentiality;
+import com.hnp.filemanagement.ims.core.domain.ImsNextStep;
 import com.hnp.filemanagement.ims.core.domain.ImsNumberingService;
 import com.hnp.filemanagement.ims.core.domain.ImsRecordEventService;
 import com.hnp.filemanagement.ims.core.domain.ImsScopeService;
 import com.hnp.filemanagement.ims.core.domain.ImsStandardService;
 import com.hnp.filemanagement.ims.core.domain.OrgUnitService;
+import com.hnp.filemanagement.ims.core.persistence.ImsListQuery;
+import com.hnp.filemanagement.ims.core.web.ImsPagination.PageSlice;
 import com.hnp.filemanagement.ims.document.domain.DocxTemplateEngine;
 import com.hnp.filemanagement.ims.port.ImsAuditPort;
 import com.hnp.filemanagement.ims.port.ImsDocumentPort;
@@ -23,6 +26,7 @@ import com.hnp.filemanagement.shared.exception.BusinessException;
 import com.hnp.filemanagement.shared.exception.InvalidDataException;
 import com.hnp.filemanagement.shared.exception.ResourceNotFoundException;
 import com.hnp.filemanagement.shared.util.JalaliDate;
+import jakarta.persistence.EntityManager;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,6 +36,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -85,6 +90,7 @@ public class ImsAuditService {
             String issuedByName, Instant issuedAt, ImsDocumentPort.DocumentRef fileRef
     ) {}
 
+    private final EntityManager entityManager;
     private final ImsAuditProgrammeRepository programmeRepository;
     private final ImsAuditSessionRepository sessionRepository;
     private final ImsAuditorAssignmentRepository assignmentRepository;
@@ -103,7 +109,8 @@ public class ImsAuditService {
     private final JalaliDate jalaliDate;
     private final Clock clock;
 
-    public ImsAuditService(ImsAuditProgrammeRepository programmeRepository,
+    public ImsAuditService(EntityManager entityManager,
+                           ImsAuditProgrammeRepository programmeRepository,
                            ImsAuditSessionRepository sessionRepository,
                            ImsAuditorAssignmentRepository assignmentRepository,
                            ImsFindingRepository findingRepository,
@@ -120,6 +127,7 @@ public class ImsAuditService {
                            NotificationService notificationService,
                            JalaliDate jalaliDate,
                            Clock clock) {
+        this.entityManager = entityManager;
         this.programmeRepository = programmeRepository;
         this.sessionRepository = sessionRepository;
         this.assignmentRepository = assignmentRepository;
@@ -146,12 +154,39 @@ public class ImsAuditService {
                 identityPort.hasAuthority(userId, "IMS_AUDIT_MANAGE"));
     }
 
-    public List<ProgrammeDTO> listProgrammes(int principalId) {
-        Map<Integer, OrgUnitService.OrgUnitDTO> units = orgUnitService.mapAll();
-        ImsScopeService.ReadScope scope = scopeService.readScope(principalId, units.values());
-        List<ImsAuditProgramme> rows = programmeRepository.findAllByOrderByJalaliYearDescIdDesc().stream()
-                .filter(p -> scope.allows(p.getOwnerUnitId(), p.getConfidentiality(), isProgrammeParticipant(p, principalId)))
-                .toList();
+    private static final Map<String, Collection<String>> CODES = Map.of(
+            "audit_type", VALID_AUDIT_TYPES,
+            "status", List.of("DRAFT", "SUBMITTED", "APPROVED", "IN_PROGRESS", "COMPLETED", "CANCELLED"));
+
+    private static final String LATEST = "r.jalali_year DESC, r.id DESC";
+
+    /** The audit programmes a person may see, the latest year first, a page at a time (roadmap 8.24). */
+    public PageSlice<ProgrammeDTO> programmes(int principalId, String q, int page, int size) {
+        var units = orgUnitService.mapAll();
+        var query = visibleProgrammes(principalId, q, units);
+        var slice = query.page(LATEST, page, size, query.count());
+        return slice.with(shown(slice.items(), units));
+    }
+
+    /** Every programme the search finds - for an export. */
+    public List<ProgrammeDTO> listProgrammes(int principalId, String q) {
+        var units = orgUnitService.mapAll();
+        return shown(visibleProgrammes(principalId, q, units).all(LATEST), units);
+    }
+
+    public long countProgrammes(int principalId) {
+        return visibleProgrammes(principalId, null, orgUnitService.mapAll()).count();
+    }
+
+    private ImsListQuery<ImsAuditProgramme> visibleProgrammes(int principalId, String q,
+                                                              Map<Integer, OrgUnitService.OrgUnitDTO> units) {
+        return new ImsListQuery<>(entityManager, ImsAuditProgramme.class, "ims_audit_programme r")
+                .readableBy(scopeService.readScope(principalId, units.values()),
+                        "r.coordinator_user_id = " + principalId + " OR r.created_by_user_id = " + principalId)
+                .search(q, units.values(), CODES, null);
+    }
+
+    private List<ProgrammeDTO> shown(List<ImsAuditProgramme> rows, Map<Integer, OrgUnitService.OrgUnitDTO> units) {
         Map<Integer, ImsIdentityPort.UserSummary> users = identityPort.findUsersById(
                 rows.stream().map(ImsAuditProgramme::getCoordinatorUserId).collect(Collectors.toSet()));
         Map<Integer, Long> sessions = rows.isEmpty() ? Map.of()
@@ -221,19 +256,39 @@ public class ImsAuditService {
         return toProgrammeDto(p, orgUnitService.mapAll(), identityPort.findUsersById(Set.of(coordinator)), 0);
     }
 
+    /** Where a programme, and a session, may go from each state, the usual way on first. */
+    private static final Map<String, List<String>> NEXT_OF_PROGRAMME = Map.of(
+            "DRAFT", List.of("SUBMITTED", "CANCELLED"),
+            "SUBMITTED", List.of("APPROVED", "DRAFT", "CANCELLED"),
+            "APPROVED", List.of("IN_PROGRESS", "CANCELLED"),
+            "IN_PROGRESS", List.of("COMPLETED", "CANCELLED"));
+    private static final Map<String, List<String>> NEXT_OF_SESSION = Map.of(
+            "PLANNED", List.of("IN_PROGRESS", "CANCELLED"),
+            "IN_PROGRESS", List.of("REVIEW_PENDING", "CANCELLED"),
+            "REVIEW_PENDING", List.of("REPORT_APPROVED", "IN_PROGRESS"),
+            "REPORT_APPROVED", List.of("COMPLETED"));
+
+    /** What the programme's page offers this person next: approving is an approver's alone. */
+    public List<ImsNextStep> nextSteps(ProgrammeDTO programme, int principalId) {
+        return offered(NEXT_OF_PROGRAMME.getOrDefault(programme.status(), List.of()), "APPROVED", principalId);
+    }
+
+    /** What the session's page offers this person next: approving its report is an approver's alone. */
+    public List<ImsNextStep> nextSteps(SessionDTO session, int principalId) {
+        return offered(NEXT_OF_SESSION.getOrDefault(session.status(), List.of()), "REPORT_APPROVED", principalId);
+    }
+
+    private List<ImsNextStep> offered(List<String> next, String approval, int principalId) {
+        return next.stream().filter(to -> !approval.equals(to) || identityPort.hasAuthority(principalId, "IMS_AUDIT_APPROVE"))
+                .map(to -> new ImsNextStep(to, "CANCELLED".equals(to), to.equals(next.getFirst()))).toList();
+    }
+
     @Transactional
     public void transitionProgramme(String externalId, String targetStatus, String reason, int principalId) {
         ImsAuditProgramme p = requireWritableProgramme(externalId, principalId);
         String from = p.getStatus();
         String to = targetStatus.trim().toUpperCase();
-        boolean allowed = switch (from) {
-            case "DRAFT" -> to.equals("SUBMITTED") || to.equals("CANCELLED");
-            case "SUBMITTED" -> to.equals("APPROVED") || to.equals("DRAFT") || to.equals("CANCELLED");
-            case "APPROVED" -> to.equals("IN_PROGRESS") || to.equals("CANCELLED");
-            case "IN_PROGRESS" -> to.equals("COMPLETED") || to.equals("CANCELLED");
-            default -> false;
-        };
-        if (!allowed) {
+        if (!NEXT_OF_PROGRAMME.getOrDefault(from, List.of()).contains(to)) {
             throw new BusinessException("cannot transition audit programme from " + from + " to " + to);
         }
         if ("APPROVED".equals(to)) {
@@ -335,14 +390,7 @@ public class ImsAuditService {
         ImsAuditSession s = requireWritableSession(sessionExternalId, principalId);
         String from = s.getStatus();
         String to = targetStatus.trim().toUpperCase();
-        boolean allowed = switch (from) {
-            case "PLANNED" -> to.equals("IN_PROGRESS") || to.equals("CANCELLED");
-            case "IN_PROGRESS" -> to.equals("REVIEW_PENDING") || to.equals("CANCELLED");
-            case "REVIEW_PENDING" -> to.equals("REPORT_APPROVED") || to.equals("IN_PROGRESS");
-            case "REPORT_APPROVED" -> to.equals("COMPLETED");
-            default -> false;
-        };
-        if (!allowed) {
+        if (!NEXT_OF_SESSION.getOrDefault(from, List.of()).contains(to)) {
             throw new BusinessException("cannot transition audit session from " + from + " to " + to);
         }
         if ("REPORT_APPROVED".equals(to)) {

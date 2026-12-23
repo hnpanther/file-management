@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl" xmlns="http://www.w3.org/1999/xhtml" xmlns:th="http://www.thymeleaf.org">
+<body>
+<!-- What the last thing done said -->
+<th:block th:fragment="flash">
+    <div th:if="${imsSuccess != null}" class="alert alert-success" role="status" th:text="${imsSuccess}"></div>
+    <div th:if="${imsError != null}" class="alert alert-warning" role="alert" th:text="${imsError}"></div>
+</th:block>
+
+<!-- A record's state in words: kind is the bundle's prefix (state, capaState, sessionState, ...) -->
+<span th:fragment="state(kind, value)" class="badge" th:with="among=${'|' + value + '|'}"
+      th:classappend="${#strings.contains('|ACTIVE|EFFECTIVE|APPROVED|CLOSED|COMPLETED|VERIFIED|REPORT_APPROVED|PUBLISHED|', among)} ? 'badge-success'
+          : (${#strings.contains('|RETURNED|REOPENED|INEFFECTIVE|OBSOLETE|CANCELLED|REMOVED|', among)} ? 'badge-danger'
+          : (${#strings.contains('|DRAFT|PLANNED|OPEN|SUPERSEDED|SKIPPED|WAITING|REPLACED|NO_ACTION_REQUIRED|DEFERRED|RETIRED|', among)} ? '' : 'badge-progress'))"
+      th:text="${#messages.msgOrNull('ims.' + kind + '.' + value) ?: value}"></span>
+
+<!-- Shown only where a record is not for everybody -->
+<span th:fragment="level(value)" th:if="${value != null and value.name() != 'ORDINARY'}" class="badge badge-warning">
+    <i class="bi bi-lock me-1" aria-hidden="true"></i><span th:text="${#messages.msg('ims.level.' + value.name())}"></span>
+</span>
+
+<!-- The options of a select, named by the bundle -->
+<th:block th:fragment="options(kind, values, selected)">
+    <option th:each="v : ${values}" th:value="${v}" th:selected="${v == selected}" th:text="${#messages.msg('ims.' + kind + '.' + v)}"></option>
+</th:block>
+<th:block th:fragment="units(units, selected)">
+    <option th:each="u : ${units}" th:value="${u.id()}" th:selected="${selected != null and selected == u.id()}"
+            th:text="${u.name() + ' (' + u.code() + ')'}"></option>
+</th:block>
+
+<!-- One person, searched by name or personnel number on the server -->
+<select th:fragment="person(name, label, none, required)" class="form-control" th:name="${name}" th:required="${required}"
+        th:attr="aria-label=${label},data-source=@{/ims/users/search}">
+    <option value="" th:text="${none}"></option>
+</select>
+
+<!-- A list with nothing in it -->
+<div th:fragment="empty(icon, text)" class="ims-empty">
+    <i class="bi" th:classappend="${icon}" aria-hidden="true"></i>
+    <strong th:text="${text}"></strong>
+</div>
+
+<!-- Where a record stands on its way -->
+<ol th:fragment="progress(kind, status)" class="ims-steps" th:if="${!#lists.isEmpty(@imsProgress.of(kind, status))}" th:aria-label="#{ims.ui.progress}">
+    <li th:each="step : ${@imsProgress.of(kind, status)}" class="ims-step" th:classappend="${'is-' + step.mark()}"
+        th:attr="aria-current=${step.mark() == 'current' ? 'step' : null}" th:text="${#messages.msg(step.message())}"></li>
+</ol>
+
+<!-- What may be done with a record next: the way on as the main button, the others beside it, a reason asked where one is wanted -->
+<div th:fragment="next-steps(action, steps, kind, noteName)" th:if="${!#lists.isEmpty(steps)}" class="ims-next-actions">
+    <th:block th:each="s : ${steps}" th:with="label=${#messages.msg('ims.step.' + kind + '.' + s.to())}">
+        <form th:unless="${s.reason()}" th:action="${action}" method="post">
+            <input type="hidden" name="targetStatus" th:value="${s.to()}">
+            <button type="submit" class="btn btn-sm" th:classappend="${s.onward()} ? 'btn-primary' : 'btn-outline-secondary'" th:text="${label}"></button>
+        </form>
+        <details th:if="${s.reason()}" name="ims-ask" class="ims-ask">
+            <summary class="btn btn-sm btn-outline-secondary" th:text="${label}"></summary>
+            <form th:action="${action}" method="post">
+                <input type="hidden" name="targetStatus" th:value="${s.to()}">
+                <input type="text" th:name="${noteName}" required maxlength="1000" class="form-control" th:placeholder="#{ims.ui.reason}" th:aria-label="#{ims.ui.reason}">
+                <button type="submit" class="btn btn-sm btn-primary" th:text="${label}"></button>
+            </form>
+        </details>
+    </th:block>
+</div>
+
+<!-- A document linked to a record; one the reader may not see is said to be there and no more -->
+<div th:fragment="link(l)" class="flex flex-wrap items-center justify-between gap-2">
+    <div class="min-w-0">
+        <a th:if="${l.document() != null and l.document().accessible()}" th:href="@{/files/file-info/{id}(id=${l.document().fileInfoId()})}"
+           class="font-medium" th:text="${l.document().fileName() + ' (v' + l.document().version() + ')'}"></a>
+        <span th:if="${l.document() != null and !l.document().accessible() and l.document().inTrash()}" class="text-ink-500" th:text="#{ims.document.inTrash}"></span>
+        <span th:if="${l.document() != null and !l.document().accessible() and !l.document().inTrash() and l.document().fileInfoId() != null}" class="text-ink-500" th:text="#{ims.document.restricted}"></span>
+        <span th:if="${l.rawReference() != null}" th:text="${l.rawReference()}"></span>
+        <p th:if="${l.note() != null}" class="mt-1 text-xs text-ink-500" th:text="${l.note()}"></p>
+    </div>
+    <span class="badge" th:text="${#messages.msgOrNull('ims.purpose.' + l.purpose()) ?: l.purpose()}"></span>
+</div>
+
+<!-- What has happened to a record, folded away until it is wanted -->
+<details th:fragment="history(events, kind)" th:if="${!#lists.isEmpty(events)}" class="card ims-more mb-5">
+    <summary class="px-5 py-4">[[#{ims.ui.history}]]</summary>
+    <div class="overflow-x-auto border-t border-ink-100">
+        <table class="ims-table">
+            <thead><tr><th>[[#{ims.ui.when}]]</th><th>[[#{ims.ui.state}]]</th><th>[[#{ims.ui.who}]]</th><th>[[#{ims.ui.note}]]</th></tr></thead>
+            <tbody>
+            <tr th:each="ev : ${events}">
+                <td class="ims-date" dir="ltr" th:text="${@jalali.format(ev.createdAt())}"></td>
+                <td th:text="${#messages.msgOrNull('ims.' + kind + '.' + ev.toState()) ?: ev.toState()}"></td>
+                <td th:text="${ev.actorName()}"></td>
+                <td th:text="${ev.reason()}"></td>
+            </tr>
+            </tbody>
+        </table>
+    </div>
+</details>
+
+<!-- A panel's heading with its close button; the panel is the page's x-data "panel" -->
+<div th:fragment="panel-head(title, hint)" class="ims-panel-head">
+    <div>
+        <h2 th:text="${title}"></h2>
+        <p th:if="${hint != null}" th:text="${hint}"></p>
+    </div>
+    <button type="button" class="btn btn-sm btn-outline-secondary" @click="panel = ''">[[#{ims.ui.close}]]</button>
+</div>
+
+<!-- The scripts the IMS pages with forms use -->
+<th:block th:fragment="scripts">
+    <script th:src="@{/js/ims-select.js}" th:attr="data-placeholder=#{ims.ui.choose},data-none=#{ims.ui.choose.none}" defer></script>
+</th:block>
+</body>
+</html>

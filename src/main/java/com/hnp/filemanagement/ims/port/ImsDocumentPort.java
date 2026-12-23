@@ -1,6 +1,8 @@
 package com.hnp.filemanagement.ims.port;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -55,6 +57,15 @@ public interface ImsDocumentPort {
      * configured IMS root folder, IMS scope governs visibility; otherwise DMS folder access applies.
      */
     DocumentRef resolveControlledForViewer(Integer fileInfoId, Integer fileDetailsId, int principalId);
+
+    /** Which stored file is asked about: a file, one revision of it, or both. */
+    record FileKey(Integer fileInfoId, Integer fileDetailsId) {}
+
+    /** {@link #resolveControlledForViewer} for every file of a page at once: the same statements for one or for fifty. */
+    Map<FileKey, DocumentRef> resolveControlledForViewer(Collection<FileKey> files, int principalId);
+
+    /** {@link #resolveForViewer} for every file of a page at once. */
+    Map<FileKey, DocumentRef> resolveForViewer(Collection<FileKey> files, int principalId);
 
     /** Reads raw bytes of a stored revision (e.g., a {@code .docx} Word template) with read-access check. */
     byte[] readRevisionBytes(int fileDetailsId, int principalId);

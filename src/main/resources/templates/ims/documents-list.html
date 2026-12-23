@@ -3,207 +3,163 @@
       xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
 <head>
     <th:block th:replace="~{fragments.html :: head-assets}"></th:block>
-    <title th:text="#{nav.ims.documents}">اسناد کنترل‌شده</title>
+    <title th:text="#{nav.ims.documents}"></title>
 </head>
 <body>
 <div th:replace="~{navbar.html :: navbar}"></div>
-<main class="container-fluid app-content workspace-page">
-    <header class="page-header">
+<main class="container-fluid app-content workspace-page" x-data="{ panel: new URLSearchParams(location.search).get('open') || '' }">
+    <header class="ims-header">
         <div>
-            <div class="page-kicker" th:text="#{nav.section.ims}">سامانه مدیریت یکپارچه (IMS)</div>
-            <h1 th:text="#{nav.ims.documents}">فهرست اسناد کنترل‌شده (ISO 9001 §7.5)</h1>
-            <p class="page-description">صدور کد یکتا، بارگذاری مستقیم فایل پیش‌نویس در پوشه سلسله‌مراتبی واحد زیر پوشه IMS، چرخه تأیید چندمرحله‌ای، و ثبت مستقیم اسناد کدگذاری‌شدهٔ قبلی.</p>
+            <h1 th:text="#{nav.ims.documents}"></h1>
+            <p>[[#{ims.ui.documents.hint}]]</p>
         </div>
-        <div class="flex flex-wrap gap-2">
-            <a th:href="@{/ims/documents/export.xlsx(q=${q},status=${selectedStatus},unitId=${selectedUnitId},sort=${sort})}"
+        <div class="ims-actions">
+            <button sec:authorize="hasAuthority('IMS_DOCUMENT_MANAGE') || hasAuthority('IMS_DOCUMENT_SUBMIT_DRAFT') || hasAuthority('ADMIN')"
+                    type="button" class="btn btn-primary btn-sm" @click="panel = panel === 'new' ? '' : 'new'" :aria-expanded="panel === 'new'">
+                <i class="bi bi-plus-lg" aria-hidden="true"></i>[[#{ims.ui.document.new}]]</button>
+            <button sec:authorize="hasAuthority('IMS_DOCUMENT_PUBLISH') || hasAuthority('ADMIN')"
+                    type="button" class="btn btn-outline-secondary btn-sm" @click="panel = panel === 'legacy' ? '' : 'legacy'" :aria-expanded="panel === 'legacy'">
+                <i class="bi bi-file-earmark-arrow-up" aria-hidden="true"></i>[[#{ims.ui.document.legacy}]]</button>
+            <a th:href="@{/ims/documents/export.xlsx(q=${q},status=${selectedStatus},unitId=${selectedUnitId},documentType=${selectedType},sort=${sort})}"
                class="btn btn-outline-secondary btn-sm">
-                <i class="bi bi-file-earmark-excel" aria-hidden="true"></i>
-                <span th:text="#{excel.export}">خروجی اکسل</span>
-            </a>
-            <a th:href="@{/ims/approved-documents}" class="btn btn-outline-secondary btn-sm">کتابخانه اسناد مصوب</a>
+                <i class="bi bi-file-earmark-excel" aria-hidden="true"></i><span th:text="#{excel.export}"></span></a>
         </div>
     </header>
+    <th:block th:replace="~{ims/parts.html :: flash}"></th:block>
+    <div th:if="${imsRootFolderId == null}" class="alert alert-warning" role="alert" th:text="#{ims.error.imsRootFolderNotConfigured}"></div>
 
-    <div th:if="${imsSuccess != null}" class="alert alert-success" role="status" th:text="${imsSuccess}"></div>
-    <div th:if="${imsError != null}" class="alert alert-warning" role="alert" th:text="${imsError}"></div>
-    <div th:if="${imsRootFolderId == null}" class="alert alert-warning" role="alert" th:text="#{ims.error.imsRootFolderNotConfigured}">
-        پوشه اختصاصی IMS در تنظیمات عمومی تعریف نشده است؛ لطفاً با مدیر سامانه تماس بگیرید.
-    </div>
-
-    <div class="grid grid-cols-1 gap-5 lg:grid-cols-2 mb-5">
-        <!-- Create new controlled document (DRAFT) with live next-code preview & direct upload -->
-        <section sec:authorize="hasAuthority('IMS_DOCUMENT_MANAGE') || hasAuthority('IMS_DOCUMENT_SUBMIT_DRAFT') || hasAuthority('ADMIN')"
-                 class="card"
-                 x-data="{
-                    docType: 'PR',
-                    unitId: document.getElementById('new-doc-unit')?.value || '',
-                    nextCode: document.getElementById('initial-next-code')?.value || '',
-                    refreshCode() {
-                        const params = new URLSearchParams({ documentType: this.docType });
-                        if (this.unitId) params.set('ownerUnitId', this.unitId);
-                        fetch('/ims/documents/next-code?' + params.toString(), { headers: { 'Accept': 'application/json' } })
-                            .then(r => r.ok ? r.json() : null)
-                            .then(d => { if (d && d.nextCode) this.nextCode = d.nextCode; })
-                            .catch(() => {});
-                    }
-                 }">
-            <div class="card-body">
-                <input type="hidden" id="initial-next-code" th:value="${nextCodePreview}">
-                <h2 class="mb-3 text-base font-semibold">ثبت پیش‌نویس سند جدید و درخواست کدگذاری</h2>
-                <form th:action="@{/ims/documents}" method="post" enctype="multipart/form-data" class="grid grid-cols-1 gap-3 md:grid-cols-2">
-                    <div>
-                        <label class="text-xs font-medium">نوع سند</label>
-                        <select name="documentType" x-model="docType" @change="refreshCode()" class="form-control">
-                            <option value="PR">PR — روش اجرایی (Procedure)</option>
-                            <option value="WI">WI — دستورالعمل کاری (Work Instruction)</option>
-                            <option value="BL">BL — آیین‌نامه (By-Law)</option>
-                            <option value="FR">FR — فرم (Form)</option>
-                            <option value="PL">PL — خط‌مشی (Policy)</option>
-                            <option value="ST">ST — استاندارد داخلی</option>
-                        </select>
-                    </div>
-                    <div>
-                        <label class="text-xs font-medium">واحد سازمانی مالک سند</label>
-                        <select id="new-doc-unit" name="ownerUnitId" x-model="unitId" @change="refreshCode()" class="form-control">
-                            <option sec:authorize="hasAuthority('ADMIN')" value="">— کل سازمان —</option>
-                            <option sec:authorize="!hasAuthority('ADMIN')" th:if="${#lists.isEmpty(writeUnits)}" value="" disabled>واحد مجاز تعریف نشده است</option>
-                            <option th:each="u : ${writeUnits}" th:value="${u.id()}"
-                                    th:selected="${userUnitId != null and userUnitId == u.id()}"
-                                    th:text="${u.code() + ' — ' + u.name()}"></option>
-                        </select>
-                    </div>
-                    <div sec:authorize="hasAuthority('IMS_DOCUMENT_MANAGE') || hasAuthority('ADMIN')">
-                        <label class="text-xs font-medium">کد یکتای احتمالی (خالی = صدور خودکار)</label>
-                        <input type="text" name="customCode" class="form-control technical" dir="ltr"
-                               :placeholder="'پیش‌فرض خودکار: ' + nextCode">
-                        <p class="mt-1 text-[0.7rem] text-brand-700">کد احتمالی بعدی: <strong class="technical" dir="ltr" x-text="nextCode"></strong></p>
-                    </div>
-                    <div>
-                        <label class="text-xs font-medium">دوره بازنگری (ماه)</label>
-                        <input type="number" name="reviewCycleMonths" class="form-control technical" dir="ltr" value="12" min="1" max="120">
-                    </div>
-                    <div class="md:col-span-2">
-                        <label class="text-xs font-medium">عنوان سند کنترل‌شده</label>
-                        <input type="text" name="title" required class="form-control" placeholder="مثلاً دستورالعمل اجرای تعمیرات کمپرسور">
-                    </div>
-                    <div>
-                        <label class="text-xs font-medium">بارگذاری مستقیم فایل Word / PDF (ذخیره خودکار در پوشه واحد)</label>
-                        <input type="file" name="documentFile" accept=".docx,.doc,.pdf,.xlsx,.xls" class="form-control text-xs">
-                        <p class="mt-1 text-[0.7rem] text-ink-500">فایل تا زمان نافذسازی در جستجوی عمومی DMS نمایش داده نمی‌شود.</p>
-                    </div>
-                    <div>
-                        <label class="text-xs font-medium">سطح محرمانگی</label>
+    <section sec:authorize="hasAuthority('IMS_DOCUMENT_MANAGE') || hasAuthority('IMS_DOCUMENT_SUBMIT_DRAFT') || hasAuthority('ADMIN')"
+             class="ims-panel" x-show="panel === 'new'" x-cloak
+             th:attr="data-code=${nextCodePreview},data-unit=${userUnitId}"
+             x-data="{
+                docType: 'PR', unitId: $el.dataset.unit || '', nextCode: $el.dataset.code || '',
+                refreshCode() {
+                    const params = new URLSearchParams({ documentType: this.docType });
+                    if (this.unitId) params.set('ownerUnitId', this.unitId);
+                    fetch('/ims/documents/next-code?' + params, { headers: { Accept: 'application/json' } })
+                        .then(r => r.ok ? r.json() : null)
+                        .then(d => { if (d && d.nextCode) this.nextCode = d.nextCode; })
+                        .catch(() => {});
+                }
+             }">
+        <div th:replace="~{ims/parts.html :: panel-head(#{ims.ui.document.new}, #{ims.ui.document.new.hint})}"></div>
+        <form th:action="@{/ims/documents}" method="post" enctype="multipart/form-data" class="ims-form">
+            <label class="ims-field is-wide"><span class="is-required">[[#{ims.ui.title}]]</span>
+                <input type="text" name="title" required class="form-control" th:placeholder="#{ims.ui.document.title.example}"></label>
+            <label class="ims-field"><span>[[#{ims.ui.document.type}]]</span>
+                <select name="documentType" class="form-control" x-model="docType" @change="refreshCode()">
+                    <th:block th:replace="~{ims/parts.html :: options('docType', ${ {'PR','WI','BL','FR','PL','ST'} }, 'PR')}"></th:block>
+                </select></label>
+            <label class="ims-field"><span>[[#{ims.ui.unit.owner}]]</span>
+                <select name="ownerUnitId" class="form-control" @change="unitId = $event.target.value; refreshCode()">
+                    <option sec:authorize="hasAuthority('ADMIN')" value="">[[#{ims.ui.unit.all}]]</option>
+                    <option sec:authorize="!hasAuthority('ADMIN')" th:if="${#lists.isEmpty(writeUnits)}" value="" disabled>[[#{ims.ui.unit.none}]]</option>
+                    <th:block th:replace="~{ims/parts.html :: units(${writeUnits}, ${userUnitId})}"></th:block>
+                </select></label>
+            <label class="ims-field"><span>[[#{ims.ui.document.file}]]</span>
+                <input type="file" name="documentFile" accept=".docx,.doc,.pdf,.xlsx,.xls" class="form-control"></label>
+            <details class="ims-more is-wide">
+                <summary>[[#{ims.ui.more}]]</summary>
+                <div class="ims-more-body ims-form">
+                    <label sec:authorize="hasAuthority('IMS_DOCUMENT_MANAGE') || hasAuthority('ADMIN')" class="ims-field"><span>[[#{ims.ui.document.code}]]</span>
+                        <input type="text" name="customCode" class="form-control technical" dir="ltr" :placeholder="nextCode">
+                        <small>[[#{ims.ui.document.code.hint}]]</small></label>
+                    <label class="ims-field"><span>[[#{ims.ui.document.cycle}]]</span>
+                        <input type="number" name="reviewCycleMonths" class="form-control" value="12" min="1" max="120"></label>
+                    <label class="ims-field"><span>[[#{ims.ui.level}]]</span>
                         <select name="confidentiality" class="form-control">
-                            <option value="ORDINARY">عادی</option>
-                            <option value="CONFIDENTIAL">محرمانه</option>
-                            <option value="HIGHLY_CONFIDENTIAL">به‌کلی محرمانه</option>
-                        </select>
-                    </div>
-                    <div class="md:col-span-2">
-                        <button type="submit" class="btn btn-primary btn-sm" th:disabled="${imsRootFolderId == null or (#lists.isEmpty(writeUnits) and !#authorization.expression('hasAuthority(''ADMIN'')'))}">ثبت پیش‌نویس سند</button>
-                    </div>
-                </form>
+                            <th:block th:replace="~{ims/parts.html :: options('level', ${ {'ORDINARY','CONFIDENTIAL','HIGHLY_CONFIDENTIAL'} }, 'ORDINARY')}"></th:block>
+                        </select></label>
+                </div>
+            </details>
+            <div class="is-wide ims-actions">
+                <button type="submit" class="btn btn-primary" th:disabled="${imsRootFolderId == null or (#lists.isEmpty(writeUnits) and !#authorization.expression('hasAuthority(''ADMIN'')'))}">[[#{ims.ui.document.save}]]</button>
+                <span class="text-xs text-ink-500">[[#{ims.ui.document.nextCode}]]: <strong class="ims-code" x-text="nextCode"></strong></span>
             </div>
-        </section>
+        </form>
+    </section>
 
-        <!-- Direct upload of pre-coded legacy documents straight into EFFECTIVE status -->
-        <section sec:authorize="hasAuthority('IMS_DOCUMENT_PUBLISH') || hasAuthority('ADMIN')" class="card border-emerald-200">
-            <div class="card-body">
-                <h2 class="mb-1 text-base font-semibold text-emerald-900">بارگذاری مستقیم سند کدگذاری‌شدهٔ قبلی (نافذ مستقیم)</h2>
-                <p class="mb-3 text-xs text-ink-600">برای اسنادی که پیش‌تر کدگذاری و تصویب شده‌اند: کد سند و واحد مالک را مشخص کرده و فایل نهایی را مستقیماً در وضعیت نافذ (EFFECTIVE) ثبت کنید.</p>
-                <form th:action="@{/ims/documents/legacy}" method="post" enctype="multipart/form-data" class="grid grid-cols-1 gap-3 md:grid-cols-2">
-                    <div>
-                        <label class="text-xs font-medium">نوع سند</label>
-                        <select name="documentType" class="form-control">
-                            <option value="PR">PR — روش اجرایی</option>
-                            <option value="WI">WI — دستورالعمل کاری</option>
-                            <option value="BL">BL — آیین‌نامه</option>
-                            <option value="FR">FR — فرم</option>
-                            <option value="PL">PL — خط‌مشی</option>
-                            <option value="ST">ST — استاندارد داخلی</option>
-                        </select>
-                    </div>
-                    <div>
-                        <label class="text-xs font-medium">کد از پیش صادرشده</label>
-                        <input type="text" name="existingCode" required class="form-control technical" dir="ltr" placeholder="PR-MNT-014">
-                    </div>
-                    <div class="md:col-span-2">
-                        <label class="text-xs font-medium">عنوان سند</label>
-                        <input type="text" name="title" required class="form-control" placeholder="عنوان سند تصویب‌شده">
-                    </div>
-                    <div>
-                        <label class="text-xs font-medium">واحد سازمانی مالک (الزامی)</label>
-                        <select name="ownerUnitId" required class="form-control">
-                            <option value="">— انتخاب واحد —</option>
-                            <option th:each="u : ${writeUnits}" th:value="${u.id()}" th:text="${u.code() + ' — ' + u.name()}"></option>
-                        </select>
-                    </div>
-                    <div>
-                        <label class="text-xs font-medium">شماره بازنگری</label>
-                        <input type="text" name="revisionLabel" value="Rev-01" class="form-control technical" dir="ltr">
-                    </div>
-                    <div>
-                        <label class="text-xs font-medium">فایل سند نهایی (الزامی)</label>
-                        <input type="file" name="documentFile" required accept=".docx,.doc,.pdf,.xlsx,.xls" class="form-control text-xs">
-                    </div>
-                    <div>
-                        <label class="text-xs font-medium">تاریخ نفوذ (شمسی — اختیاری)</label>
-                        <th:block th:replace="~{fragments.html :: jalali-date-picker('legacy-eff', 'effectiveFrom', '')}"></th:block>
-                    </div>
-                    <div class="md:col-span-2">
-                        <button type="submit" class="btn btn-primary btn-sm" th:disabled="${imsRootFolderId == null}">ثبت مستقیم به عنوان سند نافذ (EFFECTIVE)</button>
-                    </div>
-                </form>
+    <section sec:authorize="hasAuthority('IMS_DOCUMENT_PUBLISH') || hasAuthority('ADMIN')" class="ims-panel" x-show="panel === 'legacy'" x-cloak>
+        <div th:replace="~{ims/parts.html :: panel-head(#{ims.ui.document.legacy}, #{ims.ui.document.legacy.hint})}"></div>
+        <form th:action="@{/ims/documents/legacy}" method="post" enctype="multipart/form-data" class="ims-form">
+            <label class="ims-field is-wide"><span class="is-required">[[#{ims.ui.title}]]</span><input type="text" name="title" required class="form-control"></label>
+            <label class="ims-field"><span class="is-required">[[#{ims.ui.document.code}]]</span>
+                <input type="text" name="existingCode" required class="form-control technical" dir="ltr" placeholder="PR-MNT-014"></label>
+            <label class="ims-field"><span>[[#{ims.ui.document.type}]]</span>
+                <select name="documentType" class="form-control">
+                    <th:block th:replace="~{ims/parts.html :: options('docType', ${ {'PR','WI','BL','FR','PL','ST'} }, 'PR')}"></th:block>
+                </select></label>
+            <label class="ims-field"><span class="is-required">[[#{ims.ui.unit.owner}]]</span>
+                <select name="ownerUnitId" required class="form-control">
+                    <option value="">[[#{ims.ui.choose}]]</option>
+                    <th:block th:replace="~{ims/parts.html :: units(${writeUnits}, null)}"></th:block>
+                </select></label>
+            <label class="ims-field"><span class="is-required">[[#{ims.ui.document.file}]]</span>
+                <input type="file" name="documentFile" required accept=".docx,.doc,.pdf,.xlsx,.xls" class="form-control"></label>
+            <label class="ims-field"><span>[[#{ims.ui.document.revision}]]</span>
+                <input type="text" name="revisionLabel" value="Rev-01" class="form-control technical" dir="ltr"></label>
+            <div class="ims-field"><span>[[#{ims.ui.document.effective}]]</span>
+                <th:block th:replace="~{fragments.html :: jalali-date-picker('legacy-eff', 'effectiveFrom', '')}"></th:block></div>
+            <div class="is-wide">
+                <button type="submit" class="btn btn-primary" th:disabled="${imsRootFolderId == null}">[[#{ims.ui.document.legacy.save}]]</button>
             </div>
-        </section>
-    </div>
+        </form>
+    </section>
 
-    <section class="card">
-        <div class="card-body">
-            <form th:action="@{/ims/documents}" method="get" class="mb-4 flex flex-wrap items-center gap-2">
-                <input type="search" name="q" th:value="${q}" class="form-control !max-w-xs !py-1.5 text-sm" placeholder="جستجو در کد، عنوان، واحد...">
-                <select name="unitId" class="form-control !w-44 !py-1.5 text-sm">
-                    <option value="">همه واحدها</option>
-                    <option th:each="u : ${units}" th:value="${u.id()}" th:selected="${selectedUnitId != null and selectedUnitId == u.id()}"
-                            th:text="${u.code() + ' — ' + u.name()}"></option>
-                </select>
-                <select name="status" class="form-control !w-36 !py-1.5 text-sm">
-                    <option value="">همه وضعیت‌ها</option>
-                    <option value="DRAFT" th:selected="${selectedStatus == 'DRAFT'}" th:text="#{ims.state.DRAFT}">DRAFT</option>
-                    <option value="ACTIVE" th:selected="${selectedStatus == 'ACTIVE'}" th:text="#{ims.state.ACTIVE}">ACTIVE</option>
-                    <option value="OBSOLETE" th:selected="${selectedStatus == 'OBSOLETE'}" th:text="#{ims.state.OBSOLETE}">OBSOLETE</option>
-                </select>
-                <select name="sort" data-searchable="false" class="form-control !w-36 !py-1.5 text-sm" th:aria-label="#{file.order}">
-                    <option th:each="o : ${ {'newest', 'oldest', 'code', 'title'} }" th:value="${o}" th:selected="${sort == o}"
-                            th:text="#{'ims.order.' + ${o}}">جدیدترین</option>
-                </select>
-                <button type="submit" class="btn btn-outline-secondary btn-sm">جستجو</button>
-                <a th:if="${(q != null and !q.isBlank()) or selectedUnitId != null or (selectedStatus != null and !selectedStatus.isBlank())}"
-                   th:href="@{/ims/documents}" class="btn btn-outline-secondary btn-sm">پاک‌کردن</a>
-            </form>
-
-            <p th:if="${#lists.isEmpty(documents)}" class="text-sm text-ink-500">هنوز سند کنترل‌شده‌ای ثبت نشده است.</p>
-            <div th:unless="${#lists.isEmpty(documents)}" class="overflow-x-auto">
-                <table class="table">
-                    <thead><tr><th>کد یکتا</th><th>نوع</th><th>عنوان</th><th>واحد مالک</th><th>نسخه نافذ</th><th>بازنگری بعدی</th><th>وضعیت</th></tr></thead>
-                    <tbody>
-                    <tr th:each="d : ${documents}">
-                        <td class="technical" dir="ltr"><a th:href="@{/ims/documents/{id}(id=${d.externalId()})}" class="font-semibold text-brand-700" th:text="${d.code()}"></a></td>
-                        <td class="technical text-xs" th:text="${d.documentType()}"></td>
-                        <td><a th:href="@{/ims/documents/{id}(id=${d.externalId()})}" th:text="${d.title()}"></a></td>
-                        <td th:text="${d.ownerUnitName() != null ? d.ownerUnitName() : '-'}"></td>
-                        <td class="technical" dir="ltr" th:text="${d.effectiveRevisionLabel() != null ? d.effectiveRevisionLabel() : '-'}"></td>
-                        <td class="technical text-xs" dir="ltr" th:text="${d.nextReviewDate() != null ? @jalali.format(d.nextReviewDate()) : '-'}"></td>
-                        <td><span class="badge" th:classappend="${d.status() == 'ACTIVE'} ? 'badge-success' : (${d.status() == 'OBSOLETE'} ? 'badge-danger' : '')" th:text="#{'ims.state.' + ${d.status()}}"></span></td>
-                    </tr>
-                    </tbody>
-                </table>
-            </div>
-            <th:block th:replace="~{fragments.html :: ims-pagination('/ims/documents', ${q}, ${pageSlice})}"></th:block>
+    <section class="ims-list">
+        <nav class="page-tabs" th:aria-label="#{ims.ui.state}">
+            <a class="page-tab" th:each="tab : ${ {'', 'ACTIVE', 'DRAFT', 'OBSOLETE'} }" th:with="on=${tab == selectedStatus}"
+               th:classappend="${on} ? 'is-active'" th:attr="aria-current=${on ? 'page' : null}"
+               th:href="@{/ims/documents(status=${tab},q=${q},unitId=${selectedUnitId},documentType=${selectedType},sort=${sort})}">
+                <span th:text="${tab.isEmpty()} ? #{ims.ui.all} : ${#messages.msg('ims.state.' + tab)}"></span>
+                <span class="ims-count" th:text="${tab.isEmpty() ? counts.all() : tab == 'ACTIVE' ? counts.active() : tab == 'DRAFT' ? counts.draft() : counts.obsolete()}"></span>
+            </a>
+        </nav>
+        <form th:action="@{/ims/documents}" method="get" class="ims-filter">
+            <input type="hidden" name="status" th:value="${selectedStatus}">
+            <div class="is-search"><i class="bi bi-search" aria-hidden="true"></i>
+                <input type="search" name="q" th:value="${q}" class="form-control" th:placeholder="#{ims.ui.documents.search}" th:aria-label="#{ims.ui.search}"></div>
+            <select name="documentType" class="form-control" th:aria-label="#{ims.ui.document.type}">
+                <option value="">[[#{ims.ui.document.type.all}]]</option>
+                <th:block th:replace="~{ims/parts.html :: options('docType', ${ {'PR','WI','BL','FR','PL','ST'} }, ${selectedType})}"></th:block>
+            </select>
+            <select name="unitId" class="form-control" th:aria-label="#{ims.ui.unit.owner}">
+                <option value="">[[#{ims.ui.unit.any}]]</option>
+                <th:block th:replace="~{ims/parts.html :: units(${units}, ${selectedUnitId})}"></th:block>
+            </select>
+            <select name="sort" class="form-control" th:aria-label="#{file.order}">
+                <th:block th:replace="~{ims/parts.html :: options('order', ${ {'newest','oldest','code','title'} }, ${sort})}"></th:block>
+            </select>
+            <button type="submit" class="btn btn-outline-secondary btn-sm">[[#{ims.ui.search}]]</button>
+            <a th:if="${!#strings.isEmpty(q) or selectedUnitId != null or !#strings.isEmpty(selectedType)}"
+               th:href="@{/ims/documents(status=${selectedStatus})}" class="btn btn-outline-secondary btn-sm">[[#{ims.ui.clear}]]</a>
+        </form>
+        <th:block th:if="${#lists.isEmpty(documents)}"><div th:replace="~{ims/parts.html :: empty('bi-file-earmark-text', #{ims.ui.documents.none})}"></div></th:block>
+        <div th:unless="${#lists.isEmpty(documents)}" class="overflow-x-auto">
+            <table class="ims-table">
+                <thead><tr>
+                    <th>[[#{ims.ui.document}]]</th><th class="hidden lg:table-cell">[[#{ims.ui.document.type}]]</th><th class="hidden md:table-cell">[[#{ims.ui.unit.owner}]]</th>
+                    <th class="hidden md:table-cell">[[#{ims.ui.document.inForce}]]</th><th class="hidden lg:table-cell">[[#{ims.ui.document.nextReview}]]</th><th>[[#{ims.ui.state}]]</th>
+                </tr></thead>
+                <tbody>
+                <tr th:each="d : ${documents}">
+                    <td class="is-main">
+                        <a th:href="@{/ims/documents/{id}(id=${d.externalId()})}" th:text="${d.title()}"></a>
+                        <span class="ims-code" th:text="${d.code()}"></span>
+                    </td>
+                    <td class="hidden lg:table-cell" th:text="${#messages.msgOrNull('ims.docType.' + d.documentType()) ?: d.documentType()}"></td>
+                    <td class="hidden md:table-cell" th:text="${d.ownerUnitName()} ?: #{ims.ui.unit.all}"></td>
+                    <td class="hidden md:table-cell"><span class="ims-code" th:text="${d.effectiveRevisionLabel() ?: '—'}"></span></td>
+                    <td class="hidden lg:table-cell"><span class="ims-date" dir="ltr" th:text="${d.nextReviewDate() != null ? @jalali.format(d.nextReviewDate()) : '—'}"></span></td>
+                    <td><span th:replace="~{ims/parts.html :: state('state', ${d.status()})}"></span></td>
+                </tr>
+                </tbody>
+            </table>
         </div>
+        <th:block th:replace="~{fragments.html :: ims-pagination('/ims/documents', ${q}, ${pageSlice})}"></th:block>
     </section>
 </main>
 <th:block th:replace="~{fragments.html :: scripts}"></th:block>
-<script th:src="@{/js/ims-select.js}" defer></script>
+<th:block th:replace="~{ims/parts.html :: scripts}"></th:block>
 </body>
 </html>

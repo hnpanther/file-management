@@ -10,10 +10,14 @@ import com.hnp.filemanagement.ims.capa.persistence.ImsActionCaseSourceRepository
 import com.hnp.filemanagement.ims.capa.persistence.ImsEffectivenessAssessmentRepository;
 import com.hnp.filemanagement.ims.capa.persistence.ImsRootCauseRepository;
 import com.hnp.filemanagement.ims.core.domain.ImsConfidentiality;
+import com.hnp.filemanagement.ims.core.domain.ImsNextStep;
 import com.hnp.filemanagement.ims.core.domain.ImsNumberingService;
 import com.hnp.filemanagement.ims.core.domain.ImsRecordEventService;
 import com.hnp.filemanagement.ims.core.domain.ImsScopeService;
+import com.hnp.filemanagement.ims.core.domain.ImsSearchKey;
 import com.hnp.filemanagement.ims.core.domain.OrgUnitService;
+import com.hnp.filemanagement.ims.core.persistence.ImsListQuery;
+import com.hnp.filemanagement.ims.core.web.ImsPagination.PageSlice;
 import com.hnp.filemanagement.ims.port.ImsAuditPort;
 import com.hnp.filemanagement.ims.port.ImsIdentityPort;
 import com.hnp.filemanagement.notification.domain.NotificationKind;
@@ -22,6 +26,8 @@ import com.hnp.filemanagement.shared.exception.BusinessException;
 import com.hnp.filemanagement.shared.exception.InvalidDataException;
 import com.hnp.filemanagement.shared.exception.ResourceNotFoundException;
 import com.hnp.filemanagement.shared.util.JalaliDate;
+import com.hnp.filemanagement.shared.util.SearchKey;
+import jakarta.persistence.EntityManager;
 import com.hnp.filemanagement.task.domain.WorkTaskDTO;
 import com.hnp.filemanagement.task.domain.WorkTaskPriority;
 import com.hnp.filemanagement.task.domain.WorkTaskService;
@@ -31,12 +37,15 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * ISO 9001 §10.2 Corrective Action & Improvement (CAPA) service (roadmap 8.17).
@@ -80,6 +89,7 @@ public class ImsCapaService {
                                    String decision, Integer scorePercent, String assessorName,
                                    String notes, Instant assessedAt, Instant createdAt) {}
 
+    private final EntityManager entityManager;
     private final ImsActionCaseRepository caseRepository;
     private final ImsActionCaseSourceRepository sourceRepository;
     private final ImsRootCauseRepository rootCauseRepository;
@@ -97,7 +107,8 @@ public class ImsCapaService {
     private final JalaliDate jalaliDate;
     private final Clock clock;
 
-    public ImsCapaService(ImsActionCaseRepository caseRepository,
+    public ImsCapaService(EntityManager entityManager,
+                          ImsActionCaseRepository caseRepository,
                           ImsActionCaseSourceRepository sourceRepository,
                           ImsRootCauseRepository rootCauseRepository,
                           ImsEffectivenessAssessmentRepository effectivenessRepository,
@@ -113,6 +124,7 @@ public class ImsCapaService {
                           ImsProperties properties,
                           JalaliDate jalaliDate,
                           Clock clock) {
+        this.entityManager = entityManager;
         this.caseRepository = caseRepository;
         this.sourceRepository = sourceRepository;
         this.rootCauseRepository = rootCauseRepository;
@@ -131,15 +143,119 @@ public class ImsCapaService {
         this.clock = clock;
     }
 
-    public List<ActionCaseDTO> listVisible(int principalId) {
-        Map<Integer, OrgUnitService.OrgUnitDTO> units = orgUnitService.mapAll();
-        ImsScopeService.ReadScope scope = scopeService.readScope(principalId, units.values());
-        List<ImsActionCase> rows = caseRepository.findAllByOrderByCreatedAtDescIdDesc().stream()
-                .filter(c -> scope.allows(c.getOwnerUnitId(), c.getConfidentiality(), isCaseParticipant(c, principalId)))
-                .toList();
+    /** What the list of cases is narrowed to: by its search box, by {@link View}, and by an owner unit. */
+    public record Filter(String q, View view, Integer unitId) {
+        public static final Filter NONE = new Filter(null, View.ALL, null);
+    }
+
+    /** The parts of the list a person looks for: what is still to be done, what is late, what is finished. */
+    public enum View {
+        ALL("TRUE"),
+        OPEN("r.status NOT IN ('CLOSED', 'NO_ACTION_REQUIRED')"),
+        OVERDUE(OPEN.condition + " AND r.due_date < :today"),
+        CLOSED("r.status IN ('CLOSED', 'NO_ACTION_REQUIRED')");
+
+        private final String condition;
+
+        View(String condition) {
+            this.condition = condition;
+        }
+
+        public String key() {
+            return name().toLowerCase(Locale.ROOT);
+        }
+
+        /** The one named; every case for none, or for one nobody knows. */
+        public static View of(String key) {
+            for (View view : values()) {
+                if (view.name().equalsIgnoreCase(key == null ? "" : key.trim())) {
+                    return view;
+                }
+            }
+            return ALL;
+        }
+    }
+
+    /** How many cases answer the filter in each view, whichever is being shown. */
+    public record Counts(long all, long open, long overdue, long closed) {
+        long of(View view) {
+            return switch (view) {
+                case ALL -> all;
+                case OPEN -> open;
+                case OVERDUE -> overdue;
+                case CLOSED -> closed;
+            };
+        }
+    }
+
+    public record CasePage(PageSlice<ActionCaseDTO> slice, Counts counts) {}
+
+    private static final Map<String, Collection<String>> CODES = Map.of(
+            "case_type", List.of("NONCONFORMITY", "IMPROVEMENT"),
+            "status", List.of("DRAFT", "SUBMITTED", "UNDER_REVIEW", "ACTION_REQUIRED", "DEFERRED", "NO_ACTION_REQUIRED",
+                    "IN_PROGRESS", "PENDING_VERIFICATION", "PENDING_EFFECTIVENESS", "CLOSED", "REOPENED"));
+
+    private static final String NEWEST = "r.created_at DESC, r.id DESC";
+
+    /** The cases a person may see, the newest first, a page at a time (roadmap 8.24). */
+    public CasePage page(int principalId, Filter filter, int page, int size) {
+        var units = orgUnitService.mapAll();
+        Counts counts = counts(principalId, filter, units);
+        var slice = in(filter.view(), visible(principalId, filter, units))
+                .page(NEWEST, page, size, counts.of(filter.view()));
+        return new CasePage(slice.with(shown(slice.items(), units)), counts);
+    }
+
+    /** Every case the filter finds - for an export. */
+    public List<ActionCaseDTO> listVisible(int principalId, Filter filter) {
+        var units = orgUnitService.mapAll();
+        return shown(in(filter.view(), visible(principalId, filter, units)).all(NEWEST), units);
+    }
+
+    public Counts counts(int principalId, Filter filter) {
+        return counts(principalId, filter, orgUnitService.mapAll());
+    }
+
+    private Counts counts(int principalId, Filter filter, Map<Integer, OrgUnitService.OrgUnitDTO> units) {
+        Object[] row = visible(principalId, filter, units).with("today", today()).figures(Stream.of(View.values())
+                .map(view -> "count(*) FILTER (WHERE " + view.condition + ")").collect(Collectors.joining(", ")));
+        return new Counts(((Number) row[0]).longValue(), ((Number) row[1]).longValue(),
+                ((Number) row[2]).longValue(), ((Number) row[3]).longValue());
+    }
+
+    private ImsListQuery<ImsActionCase> visible(int principalId, Filter filter,
+                                                Map<Integer, OrgUnitService.OrgUnitDTO> units) {
+        var query = new ImsListQuery<>(entityManager, ImsActionCase.class, "ims_action_case r")
+                .readableBy(scopeService.readScope(principalId, units.values()),
+                        "r.owner_user_id = " + principalId + " OR r.created_by_user_id = " + principalId);
+        if (filter.unitId() != null) {
+            query.where("r.owner_unit_id = :unitId", "unitId", filter.unitId());
+        }
+        Integer[] owners = ownersNamed(SearchKey.forSearch(filter.q()));
+        if (owners.length > 0) {
+            query.with("owners", owners);
+        }
+        return query.search(filter.q(), units.values(), CODES, owners.length == 0 ? null : "r.owner_user_id = ANY(:owners)");
+    }
+
+    private ImsListQuery<ImsActionCase> in(View view, ImsListQuery<ImsActionCase> query) {
+        return view == View.OVERDUE ? query.where(view.condition, "today", today()) : query.where(view.condition);
+    }
+
+    private LocalDate today() {
+        return LocalDate.ofInstant(Instant.now(clock), clock.getZone());
+    }
+
+    private Integer[] ownersNamed(String term) {
+        return term.isEmpty() ? new Integer[0]
+                : ImsListQuery.ints(identityPort.findUsersById(caseRepository.findOwnerIds()).values().stream()
+                .filter(user -> ImsSearchKey.matches(term, user.displayLabel())).map(ImsIdentityPort.UserSummary::id).toList());
+    }
+
+    private List<ActionCaseDTO> shown(List<ImsActionCase> rows, Map<Integer, OrgUnitService.OrgUnitDTO> units) {
         Map<Integer, ImsIdentityPort.UserSummary> users = identityPort.findUsersById(
                 rows.stream().map(ImsActionCase::getOwnerUserId).collect(Collectors.toSet()));
-        LocalDate today = LocalDate.ofInstant(Instant.now(clock), clock.getZone());
+        LocalDate today = today();
         return rows.stream().map(c -> toDto(c, units, users, today)).toList();
     }
 
@@ -288,6 +404,35 @@ public class ImsCapaService {
         return created;
     }
 
+    /** Where a case may go from each state, the usual way on first. */
+    private static final Map<String, List<String>> NEXT = Map.of(
+            "DRAFT", List.of("SUBMITTED", "ACTION_REQUIRED"),
+            "SUBMITTED", List.of("UNDER_REVIEW", "ACTION_REQUIRED"),
+            "UNDER_REVIEW", List.of("ACTION_REQUIRED", "DEFERRED", "NO_ACTION_REQUIRED"),
+            "ACTION_REQUIRED", List.of("IN_PROGRESS"),
+            "IN_PROGRESS", List.of("PENDING_VERIFICATION"),
+            "PENDING_VERIFICATION", List.of("PENDING_EFFECTIVENESS", "IN_PROGRESS"),
+            "PENDING_EFFECTIVENESS", List.of("CLOSED", "REOPENED"),
+            "REOPENED", List.of("IN_PROGRESS", "ACTION_REQUIRED"),
+            "CLOSED", List.of("REOPENED"));
+    private static final Set<String> WITH_REASON = Set.of("DEFERRED", "NO_ACTION_REQUIRED", "REOPENED");
+
+    /**
+     * What the case's page offers next. Closing one is not among it: an assessment of its effectiveness does that,
+     * and the page asks for one. Nor is ending a nonconformity without an action, which is refused.
+     */
+    public List<ImsNextStep> nextSteps(ActionCaseDTO c) {
+        List<String> next = NEXT.getOrDefault(c.status(), List.of()).stream().filter(to -> !"CLOSED".equals(to))
+                .filter(to -> !("NO_ACTION_REQUIRED".equals(to) && "NONCONFORMITY".equals(c.caseType()))).toList();
+        return next.stream().map(to -> new ImsNextStep(to, WITH_REASON.contains(to),
+                to.equals(next.getFirst()) && !WITH_REASON.contains(to))).toList();
+    }
+
+    /** Whether the case has come as far as an assessment of its effectiveness. */
+    public boolean isAssessable(ActionCaseDTO c) {
+        return ASSESSABLE.contains(c.status());
+    }
+
     @Transactional
     public void transition(String caseExternalId, String targetStatus, String note, int principalId) {
         ImsActionCase c = requireWritableCase(caseExternalId, principalId);
@@ -298,24 +443,11 @@ public class ImsCapaService {
         if ("NO_ACTION_REQUIRED".equals(to) && "NONCONFORMITY".equals(c.getCaseType())) {
             throw new BusinessException("a nonconformity cannot be closed with NO_ACTION_REQUIRED");
         }
-        if (("DEFERRED".equals(to) || "NO_ACTION_REQUIRED".equals(to) || "REOPENED".equals(to))
-                && (note == null || note.isBlank())) {
+        if (WITH_REASON.contains(to) && (note == null || note.isBlank())) {
             throw new InvalidDataException("a reason is required for this transition", "ims.error.reasonRequired");
         }
 
-        boolean allowed = switch (from) {
-            case "DRAFT" -> to.equals("SUBMITTED") || to.equals("ACTION_REQUIRED");
-            case "SUBMITTED" -> to.equals("UNDER_REVIEW") || to.equals("ACTION_REQUIRED");
-            case "UNDER_REVIEW" -> Set.of("ACTION_REQUIRED", "DEFERRED", "NO_ACTION_REQUIRED").contains(to);
-            case "ACTION_REQUIRED" -> to.equals("IN_PROGRESS");
-            case "IN_PROGRESS" -> to.equals("PENDING_VERIFICATION");
-            case "PENDING_VERIFICATION" -> to.equals("PENDING_EFFECTIVENESS") || to.equals("IN_PROGRESS");
-            case "PENDING_EFFECTIVENESS" -> to.equals("CLOSED") || to.equals("REOPENED");
-            case "REOPENED" -> to.equals("ACTION_REQUIRED") || to.equals("IN_PROGRESS");
-            case "CLOSED" -> to.equals("REOPENED");
-            default -> false;
-        };
-        if (!allowed) {
+        if (!NEXT.getOrDefault(from, List.of()).contains(to)) {
             throw new BusinessException("cannot transition CAPA case from " + from + " to " + to);
         }
 
@@ -388,7 +520,8 @@ public class ImsCapaService {
         }
         WorkTaskDTO task = workTaskService.createTask(
                 SUBJECT_TYPE, c.getId(), c.getOwnerUnitId(), "CAPA_ACTION",
-                title, description, assigneeUserId, verifierUserId, priority, dueAt,
+                // Nobody named is the case's owner: a task of nobody would be in no inbox.
+                title, description, assigneeUserId != null ? assigneeUserId : c.getOwnerUserId(), verifierUserId, priority, dueAt,
                 "/ims/capa/" + c.getExternalId(), principalId);
         if ("DRAFT".equals(c.getStatus()) || "ACTION_REQUIRED".equals(c.getStatus()) || "REOPENED".equals(c.getStatus())) {
             String from = c.getStatus();

@@ -93,6 +93,10 @@ public interface FileInfoRepository extends JpaRepository<FileInfo, Integer> {
             """)
     Optional<FileInfo> findByIdWithFolderAndCreator(@Param("id") int id);
 
+    /** The files of a page, each with its folder - what its reader's access and its place are read from. */
+    @Query("SELECT f FROM FileInfo f JOIN FETCH f.createdBy JOIN FETCH f.folder WHERE f.id IN :ids")
+    List<FileInfo> findByIdsWithFolderAndCreator(@Param("ids") Collection<Integer> ids);
+
     /** The file with this name in this folder, with its revisions; the name compared without case. */
     @Query("""
             SELECT DISTINCT f FROM FileInfo f
