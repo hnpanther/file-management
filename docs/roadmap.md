@@ -16,7 +16,7 @@ working, and to depend only on what came before.
 | 5 | Folder tree: read-only view, then drag-and-drop | 3, 4 | view **done**; the move it needs **done** (7.2 step 5d, 1.4.0); the drag handlers are what is left |
 | 6 | Two-tier authorization: endpoint permissions + inherited folder access | 5.1 | **done**; enforcement switched on per installation, after the grants exist |
 | 7 | Nested folders replace the taxonomy; the four levels become tags | 6 | **done** (`V2.8` 1.3.0, `V2.9` 1.4.0): the taxonomy is gone, the folder is the structure at any depth up to a limit, and it is created, renamed, moved and deleted from the explorer |
-| 8 | IMS: controlled documents, a form builder and approval workflow; widened 2026-12-17 by the IMS specification to audit and corrective action (CAPA) first, then processes, indicators, risks, change and compliance | 7, 13.3 | planned: the gap analysis and the order written (8.11 - 8.23), the owner's decisions wanted first (8.21) |
+| 8 | IMS: controlled documents, a form builder and approval workflow; numbering, approval, the inbox and the form templates. Audit and corrective action, added by the specification of 2026-12-17, were built and **taken out again on 2026-12-24** ([8.25](#825-the-ims-keeps-the-documents-and-their-approval--done-2026-12-24)) | 7, 13.3 | done, not yet deployed |
 | 9 | API keys, an S3-style API v2, Actuator and OpenAPI | 6 | **done** |
 | 10 | After 1.4.0: sharded storage, download from the explorer, recursive delete, `Profiles` with a quota, share links | 7, 9 | **done** (1.5.0) |
 | 11 | Searching the contents of files: text from documents, OCR of scans and images, drawings and diagrams | 4 (for the backfill) | planned |
@@ -72,18 +72,18 @@ the IMS streams and the temporary disk is watched (done 2026-12-23); what is lef
 add it - **done since, on 2026-12-24** ([11.7](#what-the-search-still-misses--117-done-2026-12-24)), and whether to grow towards
 managing content ([Phase 15](#phase-15--towards-managing-content-not-only-files--an-idea-assessed-2026-12-22-not-decided-not-started)).
 
-**High priority, set by the owner on 2026-12-24, not started**: **the Persian OCR model chosen in `deploy/tika/.env`, and a health
-check of the model's file itself** ([11.8](#reading-better--118-assessed-2026-12-24-not-started), step 2). Small, and it goes before the other
-steps of 11.8: today nothing says which model a host reads with, and an empty or broken model file is not noticed - every
-scan is then stored as Latin noise, with no error.
+**Done on 2026-12-24**, the owner's priority of that day: **the Persian OCR model chosen in `deploy/tika/.env`, and the model's file itself
+checked** ([11.8](#reading-better--118-assessed-2026-12-24-step-2-done), step 2). Not yet on the production host.
 
 **Assessed on 2026-12-24**, no code and no release assigned: reading the text of documents better
-([11.8](#reading-better--118-assessed-2026-12-24-not-started)), and whether it is a good source for a chat over the documents
+([11.8](#reading-better--118-assessed-2026-12-24-step-2-done)), and whether it is a good source for a chat over the documents
 ([Phase 16](#phase-16--a-chat-over-the-documents-rag--assessed-2026-12-24-not-decided-not-started)).
 
-**Planned on 2026-12-17**, two requests written up, no code: **the IMS specification** - audit and corrective
-action first, linked to the documents stored here, then the rest of an integrated management system - as Phase 8
-widened, with a gap analysis from the code and an order ([8.11 - 8.23](#811-the-ims-specification-of-2026-12-17));
+**Done on 2026-12-24**, to be released with the rest: **who may see a file**
+([13.25](#1325-who-may-see-a-file-the-list-of-who-reaches-it-and-files-and-folders-given-to-chosen-readers--done-2026-12-24)) - a file or a folder given to chosen people, roles and units, on the web, the drive, in the search and over API v1, and "who has
+access" on both; and **the IMS cut down to its documents and their approval** ([8.25](#825-the-ims-keeps-the-documents-and-their-approval--done-2026-12-24)).
+
+**Planned on 2026-12-17**: **the IMS specification** (built in part, and cut down again: 8.25);
 and **spreadsheets handed to n8n** - an upload that starts a workflow and gets its outcome back - mostly
 configuration on 2.19.0's webhooks
 ([13.20](#1320-spreadsheets-handed-to-n8n-an-upload-starts-a-workflow-its-result-comes-back--planned-2026-12-17)).
@@ -325,9 +325,8 @@ wrong has one cause:
 5. **Phase 13 - what a store of documents is expected to have** ([the assessment](#phase-13--before-ims-what-a-store-of-documents-is-expected-to-have-assessed-2026-10-15),
    2026-10-15): a recycle bin first, a backup proven by a restore, then notifications and check-out - which
    Phase 8 stands on - Office documents seen in the browser, a virus scan, a report of access, monitoring.
-6. **Phase 8 - IMS**, as widened on 2026-12-17 ([8.11 - 8.23](#811-the-ims-specification-of-2026-12-17)): the
-   owner's decisions first (8.21), then a foundation that builds 13.3 with it (8.15), audit and CAPA (8.16, 8.17),
-   the legacy report (8.18), a pilot; controlled documents (8.19, with 13.5) after them.
+6. **Phase 8 - IMS**: the documents and their approval are built; what is left is its release and first use. Audit and corrective action were
+   taken out on 2026-12-24 ([8.25](#825-the-ims-keeps-the-documents-and-their-approval--done-2026-12-24)).
    Beside it and independent of it, **spreadsheets handed to n8n**
    ([13.20](#1320-spreadsheets-handed-to-n8n-an-upload-starts-a-workflow-its-result-comes-back--planned-2026-12-17)):
    configuration on 2.19.0 first, a release only for what its pilot shows is missing.
@@ -2294,6 +2293,8 @@ Built once, before audit; the tasks and the notifications are used later by 8.6'
 
 ### 8.16 Audit (IMS-2)
 
+> **Withdrawn on 2026-12-24** ([8.25](#825-the-ims-keeps-the-documents-and-their-approval--done-2026-12-24)).
+
 * **The records**: `ims_audit_programme` (code, Jalali year, type `INTERNAL` / `EXTERNAL`, scope, objectives, planned
   range, coordinator, status `DRAFT` → `SUBMITTED` → `APPROVED` → `IN_PROGRESS` → `COMPLETED`, or `CANCELLED`, a
   revision for an approved change) with its units, processes and standard editions; `ims_audit_session` (programme,
@@ -2328,6 +2329,8 @@ Built once, before audit; the tasks and the notifications are used later by 8.6'
 
 ### 8.17 Corrective action and improvement - CAPA (IMS-3)
 
+> **Withdrawn on 2026-12-24** ([8.25](#825-the-ims-keeps-the-documents-and-their-approval--done-2026-12-24)).
+
 * **The case**: `ims_action_case` (code, type `NONCONFORMITY` / `IMPROVEMENT` / ..., severity `MAJ` / `MIN`,
   priority, owner unit and person, the problem, the immediate correction, the review's decision and its reason,
   whether MOC is required, the effectiveness criteria, status, `version`); `ims_action_case_source` (case, source
@@ -2359,6 +2362,8 @@ Built once, before audit; the tasks and the notifications are used later by 8.6'
 in one go (the specification's Phase 2 exit).
 
 ### 8.18 The legacy report imported (IMS-4)
+
+> **Withdrawn on 2026-12-24** ([8.25](#825-the-ims-keeps-the-documents-and-their-approval--done-2026-12-24)).
 
 **Inside the application, never through n8n (13.20)**: the specification asks for the source kept with its hash, a
 dry run, a person's mapping and approval, and provenance per row (SRS §21.1) - an import is a record of its own here,
@@ -2398,6 +2403,8 @@ not a workflow somewhere else.
 * Then 8.10's steps 2 - 4: the form builder, 8.6's editable approval, the other document types.
 
 ### 8.20 After the first releases (IMS-6 and on)
+
+> **Withdrawn on 2026-12-24** ([8.25](#825-the-ims-keeps-the-documents-and-their-approval--done-2026-12-24)).
 
 Each is its own release, in the owner's order, and each **reuses** 8.15 - its cases are `ims_action_case`s, its
 tasks `work_task`s, its documents links, its history `ims_record_event`; none brings an inbox or a store of its own.
@@ -2533,6 +2540,22 @@ matched in the query by path, never as a list of ids that grows (issue 114). The
 * the Excel exports go through the same queries: every row, the same scope and filters, and no page.
 
 ---
+
+### 8.25 The IMS keeps the documents and their approval — **done 2026-12-24**
+
+**Asked by the owner**: the module is to number the organisation's documents and take them through their approval, and the rest is to go. It had never been
+deployed, so nothing was in use.
+
+| Gone | Stays |
+|---|---|
+| Audits: programmes, sessions, findings, evidence, frozen reports (8.16) | The register of controlled documents, their codes and revisions |
+| Corrective action (CAPA): cases, root causes, verification, effectiveness (8.17) | The approval in stages, the return for correction, the signatures on the Word copy, the publication |
+| Standards, editions and clauses; lookups; holidays | The units, their members and their roles' grants; the confidentiality |
+| Tasks that stood by themselves, their deadline extensions and delegations; links to evidence | The inbox, for what waits in the approval of a document |
+| Their permissions, messages, pages, tests and tables (`V3.39`) | The form builder and the Word templates - not asked about either way |
+
+So **8.16, 8.17, 8.18 and 8.20 are withdrawn**, and 8.12 - 8.14, 8.21 and 8.23 as far as they speak of them; they stay above as the record of what was thought.
+The code as it was is at the commit `b89df78`.
 
 ## Phase 9 — API keys and an S3-style API v2
 
@@ -4210,7 +4233,7 @@ number of statements whatever the reader's grants (`ListQueryCountTest`).
 | 11.5 | **Drawings and diagrams**: first a sample of real drawings - which fonts their Persian is in (the SHX question); then DXF read directly, DWG through the converter, a mapping for each Persian SHX font found; Visio (`vsdx`, `vsd`) checked on real files | none | 11.2 |
 | 11.6 | **Only if needed**: OpenSearch behind `ContentSearch` - stems, typo tolerance, better ranking | none | 11.2 |
 | 11.7 | **Finding what is there** (**done 2026-12-24**): words anywhere in the file and its name in one box; the half-space, plural endings, `ۀ`/`ة`; "did you mean"; no ranking where the order is a date - all in PostgreSQL ("What the search still misses") | part 2: the folded text written again; part 3: a table of words | 11.2 |
-| 11.8 | **Reading better** (assessed 2026-12-24, not started): headings and tables of Word, Excel and PowerPoint kept; the Persian model chosen in `deploy/tika/.env`; the newer Persian OCR engines measured on our own pages, and taken only if clearly better ("Reading better") | part 1: a column on `file_content_page` | 11.2 |
+| 11.8 | **Reading better** (assessed 2026-12-24; the choice of the Persian model done that day, the rest not started): headings and tables of Word, Excel and PowerPoint kept; the Persian model chosen in `deploy/tika/.env`; the newer Persian OCR engines measured on our own pages, and taken only if clearly better ("Reading better") | part 1: a column on `file_content_page` | 11.2 |
 
 11.1 and 11.2 ship together - the first useful release: the settings, the tables, the workers in both
 lanes, text documents and OCR, the search with its pages on the web and on API v1, behind the
@@ -4344,7 +4367,7 @@ what failed.
 Ask again if they are not enough, or if the archive grows past a few million pages. Each step gets its cases in
 `ContentSearchTest` and `ContentSearchScaleTest`, and keeps the reader's scope in the query, before any bound.
 
-### Reading better — 11.8, assessed 2026-12-24, **not started**
+### Reading better — 11.8, assessed 2026-12-24, **step 2 done**
 
 Asked by the owner: what production has read so far aside, should the way text is extracted be improved, how, at what cost, and
 is it the right thing to do? **Yes, in two places; not by replacing the whole of it, and not with a GPU now.** A search forgives
@@ -4360,40 +4383,23 @@ wrong answer.
 | A printed scan | about nine words of ten, 4.5-5.5 s a page on 2 CPUs |
 | Handwriting | not at all |
 
-**The steps** - step 2 first, as the owner decided on 2026-12-24; then in this order:
+**The steps** - step 2 is done, first as the owner decided; the others in this order:
 
 1. **Keep the structure of Word, Excel and PowerPoint.** Where Tika's XHTML has headings (`h1`-`h6`), tables, rows and cells, write them as
    Markdown into a column of its own, beside `text`. `text`, `search_text` and the snippets stay as they are, so the search does not
    change. First see on real files what Tika gives for each kind - a presentation's titles, merged cells. New files only; reading an older
    Office file again needs no OCR, and is a choice made later. **Not in it**: the tables of a PDF, which Tika gives as lines of text.
    *Cost*: code only. Of these steps it is worth the most to a chat, for the least.
-2. **Choose the Persian model in `.env`** - **high priority, the first to be done.** `tessdata_best` read 3-4 points more real words on two of three scans, for about 30% more time
-   ([the measurements](../deploy/tika/README.md#the-two-persian-models-and-fas-alone-measured)), yet it is a commented line in
-   `compose.yaml`: nobody sees which model a host runs. A variable names a directory holding the model instead:
+2. **Choose the Persian model in `.env`** - **done 2026-12-24.** `TIKA_FAS_MODEL` in `deploy/tika/.env` is `standard` or `best`, and names the
+   directory `tessdata/<model>/` that `compose.yaml` binds read-only; `ocr.json` stays as it is. `start-ocr.sh` checks the model's SHA-256
+   against `models.sha256` before Tika starts, so an empty, a cut-off or an unknown file **stops the container and says which**, where before it
+   read every scan as Latin noise with no error. A change takes `docker compose up -d tika-ocr`, and touches only what is read after it.
+   How to switch, and how to add a model of one's own: [the README](../deploy/tika/README.md).
 
-   ```yaml
-   # .env: TIKA_FAS_MODEL=best        ->  tessdata/best/fas.traineddata
-   - type: bind
-     source: ./tessdata/${TIKA_FAS_MODEL:-standard}/fas.traineddata
-     target: /usr/share/tesseract-ocr/5/tessdata/fas.traineddata
-     read_only: true
-     bind: { create_host_path: false }    # a name with no model is refused at the start
-   ```
-
-   `ocr.json` stays as it is (`fas+eng`): the file keeps its name inside the container, whichever model it is. With it: both models
-   put in place by a script that checks their SHA-256. A change takes `docker compose up -d tika-ocr`, and touches only what is read
-   after it. *Cost*: small.
-
-   **Tried on 2026-12-24**, on a throw-away Tika and a drawn image of three lines (Docker Desktop on Windows):
-
-   * With `best` in `.env`, a line of Persian with an amount and `PR-MNT-014` was read right, through Tika.
-   * A name with no model: the container did not start. Docker Desktop made an empty directory of that name on the host all the same, to be
-     deleted by hand; a Linux host is still to be tried.
-   * **A model file that was empty stopped nothing**: Tika answered, and the Persian came out as Latin noise (`jg .wyroS Slrosi`). So the
-     healthcheck has to check the file itself, its SHA-256 or at least its size: by its name it looks as it should.
-   * Of the three lines only the last came back, with either file. Whether that is this sparse drawing or how the page is cut up
-     (`pageSegMode` 1) is to be seen on real pages, in step 3.
-   * **Not tried**: the standard model chosen this way - the empty file was in its place, a mistake of the trial.
+   *Measured* on one drawn, noisy page of 144 words: `standard` 133 right in 13.1 s, `best` 126 in 13.8 s. One drawn page decides nothing;
+   on real scans `best` read 3-4 points more, for about 30% more time ([the measurements](../deploy/tika/README.md#the-two-persian-models-and-fas-alone-measured)).
+   So `standard` stays the default until step 3 measures production's own pages. `PersianModelChoiceTest` starts the real container with
+   each model, and with a missing, an empty, a cut-off and an unknown one.
 
    **It chooses among models of Tesseract's own format only**; the engines of step 3 are programs of their own.
 3. **Measure the newer Persian engines, then decide.** Two run on a CPU, inside the organisation, under Apache-2.0:
@@ -5129,6 +5135,7 @@ needs underneath it, and are cheaper built first than inside it.
 | 13.20 | **Generic folder-to-webhook file push & per-file JSON response**: any file type (Excel, PDF, Word, etc.) uploaded into a watched folder is asynchronously posted as `multipart/form-data` to the configured webhook URL and the returned JSON response is saved directly on the file — **written** (`V3.30`, `/settings/folder-webhooks`, JSON viewer & Retry on file detail page) | asked for (2026-12-17); generalized to all file types with arbitrary JSON response storage | `folder_webhook_rule`, `file_webhook_response` (`V3.30`) | a day, then 3-4 + 2-3 days |
 | 13.23 | **Other ways to sign in, chosen by configuration**: a one-time code (OTP) and/or the organisation's own sign-in (OIDC) (below) - asked 2026-12-22, **not started** | today a password is the only proof, the local one or Active Directory's | to be decided with it (below) | after its questions are answered |
 | 13.24 | **The CSP header on every page** (below) - asked 2026-12-22, **to be looked into, not started** | only the inline file previews send one; a page has nothing behind its escaping if a script gets in | none | the review 1 day; the pages after it |
+| 13.25 | **Who may see a file**: "who has access" on every folder and file; a file or a folder given to chosen people, roles or units, on the web, the drive, in the search and over API v1, in its real place — **done** (`V3.40`, `V3.41`, below) | a letter arrives for a few people, wherever it is filed; access was a folder's only | `access_share` | asked and built 2026-12-24 |
 
 **The proposed order**: 13.1 (the most risk removed for the least work), 13.2 with the rest of Phase 4,
 then 13.3 and 13.4 (Phase 8 stands on them), 13.9 and 13.6 (both the queue-and-worker shape the
@@ -6020,6 +6027,60 @@ What stands in the way, counted on 2026-12-22: scripts written in the page in 12
 3. The scripts out of the pages, or a nonce on each; the `on...` attributes turned into listeners; then Alpine's CSP build.
 4. `script-src 'self'` enforced, with the PDF and image previews, the explorer and the IMS forms tried in a browser.
 
+### 13.25 Who may see a file: the list of who reaches it, and files and folders given to chosen readers — **done 2026-12-24**
+
+**Asked by the owner.** A document arrives from a company and is filed under that company, here and in the ERP. Who may see it? Those it is
+addressed to - and which unit that is cannot be told from where it is filed. The same may be wanted of any file or folder. And of any of
+them: which people, groups and units have access?
+
+**What belongs here and what does not.** Who may see the document is this application's. The course of a letter - its registration number, its referrals and
+answers - is the ERP's or the office automation's, and is not built here.
+
+**What it does, and its rules**, are in [access.md](access.md#one-file-or-folder-given-to-somebody); what a client calls in
+[api-v1.md](api-v1.md#access-given-to-people).
+
+**Decided with the owner:**
+
+| Question | Decision |
+|---|---|
+| Where what is given appears | **in its real place**, web and drive alike: the folders above it by name only, and in its folder that file alone. The names of those folders are seen - the price of it: where a folder's name is itself a secret, a file is not given from there |
+| The network drive | the same as the web |
+| The APIs | **access is given and taken back over v1 too** (asked while it was built; the plan had left it out). A key itself still reaches the folders it was granted and nothing else, on v1, v2 and S3 |
+| A folder as well as a file | yes, with everything below it, for reading |
+
+**As built, and where it differs from the plan:**
+
+* **One table for files and folders**, `access_share` (`V3.40`), not `file_recipient` for files only.
+* **A folder given is one more row of `GrantedFolderPath`**, so the searches, the lists, the reports and the drive answer it as they answer a role's grant. **A file given is
+  a check of its own** (`requireOpenAccess`), called by name where a reading is meant; `requireReadAccess` was not widened, so what was forgotten stays closed.
+* **The three planned steps came together**: found by the file list, the explorer, the tree, the content and metadata searches from the first day. `FolderReadScope.shares`
+  and `files` say whether the reader has any; for everybody else each statement is, to the letter, what it was.
+* **A person's own switch on each key** (`V3.41`): every v1 key holds the same fixed permissions, so without it each key made to file documents could also open them to anybody.
+* **"Who has access" and the access report read one set of statements** (`AccessGrantReader`), and the report's reasons moved from Java to `messages.properties` with it.
+
+**Measured** (`AccessShareScaleTest`, 100,000 files with a page of text each in 2,000 folders, milliseconds, 2026-12-24 on a developer's machine that was running
+other things as well):
+
+| | all of it, by a folder grant | nothing given | 100 files given | 5,000 | 20,000 | 20,000 to a role of 5,001 people |
+|---|---|---|---|---|---|---|
+| The file list | 235 | 9 | 83 | 197 | 223 | 260 |
+| The file list, searched | 231 | 10 | 80 | 241 | 282 | 257 |
+| The explorer's search | 108 | 14 | 74 | 210 | 221 | 230 |
+| The explorer, a folder of 2,000 folders | 72 | - | 48 | 131 | 117 | 114 |
+| The content search, a word on every page | 681 | 18 | 366 | 614 | 827 | 819 |
+| The content search, a rare word | 713 | 14 | 115 | 284 | 300 | 237 |
+| Shared with me | 5 | 5 | 15 | 70 | 138 | 138 |
+
+"Who has access" to a file given to that role: 40 ms. The measuring found two faults that no other test showed, both mended: *a grant or a file given* written with an `OR`
+read every grant again for each file (over eight seconds for a person given a hundred files), and is a union of ids now; and the planner took the files given for folders given,
+and spent seconds compiling the statement (five seconds at 20,000), until each join said which of the two it wants.
+
+**What stays true of it**: taken back is at once on the server; a copy already downloaded, or kept by Windows' own cache, is not taken back.
+
+**Not in it**: hiding a file from who reads its folder (a deny - it would change the rule everything else stands on), write access to a single file, and recipients outside the
+organisation (they have no account; a share link is for them). Whether the ERP or the office automation holds a letter's recipients is still to be found out:
+whichever does calls the API.
+
 ---
 
 ## Phase 14 — Folder classes: a type on each folder, and access by type (2.17.0, agreed 2026-10-17)
@@ -6172,7 +6233,7 @@ documents? **Yes: the text is here, nothing needs to be read or recognised again
 | | What | Why |
 |---|---|---|
 | 16.1 | **Passages**: a text cut into parts of a few hundred words, at headings and paragraphs, each with its file, version and page | a Word document is kept as one text, a page may hold several subjects |
-| 16.2 | **Structure** - [11.8](#reading-better--118-assessed-2026-12-24-not-started), step 1 | without its columns a table is a row of numbers, and an answer from it a guess |
+| 16.2 | **Structure** - [11.8](#reading-better--118-assessed-2026-12-24-step-2-done), step 1 | without its columns a table is a row of numbers, and an answer from it a guess |
 | 16.3 | **The reading measured** - 11.8, steps 2 and 3 | what OCR misread, the chat repeats with confidence |
 | 16.4 | **Which documents**: the latest version only; no superseded or withdrawn IMS revision; none that failed, was cut short or is in the bin | an answer from an old procedure is worse than none |
 | 16.5 | **Embeddings** in this PostgreSQL (`pgvector`, which the server has to have installed), written behind the reading as `ContentIndexer` works; each with the model and version that made it, since changing the model means making all of them again | access, deletion and versions stay in one place; a store of vectors beside it would have to be kept in step |

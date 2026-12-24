@@ -96,6 +96,17 @@
                     </label>
                 </fieldset>
 
+                <!-- A V1 key's own switch (roadmap 13.25): off unless it is asked for. -->
+                <fieldset class="mt-6" id="api-key-access" th:if="${#strings.equals(pageType, 'create') or apiKey.kind?.name() == 'V1'}">
+                    <legend class="mb-1 text-base font-semibold text-ink-900"
+                            th:text="#{apiKey.field.v1Capabilities}">توانایی کلید API نسخهٔ ۱</legend>
+                    <label class="flex items-center gap-2 mb-1">
+                        <input type="checkbox" th:field="*{mayGiveAccess}">
+                        <span th:text="#{apiKey.field.mayGiveAccess}">دادن دسترسی به افراد</span>
+                    </label>
+                    <p class="form-text" th:text="#{apiKey.field.mayGiveAccessHint}"></p>
+                </fieldset>
+
                 <!--
                   Same control, same encoding and same service method as the role page: a folder is
                   set to no access, read, or read and write, and a grant covers everything beneath

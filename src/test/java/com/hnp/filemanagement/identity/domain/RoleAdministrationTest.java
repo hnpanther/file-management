@@ -91,8 +91,8 @@ class RoleAdministrationTest extends DatabaseSupport {
         int manager = roleRepository.findByRoleNameIgnoreCase("IMS_MANAGER").orElseThrow().getId();
         assertThat(permissionsOf(manager)).isEqualTo(FixedRole.IMS_MANAGER.permissions())
                 .contains(PermissionEnum.IMS_COORDINATE, PermissionEnum.IMS_DOCUMENT_MANAGE,
-                        PermissionEnum.IMS_DOCUMENT_PUBLISH, PermissionEnum.IMS_AUDIT_MANAGE,
-                        PermissionEnum.IMS_FORM_TEMPLATE_MANAGE, PermissionEnum.IMS_CAPA_MANAGE)
+                        PermissionEnum.IMS_DOCUMENT_PUBLISH, PermissionEnum.IMS_READ_HIGHLY_CONFIDENTIAL,
+                        PermissionEnum.IMS_FORM_TEMPLATE_MANAGE)
                 .doesNotContain(PermissionEnum.IMS_SETTINGS_MANAGE)
                 .allMatch(p -> p.name().startsWith("IMS_"));
         int copy = roleService.copyRole(manager, "IMS_COPY_" + TestData.nextSequence(), principalId);

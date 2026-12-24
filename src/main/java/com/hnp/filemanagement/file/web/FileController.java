@@ -338,6 +338,10 @@ public class FileController {
         FileInfoDTO fileInfoDTO = page.file();
         model.addAttribute("file", fileInfoDTO);
         model.addAttribute("lock", page.lock());
+        // Given by itself, out of a folder the reader does not read: what there is to read, and nothing to do (roadmap 13.25).
+        model.addAttribute("openedOnly", page.openedOnly());
+        model.addAttribute("seesAccess", holds(userDetails, "ACCESS_REPORT_PAGE")
+                || page.writable() && holds(userDetails, "WHO_HAS_ACCESS"));
         model.addAttribute("lockRules", fileLockService.rules());
         model.addAttribute("currentRevision", page.currentRevision());
         model.addAttribute("revisionsPage", page.revisions());
@@ -345,16 +349,16 @@ public class FileController {
         // The file's metadata is its newest revision's (roadmap 12.2) - always the current revision, whatever page is open.
         model.addAttribute("currentMetadata", page.currentRevision() == null ? null : page.currentRevision().getMetadata());
         // The file's own history, for whoever may read the history at all - asked only then.
-        if (holds(userDetails, "FILE_HISTORY_PAGE")) {
+        if (!page.openedOnly() && holds(userDetails, "FILE_HISTORY_PAGE")) {
             model.addAttribute("history", fileHistoryService.ofFile(fileInfoDTO.getExternalId()));
         }
         // And who downloaded it (2.7.0), likewise only for whoever may read the downloads.
-        if (holds(userDetails, "FILE_DOWNLOADS_PAGE")) {
+        if (!page.openedOnly() && holds(userDetails, "FILE_DOWNLOADS_PAGE")) {
             model.addAttribute("downloads", fileDownloadService.ofFile(fileInfoId, principalId));
         }
         // How each shown revision's contents were read (2.16.0) - for whoever looks after the reading, as the
         // status page is; one statement for the page's revisions, asked only then.
-        if (holds(userDetails, "CONTENT_EXTRACTION_PAGE")) {
+        if (!page.openedOnly() && holds(userDetails, "CONTENT_EXTRACTION_PAGE")) {
             java.util.LinkedHashSet<Integer> shownIds = new java.util.LinkedHashSet<>();
             if (page.currentRevision() != null) {
                 shownIds.add(page.currentRevision().getId());
@@ -365,11 +369,13 @@ public class FileController {
         }
         // Why it cannot be deleted, if it cannot (roadmap 13.5); and the holds it may be put under, for whoever may.
         model.addAttribute("retention", retentionProtection.ofFile(fileInfoId));
-        if (holds(userDetails, "MANAGE_LEGAL_HOLDS")) {
+        if (!page.openedOnly() && holds(userDetails, "MANAGE_LEGAL_HOLDS")) {
             model.addAttribute("standingHolds", legalHolds.active());
         }
         // Stored JSON responses from folder-to-webhook file push rules (roadmap 13.20).
-        model.addAttribute("webhookResponses", folderWebhookService.listResponsesForFile(fileInfoId));
+        if (!page.openedOnly()) {
+            model.addAttribute("webhookResponses", folderWebhookService.listResponsesForFile(fileInfoId));
+        }
         return "file-management/files/file-info-page.html";
     }
 

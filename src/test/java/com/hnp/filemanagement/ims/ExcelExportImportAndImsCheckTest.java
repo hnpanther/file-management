@@ -167,13 +167,9 @@ class ExcelExportImportAndImsCheckTest extends DatabaseSupport {
         List<String> exportUrls = List.of(
                 "/ims/documents/export.xlsx",
                 "/ims/approved-documents/export.xlsx",
-                "/ims/audits/export.xlsx",
-                "/ims/capa/export.xlsx",
                 "/ims/templates/export.xlsx",
                 "/ims/inbox/export.xlsx",
                 "/ims/settings/org-units/export.xlsx",
-                "/ims/settings/standards/export.xlsx",
-                "/ims/settings/lookups/export.xlsx",
                 "/users/export.xlsx",
                 "/roles/export.xlsx",
                 "/files/file-info/export.xlsx",

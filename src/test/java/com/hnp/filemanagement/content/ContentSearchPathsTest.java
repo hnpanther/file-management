@@ -163,7 +163,7 @@ class ContentSearchPathsTest extends DatabaseSupport {
     }
 
     @Test
-    @DisplayName("every way of answering gives the same files in the same order, to an administrator and to a reader of one folder")
+    @DisplayName("every way of answering gives the same files in the same order, to an administrator, to a reader of one folder, and with files given to them")
     void everyWayTheSame() {
         List<Integer> files = new ArrayList<>();
         for (int i = 0; i < 24; i++) {
@@ -178,12 +178,30 @@ class ContentSearchPathsTest extends DatabaseSupport {
         User reader = userRepository.save(TestData.user());
         reader.replaceFolderGrants(List.of(new UserFolderGrant(reader, mine, FolderPermission.READ)));
         userRepository.save(reader);
+        // Files of the other folder given one by one (13.25): to a reader of the first, and to one who reads no folder.
+        User given = userRepository.save(TestData.user());
         entityManager.flush();
+        List<Integer> elsewhere = IntStream.range(0, files.size()).filter(i -> i % 3 == 0 && i % 9 != 0).mapToObj(files::get).toList();
+        elsewhere.forEach(file -> {
+            give(file, reader.getId());
+            give(file, given.getId());
+        });
+        FolderReadScope oneFolder = FolderReadScope.ofUser(reader.getId(), false);
+        FolderReadScope andGiven = FolderReadScope.ofUser(reader.getId(), false, false, false, true);
+        FolderReadScope onlyGiven = FolderReadScope.ofUser(given.getId(), false, false, false, true);
 
         ContentQuery words = ContentQuery.of(run + " قرارداد حفاری").orElseThrow();
+        SearchCriteria all = new SearchCriteria(words, null, null, null, null, null, null, null, null, false, SearchCriteria.Sort.NEWEST);
+        Plan first = new Plan(Path.WORDS_FIRST, List.of(0, 1, 2));
+        List<Integer> everything = ids(all, FolderReadScope.everything(), first, 0, 50);
+        List<Integer> read = ids(all, oneFolder, first, 0, 50);
+        assertThat(ids(all, onlyGiven, first, 0, 50)).isNotEmpty()
+                .containsExactlyElementsOf(everything.stream().filter(elsewhere::contains).toList());
+        assertThat(ids(all, andGiven, first, 0, 50)).hasSizeGreaterThan(read.size())
+                .containsExactlyElementsOf(everything.stream().filter(id -> read.contains(id) || elsewhere.contains(id)).toList());
         List<Plan> lookedUp = List.of(new Plan(Path.WORDS_FIRST, List.of(0, 1, 2)), new Plan(Path.WORDS_FIRST, List.of(0)),
                 new Plan(Path.WORDS_FIRST, List.of(1, 2)), new Plan(Path.WORDS_FIRST, List.of(2)));
-        for (FolderReadScope scope : List.of(FolderReadScope.everything(), FolderReadScope.ofUser(reader.getId(), false))) {
+        for (FolderReadScope scope : List.of(FolderReadScope.everything(), oneFolder, andGiven, onlyGiven)) {
             for (SearchCriteria.Sort sort : SearchCriteria.Sort.values()) {
                 SearchCriteria criteria = new SearchCriteria(words, null, null, null, null, null, null, null, null, false, sort);
                 List<Plan> ways = new ArrayList<>(lookedUp);
@@ -197,7 +215,7 @@ class ContentSearchPathsTest extends DatabaseSupport {
                     if (sort != SearchCriteria.Sort.RELEVANCE) {
                         assertThat(ids(criteria, scope, way, 0, 50)).as(sort + " " + way).isEqualTo(expected);
                         assertThat(ids(criteria, scope, way, 1, 3)).as(sort + " " + way + ", a page")
-                                .isEqualTo(expected.subList(3, Math.min(expected.size(), 7)));
+                                .isEqualTo(expected.subList(Math.min(expected.size(), 3), Math.min(expected.size(), 7)));
                     } else {
                         // Ranked by the pages of the words looked up, or by all: the tiers agree, a rank within one may not.
                         assertThat(engine.search(criteria, scope, way, 0, 50)).as(sort + " " + way)
@@ -248,7 +266,7 @@ class ContentSearchPathsTest extends DatabaseSupport {
     @Test
     @DisplayName("a word only files the reader may not open hold is never offered: a suggestion tells of no document they cannot see")
     void didYouMeanTellsNothing() {
-        file(other, "secret", "پروژه " + run);
+        int secret = file(other, "secret", "پروژه " + run);
         file(mine, "open", "پروژه عمومی");
         indexEverything();
         User reader = userRepository.save(TestData.user());
@@ -259,11 +277,20 @@ class ContentSearchPathsTest extends DatabaseSupport {
 
         assertThat(search.search(slip, false, 0, 10, adminId).didYouMean()).isEqualTo(run);
         assertThat(search.search(slip, false, 0, 10, reader.getId()).didYouMean()).isNull();
+        give(secret, reader.getId());
+        assertThat(search.search(slip, false, 0, 10, reader.getId()).didYouMean()).as("given that one file").isEqualTo(run);
+        assertThat(search.search(run, false, 0, 10, reader.getId()).items()).extracting(r -> r.hit().fileDetailsId()).containsExactly(secret);
         assertThat(search.search(new ContentSearchService.SearchRequest(slip, null, mine.getId(), null, null, List.of(), null, null,
                 false, null), 0, 10, adminId).didYouMean()).as("nor one the rest of the search leaves out").isNull();
     }
 
     // ================================================================ helpers
+
+    private void give(int fileDetailsId, int userId) {
+        jdbc.update("""
+                INSERT INTO access_share (external_id, file_info_id, user_id, created_by, created_at)
+                SELECT gen_random_uuid()::text, file_info_id, ?, ?, now() FROM file_details WHERE id = ?""", userId, adminId, fileDetailsId);
+    }
 
     private List<Integer> tiers(SearchCriteria criteria, FolderReadScope scope, Plan way) {
         return engine.search(criteria, scope, way, 0, 50).stream()

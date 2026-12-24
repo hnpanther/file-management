@@ -62,7 +62,7 @@ final class ContentSearchSql {
     static String search(SearchCriteria criteria, FolderReadScope scope, Plan plan) {
         String limit = "\nLIMIT :limit OFFSET :offset";
         return switch (plan.path()) {
-            case FILES_ONLY -> ReadScopeSql.with(scope, "") + select(criteria, "0.0 AS rank, FALSE AS name_matched, FALSE AS limited")
+            case FILES_ONLY -> ReadScopeSql.withFiles(scope, "") + select(criteria, "0.0 AS rank, FALSE AS name_matched, FALSE AS limited")
                     + FILES + "LEFT JOIN app_user u ON u.id = d.created_by\nWHERE " + conditions(criteria, scope)
                     + "\nORDER BY " + order(criteria.sort(), "d", "fi") + limit;
             case WORDS_FIRST -> found(criteria, scope, wordsFirst(criteria, scope, plan.lookedUp()), "FALSE") + limit;
@@ -93,7 +93,7 @@ final class ContentSearchSql {
 
     /** The results of {@code ctes}, whose last is {@code found (id, rank, name_matched)}. */
     private static String found(SearchCriteria criteria, FolderReadScope scope, String ctes, String limited) {
-        return ReadScopeSql.with(scope, ctes) + select(criteria, "f.rank, f.name_matched, " + limited + " AS limited") + """
+        return ReadScopeSql.withFiles(scope, ctes) + select(criteria, "f.rank, f.name_matched, " + limited + " AS limited") + """
                 FROM found f
                 JOIN file_details d ON d.id = f.id
                 JOIN file_info fi ON fi.id = d.file_info_id
@@ -305,7 +305,7 @@ final class ContentSearchSql {
 
     /** How many revisions the conditions leave, the count stopped at {@code :probe}. */
     static String howManyFiles(SearchCriteria criteria, FolderReadScope scope) {
-        return ReadScopeSql.with(scope, "") + "SELECT count(*) FROM (SELECT 1\n" + FILES + "WHERE " + conditions(criteria, scope)
+        return ReadScopeSql.withFiles(scope, "") + "SELECT count(*) FROM (SELECT 1\n" + FILES + "WHERE " + conditions(criteria, scope)
                 + "\nLIMIT :probe) c";
     }
 
@@ -356,7 +356,7 @@ final class ContentSearchSql {
         List<String> conditions = new ArrayList<>();
         conditions.add(criteria.allVersions() ? "TRUE" : "d.version = fi.last_version");
         conditions.add("fi.search_hidden = FALSE");
-        conditions.add(ReadScopeSql.readable(scope, "fo"));
+        conditions.add(ReadScopeSql.readableFile(scope, "fo", "fi"));
         if (criteria.folderPath() != null) {
             // The folder and everything below it: the range of paths that begin with its own - a path is
             // digits and slashes, all below ':' - which ix_folder_path's pattern operators serve.

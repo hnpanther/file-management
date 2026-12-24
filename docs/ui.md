@@ -262,7 +262,8 @@ the browser's.
 * Pages that render from JSON in the browser (the explorer) use `Intl.DateTimeFormat("fa-IR")`,
   which the browser ships with - no locale data is downloaded - with `timeZone:
   window.appTimeZone()`, read from the `<meta name="app-time-zone">` every page's head carries. A
-  Gregorian date and time in a script is `window.appDateTime(iso)` (`app.js`).
+  Gregorian date and time in a script is `window.appDateTime(iso)` (`app.js`), and a Jalali one, written as the
+  server writes it, `window.appJalaliDateTime(iso)`.
 
 Give a date cell `dir="ltr"`: the digits are Persian but the order of the parts is left-to-right.
 Never print a raw `Instant` into a template, nor slice an ISO string in a script; the ISO form is
@@ -591,11 +592,11 @@ visible half.
 
 ## The pages of the IMS
 
-The sixteen pages under `templates/ims` are made of the same parts (`ims/parts.html`, and `ims-search-bar` and
+The eight pages under `templates/ims` are made of the same parts (`ims/parts.html`, and `ims-search-bar` and
 `ims-pagination` in `fragments.html`), with the `ims-*` classes of `app.css`. A new page or a change keeps to these:
 
 * **A record's page answers one question first: what is to be done now.** Under the title stand the stages of its way
-  (`progress`, from `ImsProgress`) and one box, "next step" (`next-steps`, from `ImsNextStep`): a sentence, one filled
+  (`progress`, from `ImsProgress`) and one box, "next step" (`ims-next`): a sentence, one filled
   button for the usual way on, and plain ones for the others. The facts, the parts and the history come after it.
 * **A list is tabs, one filter bar and a table.** Each tab is a state with its count. On a phone the
   columns that can wait are left out (`hidden md:table-cell`), and nothing scrolls sideways.
@@ -606,12 +607,22 @@ The sixteen pages under `templates/ims` are made of the same parts (`ims/parts.h
   becomes a field that searches, with the arrow keys, Enter and Escape; one with `data-source` asks the server as one
   types. No field asks for an id. Without JavaScript it is the plain `select`.
 * **A state is a word a person uses**, in a badge whose colour says how it stands; never the constant.
-* **What a person may not do is not offered**, by the same rule the server refuses by - the person who did a task sees no
-  button to verify it.
+* **What a person may not do is not offered**, by the same rule the server refuses by.
 * The scripts are `ims-select.js`, `ims-forms.js` (the form designer, the rows of a group) and `ims-approval.js` (the
   stages of an approval); texts reach them in `data-` attributes, from `messages.properties` (`ims.ui.*`).
 
 `ImsPagesTest` walks through every page as a person does.
+
+## The access dialog
+
+Who has access to a file or a folder, and giving it (roadmap 13.25), is **one dialog**, `fragments.html :: access-dialog` with the component
+`accessPanel` of `app.js`, put once at the end of a page. Any button opens it:
+`@click="$dispatch('access-open', { kind: 'files', id: ... })"` - `kind` is `files` or `folders`, as in `/resource/access/{kind}/{id}`. It is a
+`<dialog>`, so the browser keeps the focus in it, closes it on Escape and puts it above everything. What it offers is what the server
+answers: `mayGive` in the answer, and the permission in the fragment's own script.
+
+A file that was given to its reader by itself (`openedOnly` in the model of the file's page) shows what there is to read and no action;
+a new action on that page goes inside `th:unless="${openedOnly}"`.
 
 ## Legacy compatibility classes
 

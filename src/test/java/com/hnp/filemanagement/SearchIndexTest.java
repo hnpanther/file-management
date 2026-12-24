@@ -30,7 +30,6 @@ import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -177,10 +176,10 @@ class SearchIndexTest extends DatabaseSupport {
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT indexdef FROM pg_indexes WHERE indexname = 'ix_file_history_search_name_trgm'", String.class))
                 .contains("USING gin (search_name gin_trgm_ops)");
-        // So do the IMS lists, code and title in one key (V3.34); ImsPagesTest asserts that a search uses it.
+        // So does the IMS register, code and title in one key (V3.34, the only list left since V3.39); ImsPagesTest asserts that a search uses it.
         assertThat(jdbcTemplate.queryForList(
                 "SELECT indexdef FROM pg_indexes WHERE indexname LIKE 'ix\\_ims\\_%\\_search\\_key\\_trgm'", String.class))
-                .hasSize(3).allSatisfy(definition -> assertThat(definition).contains("USING gin (search_key gin_trgm_ops)"));
+                .hasSize(1).allSatisfy(definition -> assertThat(definition).contains("USING gin (search_key gin_trgm_ops)"));
         // And the words of the archive, each a word already (V3.36), for "did you mean".
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT indexdef FROM pg_indexes WHERE indexname = 'ix_content_lexicon_word_trgm'", String.class))
@@ -208,7 +207,8 @@ class SearchIndexTest extends DatabaseSupport {
         var page = PageRequest.of(0, 50);
         FileHistoryQuery none = FileHistoryQuery.everything();
 
-        assertThat(planOfEach(() -> fileHistoryRepository.findByFile("3f2b1c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d", page)))
+        // Bitmap scans only, for the reason given below (issue 124): it is asked whether the index serves the page of a file.
+        assertThat(planOfEach(() -> fileHistoryRepository.findByFile("3f2b1c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d", page), true))
                 .allSatisfy(plan -> assertThat(plan).contains("ix_file_history_file"));
         assertThat(planOfEach(() -> fileHistorySearch.find(none, page)))
                 .allSatisfy(plan -> assertThat(plan).contains("ix_file_history_occurred_at"));

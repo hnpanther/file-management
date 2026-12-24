@@ -61,6 +61,9 @@ external ids, a delete answers the revision's number as `id`, and every download
 | GET, PUT | `/api/v1/folders/{folderId}/metadata` | `API_GET_METADATA`, `API_SET_METADATA` | a folder's metadata |
 | GET | `/api/v1/folders/{folderId}/undescribed` | `API_GET_METADATA` | its children without metadata, newest first |
 | GET | `/api/v1/folders/search?metadata=…` | `API_SEARCH_METADATA` | folders by their metadata |
+| GET, POST | `/api/v1/files/file-info/{fileInfoId}/access` | `API_GET_ACCESS`, `API_GIVE_ACCESS` | who was given the file; give it to a person, a role or a unit - [Access](#access-given-to-people) |
+| DELETE | `/api/v1/files/file-info/{fileInfoId}/access/{shareId}` | `API_GIVE_ACCESS` | take it back |
+| GET, POST, DELETE | `/api/v1/folders/{folderId}/access`, `…/access/{shareId}` | the same two | the same, of a folder and everything below it |
 
 The paths keep their parameter names, and **`{fileInfoId}` is the file's external id
 (`fileExternalId`), `{fileDetailsId}` the revision's (`fileDetailsExternalId`)**. For example,
@@ -307,6 +310,45 @@ file storage behind it did not answer, or the server has no temporary room for t
 answered 503 was not stored: no row, no file; sending it again is safe. Before 2.7.1 the same
 failure was `417 Expectation Failed`, which reads as the client's mistake and is not worth retrying.
 
+## Access given to people
+
+After 2.19.0. An integration that files a letter knows whom it is addressed to. It files the letter where it belongs, and gives it to
+those people - who then open it on the web, in the network drive and in the search, though they do not read its folder. The rules are in
+[access.md](access.md#one-file-or-folder-given-to-somebody).
+
+**The key needs its switch**: «دادن دسترسی فایل و پوشه به شخص، نقش یا واحد سازمانی» on the key's page - off for every key there was, and
+`403` without it - and `WRITE` on the file's folder, or on the folder.
+
+```http
+POST /api/v1/files/file-info/3f2b1c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d/access
+Content-Type: application/json
+
+{"recipientType": "UNIT", "recipient": "FIN", "includeSubUnits": true,
+ "expiresAt": "2027-03-20T20:30:00Z", "note": "نامهٔ شمارهٔ ۱۲۳۴"}
+
+201
+{"id": "0d1c…", "recipientType": "UNIT", "recipient": "FIN", "recipientTitle": "امور مالی",
+ "includeSubUnits": true, "expiresAt": "2027-03-20T20:30:00Z", "ended": false, "note": "نامهٔ شمارهٔ ۱۲۳۴",
+ "givenBy": "admin", "givenByKey": "ERP", "givenAt": "2026-12-24T09:12:03Z"}
+```
+
+| Field | |
+|---|---|
+| `recipientType` | `PERSON`, `ROLE` or `UNIT` |
+| `recipient` | the username, the role's name, or the unit's code; without case |
+| `includeSubUnits` | for a unit: the units below it too. Not sent is `false` |
+| `expiresAt` | when it ends, in the future, an ISO-8601 instant. Not sent, or `null`: no end |
+| `note` | optional, at most 500 characters; the recipient reads it in the notification |
+
+* **`200` instead of `201`** when this recipient had it already: the same share, now with the end, the note and `includeSubUnits` just sent.
+  So a request may simply be repeated.
+* `GET` answers the list, newest first, those that have ended too (`ended: true`). It is what was **given here**; who reads it through the
+  folder's grants is not in it.
+* `DELETE …/access/{shareId}` is `204`, and `404` once it is gone.
+* **For reading only**, and **never for a key**: a key reaches the folders it was granted, whoever made it.
+* `400`: no such enabled person, role or active unit; an end that is past; the root or `Profiles`. `403`: the switch is off, no `WRITE`
+  there, or a folder the IMS keeps. `404`: no such file, or it is in the recycle bin. A folder's number nobody has is a `400`, as everywhere in v1. `409`: the same recipient given it at the same moment - repeat it.
+
 ## A client that still holds numbers
 
 The move to the external ids (1.8.0 to 2.3.0) is done, and since 2.4.0 a number in a path is a
@@ -331,6 +373,7 @@ whatever it is when the request is made.
 |---|---|
 | after 2.19.0 | **an API key only**: HTTP Basic is refused on `/api/**`, v1 and v2. Give the client a key **before** the upgrade - nothing else in its requests changes |
 | after 2.19.0 | **the content search finds more**: words anywhere in the file and in its name, Persian plurals and `ة`/`ۀ`; `nameMatched` and `didYouMean` are new in its answer, and `matchedPages` may be `0`. **A `409` on a delete** now also means the file is kept by a retention rule or a legal hold: do not retry it |
+| after 2.19.0 | **access given to people**: `…/access` on a file and on a folder - new, for a key switched on for it. Nothing else changes |
 | 2.16.0 | **an upload policy of a key's own**: a key may be given its own kinds and sizes on its page; a key without one follows the system-wide policy as before. **The advanced search**: `content-search` takes `name`, `folderId`, `metadata`, `folderMetadata`, `type`, `from`, `to` and `sort`, `q` no longer required, and answers `folderTrail` and `metadata`. A client of 2.15.0's search is unaffected |
 | 2.15.0 | **search in contents**: `GET content-search` above - new, needs `API_SEARCH_FILE_CONTENTS`. Nothing else changes |
 | 2.13.0 | **metadata**: an optional `metadata` field on the upload, `metadata` in its answer; the metadata endpoints, conditioned writes and search above; `412` for a failed condition. Nothing else changes - a client that sends none is unaffected |

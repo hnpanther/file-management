@@ -5,7 +5,6 @@ import com.hnp.filemanagement.shared.exception.InvalidDataException;
 import org.springframework.security.access.AccessDeniedException;
 import com.hnp.filemanagement.ims.document.domain.ImsFormTemplateService;
 import com.hnp.filemanagement.file.domain.FileService;
-import com.hnp.filemanagement.ims.audit.domain.ImsAuditService;
 import com.hnp.filemanagement.folder.domain.FolderContentService;
 import com.hnp.filemanagement.folder.domain.Folder;
 import com.hnp.filemanagement.folder.domain.FolderAccess;
@@ -130,8 +129,7 @@ class ImsWorkflowFixesTest extends DatabaseSupport {
                 .containsExactlyInAnyOrderElementsOf(expected.stream().map(Enum::name).toList());
         var auth = user(principal);
         for (String page : List.of("/ims", "/ims/inbox", "/ims/documents", "/ims/approved-documents",
-                "/ims/templates", "/ims/audits", "/ims/capa", "/ims/settings/org-units",
-                "/ims/settings/standards", "/ims/settings/lookups")) {
+                "/ims/templates", "/ims/settings/org-units")) {
             mockMvc.perform(get(page).with(auth)).andExpect(status().isOk());
         }
         for (String page : List.of("/roles", "/roles/create", "/users", "/settings/general",
@@ -224,7 +222,7 @@ class ImsWorkflowFixesTest extends DatabaseSupport {
         userService.updateUserRoles(uid, List.of(baseId), admin.getId());
         entityManager.flush();
         entityManager.clear();
-        assertThat(workTaskService.getByExternalId(stale.externalId()).status().name()).isEqualTo("CANCELLED");
+        assertThat(statusOf(stale)).isEqualTo("CANCELLED");
         assertThat(documentService.listDocumentInboxItemsForUser(uid)).isEmpty();
         assertThat(workTaskService.countOpenInbox(uid)).isZero();
         assertThat(documentService.recentDecisions(uid)).extracting(ImsControlledDocumentService.Decision::status)
@@ -258,29 +256,9 @@ class ImsWorkflowFixesTest extends DatabaseSupport {
         new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(
                 new org.springframework.core.io.ClassPathResource(
                         "db/migration/V3.32__Retire_stale_document_assignments.sql")).execute(dataSource);
-        assertThat(workTaskService.getByExternalId(legacy.externalId()).status().name()).isEqualTo("CANCELLED");
-        assertThat(workTaskService.getByExternalId(personal.externalId()).status().name()).isEqualTo("OPEN");
-        assertThat(workTaskService.getByExternalId(active.externalId()).status().name()).isEqualTo("OPEN");
-    }
-
-    @Test
-    @DisplayName("An assignee without the CAPA page opens only their own action and sees their submission in history")
-    void directTaskLinkIsPersonal() throws Exception {
-        int executor = regularAuthor.getId();
-        var task = workTaskService.createTask("CAPA_CASE", 123, unit.id(), "CAPA_ACTION", "Own action",
-                "Personal task", executor, approver1A.getId(), null, null, "/ims/capa/hidden", admin.getId());
-        var link = notificationService.listForUser(executor, true, 10).getFirst().linkUrl();
-        assertThat(link).isEqualTo("/ims/inbox?task=" + task.externalId());
-        mockMvc.perform(get(link).with(user(principalOf(approver1B, PermissionEnum.IMS_INBOX_PAGE))))
-                .andExpect(status().isOk()).andExpect(content().string(not(containsString("Personal task"))));
-        var auth = user(principalOf(regularAuthor, PermissionEnum.IMS_INBOX_PAGE, PermissionEnum.IMS_TASK_ACTION));
-        mockMvc.perform(get(link).with(auth)).andExpect(status().isOk())
-                .andExpect(content().string(containsString("Personal task")));
-        assertThat(notificationService.unreadCount(executor)).isZero();
-        workTaskService.submitTask(task.externalId(), "Submitted report", null, executor, false);
-        mockMvc.perform(get("/ims/inbox").with(auth)).andExpect(status().isOk())
-                .andExpect(content().string(containsString("Submitted report")))
-                .andExpect(content().string(not(containsString("Personal task"))));
+        assertThat(statusOf(legacy)).isEqualTo("CANCELLED");
+        assertThat(statusOf(personal)).isEqualTo("OPEN");
+        assertThat(statusOf(active)).isEqualTo("OPEN");
     }
 
     @Test
@@ -343,7 +321,6 @@ class ImsWorkflowFixesTest extends DatabaseSupport {
                 PermissionEnum.IMS_INBOX_PAGE,
                 PermissionEnum.IMS_APPROVED_DOCS_PAGE,
                 PermissionEnum.IMS_DOCUMENT_SUBMIT_DRAFT,
-                PermissionEnum.IMS_AUDIT_MANAGE,
                 PermissionEnum.IMS_DOCUMENT_PAGE
         ));
 
@@ -397,7 +374,6 @@ class ImsWorkflowFixesTest extends DatabaseSupport {
         entityManager.clear();
     }
 
-    @Autowired private ImsAuditService audits;
     @Autowired private FileService files;
 
     @Autowired private ImsFormTemplateService templates;
@@ -417,7 +393,7 @@ class ImsWorkflowFixesTest extends DatabaseSupport {
         mockMvc.perform(post("/ims/settings/org-units").with(auth).with(csrf())
                 .param("code", "OPS" + TestData.nextSequence()).param("name", "Operations"))
                 .andExpect(status().is3xxRedirection());
-        for (String path : List.of("/ims/settings/org-units/grants", "/ims/settings/holidays/1/delete",
+        for (String path : List.of("/ims/settings/org-units/grants",
                 "/ims/settings/org-units/grants/1/delete")) {
             mockMvc.perform(post(path).with(auth).with(csrf()).param("roleId", role.getId().toString())
                     .param("orgUnitId", String.valueOf(unit.id())).param("verb", "READ"))
@@ -451,19 +427,14 @@ class ImsWorkflowFixesTest extends DatabaseSupport {
     }
 
     @Test
-    @DisplayName("An audit manager can create a programme in their unit but cannot select an unrelated unit")
-    void auditAndDocumentUnitsRespectMembership() {
+    @DisplayName("A person may choose their own unit for a document, and never an unrelated one")
+    void documentUnitsRespectMembership() {
         var other = orgUnitService.create("OTHER" + TestData.nextSequence(), "واحد دیگر", null, admin.getId());
         int user = regularAuthor.getId();
         assertThat(documentService.selectableUnits(user, true)).extracting(OrgUnitService.OrgUnitDTO::id)
                 .contains(unit.id()).doesNotContain(other.id());
         assertThat(documentService.selectableUnits(user, false)).extracting(OrgUnitService.OrgUnitDTO::id)
                 .contains(unit.id()).doesNotContain(other.id());
-        audits.createProgramme(1405, "INTERNAL", "ممیزی داخلی", null, null, unit.id(), user,
-                null, null, ImsConfidentiality.ORDINARY, user);
-        assertThatThrownBy(() -> audits.createProgramme(1405, "INTERNAL", "ممیزی دیگر", null, null,
-                other.id(), user, null, null, ImsConfidentiality.ORDINARY, user))
-                .isInstanceOf(AccessDeniedException.class);
     }
 
     @Test
@@ -932,37 +903,6 @@ class ImsWorkflowFixesTest extends DatabaseSupport {
     }
 
     @Test
-    @DisplayName("A task's refusal is a message on the page, its state is in Persian, and no work goes to a disabled account")
-    void taskRefusalsAndLabels() throws Exception {
-        int executor = regularAuthor.getId();
-        var task = workTaskService.createTask("CAPA_CASE", 124, unit.id(), "CAPA_ACTION", "Own action",
-                "Personal task", executor, null, null, null, null, admin.getId());
-        var auth = user(principalOf(regularAuthor, PermissionEnum.IMS_INBOX_PAGE, PermissionEnum.IMS_TASK_ACTION,
-                PermissionEnum.IMS_DASHBOARD_PAGE));
-        String uri = "/ims/tasks/" + task.externalId();
-        mockMvc.perform(get("/ims/inbox").with(auth)).andExpect(content().string(containsString(">باز<")))
-                .andExpect(content().string(not(containsString(">OPEN<"))));
-        mockMvc.perform(get("/ims").with(auth)).andExpect(status().isOk())
-                .andExpect(content().string(containsString("/ims/inbox?task=" + task.externalId())));
-
-        userService.changeEnabled(approver2B.getId(), 0, admin.getId());
-        entityManager.flush();
-        mockMvc.perform(post(uri + "/delegate").with(csrf()).with(auth).param("toUserId", String.valueOf(approver2B.getId())))
-                .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("imsError"));
-        mockMvc.perform(post(uri + "/extend").with(csrf()).with(auth).param("newDueDate", "soon").param("reason", "x"))
-                .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("imsError"));
-
-        long before = notificationService.unreadCount(admin.getId());
-        mockMvc.perform(post(uri + "/submit").with(csrf()).with(auth)).andExpect(flash().attributeExists("imsSuccess"));
-        // No verifier was named: whoever gave the work hears that it is done.
-        assertThat(notificationService.unreadCount(admin.getId())).isEqualTo(before + 1);
-        for (String again : List.of("/submit", "/start")) {
-            mockMvc.perform(post(uri + again).with(csrf()).with(auth))
-                    .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("imsError"));
-        }
-    }
-
-    @Test
     @DisplayName("The files of a superseded and of a withdrawn revision are found, and labelled; one in force is not")
     void obsoleteFilesAreLabelled() throws Exception {
         String token = "منسوخی" + TestData.nextSequence();
@@ -1110,6 +1050,13 @@ class ImsWorkflowFixesTest extends DatabaseSupport {
     private long inactiveNotices(int userId) {
         return notificationService.listForUser(userId, false, 200).stream()
                 .filter(n -> n.kind().toString().equals("SYSTEM")).count();
+    }
+
+    /** The state in the table: a list of tasks leaves out those whose person may no longer do them. */
+    private String statusOf(com.hnp.filemanagement.task.domain.WorkTaskDTO task) {
+        entityManager.flush();
+        return entityManager.createQuery("select t.status from WorkTask t where t.id = :id",
+                com.hnp.filemanagement.task.domain.WorkTaskStatus.class).setParameter("id", task.id()).getSingleResult().name();
     }
 
     private static void refusedWith(String code, org.assertj.core.api.ThrowableAssert.ThrowingCallable call) {

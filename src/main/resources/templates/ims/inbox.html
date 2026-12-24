@@ -8,7 +8,7 @@
 <body>
 <div th:replace="~{navbar.html :: navbar}"></div>
 <main class="container-fluid app-content workspace-page"
-      th:with="nothing=${#lists.isEmpty(pendingDocApprovals) and #lists.isEmpty(docInboxItems) and #lists.isEmpty(extensionRequests) and #lists.isEmpty(tasks)}">
+      th:with="nothing=${#lists.isEmpty(pendingDocApprovals) and #lists.isEmpty(docInboxItems)}">
     <header class="ims-header">
         <div>
             <h1 th:text="#{nav.ims.inbox}"></h1>
@@ -23,8 +23,7 @@
     <th:block th:replace="~{ims/parts.html :: flash}"></th:block>
 
     <div class="ims-list mb-5"><th:block th:replace="~{fragments.html :: ims-search-bar('/ims/inbox', ${q}, #{ims.ui.inbox.search})}"></th:block>
-        <th:block th:if="${nothing}"><div th:replace="~{ims/parts.html :: empty('bi-check2-circle', #{ims.ui.dashboard.nothing})}"></div></th:block>
-        <a th:if="${param.task != null}" th:href="@{/ims/inbox}" class="block px-4 py-3 text-sm">[[#{ims.ui.inbox.all}]]</a></div>
+        <th:block th:if="${nothing}"><div th:replace="~{ims/parts.html :: empty('bi-check2-circle', #{ims.ui.dashboard.nothing})}"></div></th:block></div>
 
     <section th:if="${!#lists.isEmpty(pendingDocApprovals)}" class="card mb-5">
         <div class="card-body">
@@ -74,72 +73,6 @@
         </div>
     </section>
 
-    <th:block th:replace="~{fragments.html :: ims-extension-requests(${extensionRequests}, '/ims/inbox')}"></th:block>
-
-    <section th:if="${!#lists.isEmpty(tasks)}" class="card mb-5">
-        <div class="card-body">
-            <div class="ims-section-head"><h2>[[#{ims.ui.inbox.tasks}]] <span class="ims-count" th:text="${pageSlice.totalItems()}"></span></h2></div>
-            <ul class="ims-rows">
-                <li th:each="t : ${tasks}" class="flex flex-wrap items-start justify-between gap-3">
-                    <div class="min-w-0 flex-1 basis-72">
-                        <div class="ims-header-title">
-                            <a th:href="@{/ims/inbox(task=${t.externalId()})}" class="font-semibold text-ink-900 hover:text-brand-700" th:text="${t.title()}"></a>
-                            <span th:replace="~{ims/parts.html :: state('taskState', ${t.status().name()})}"></span>
-                            <span th:if="${t.priority().name() == 'HIGH' or t.priority().name() == 'CRITICAL'}" class="badge badge-warning" th:text="${#messages.msg('ims.taskPriority.' + t.priority().name())}"></span>
-                            <span th:if="${t.overdue()}" class="badge badge-danger">[[#{ims.ui.late}]]</span>
-                        </div>
-                        <p th:if="${t.description() != null}" class="mt-1 text-sm text-ink-700" th:text="${t.description()}"></p>
-                        <p class="mt-1 text-xs text-ink-500">
-                            <span th:if="${t.currentDueAt() != null}">[[#{ims.ui.due}]]: <span class="ims-date" th:classappend="${t.overdue()} ? 'is-late'" dir="ltr" th:text="${@jalali.format(t.currentDueAt())}"></span></span>
-                            <span th:if="${t.assigneeName() != null}">· [[#{ims.ui.task.assignee}]]: [[${t.assigneeName()}]]</span>
-                            <span th:if="${t.verifierName() != null}">· [[#{ims.ui.task.verifier}]]: [[${t.verifierName()}]]</span>
-                        </p>
-                        <p th:if="${extensionOf[t.id()] != null}" class="mt-1 text-xs text-amber-800" th:text="#{ims.extension.waiting(${@jalali.format(extensionOf[t.id()].requestedDueAt())})}"></p>
-                    </div>
-                    <div class="ims-actions">
-                        <form th:if="${t.status().name() == 'OPEN' or t.status().name() == 'RETURNED'}" th:action="@{/ims/tasks/{id}/start(id=${t.externalId()})}" method="post">
-                            <button type="submit" class="btn btn-sm btn-outline-secondary">[[#{ims.ui.task.start}]]</button>
-                        </form>
-                        <details th:if="${t.status().name() == 'OPEN' or t.status().name() == 'IN_PROGRESS' or t.status().name() == 'RETURNED'}" name="ims-ask" class="ims-ask">
-                            <summary class="btn btn-sm btn-primary">[[#{ims.ui.task.done}]]</summary>
-                            <form th:action="@{/ims/tasks/{id}/submit(id=${t.externalId()})}" method="post">
-                                <input type="text" name="note" class="form-control" th:placeholder="#{ims.ui.task.report}" th:aria-label="#{ims.ui.task.report}">
-                                <button type="submit" class="btn btn-sm btn-primary">[[#{ims.ui.task.send}]]</button>
-                            </form>
-                        </details>
-                        <details th:if="${t.status().name() == 'SUBMITTED' and t.submittedByUserId() != currentUserId}" sec:authorize="hasAuthority('IMS_CAPA_VERIFY') || hasAuthority('ADMIN')" name="ims-ask" class="ims-ask">
-                            <summary class="btn btn-sm btn-primary">[[#{ims.ui.task.verify}]]</summary>
-                            <form th:action="@{/ims/tasks/{id}/verify(id=${t.externalId()})}" method="post">
-                                <input type="text" name="note" class="form-control" th:placeholder="#{ims.ui.task.verify.note}" th:aria-label="#{ims.ui.note}">
-                                <div class="ims-actions">
-                                    <button type="submit" name="approved" value="true" class="btn btn-sm btn-primary">[[#{ims.ui.approve}]]</button>
-                                    <button type="submit" name="approved" value="false" class="btn btn-sm btn-danger-outline">[[#{ims.ui.return}]]</button>
-                                </div>
-                            </form>
-                        </details>
-                        <details th:if="${!t.status().isTerminal()}" name="ims-ask" class="ims-ask">
-                            <summary class="btn btn-sm btn-outline-secondary">[[#{ims.ui.task.extend}]]</summary>
-                            <form th:action="@{/ims/tasks/{id}/extend(id=${t.externalId()})}" method="post">
-                                <th:block th:replace="~{fragments.html :: jalali-date-picker('ext-' + ${t.id()}, 'newDueDate', '')}"></th:block>
-                                <input type="text" name="reason" required maxlength="1000" class="form-control" th:placeholder="#{ims.ui.reason}" th:aria-label="#{ims.ui.reason}">
-                                <button type="submit" class="btn btn-sm btn-primary">[[#{ims.ui.task.extend}]]</button>
-                            </form>
-                        </details>
-                        <details th:if="${!t.status().isTerminal() and t.status().name() != 'SUBMITTED'}" name="ims-ask" class="ims-ask">
-                            <summary class="btn btn-sm btn-outline-secondary">[[#{ims.ui.task.delegate}]]</summary>
-                            <form th:action="@{/ims/tasks/{id}/delegate(id=${t.externalId()})}" method="post">
-                                <select th:replace="~{ims/parts.html :: person('toUserId', #{ims.ui.person.search}, #{ims.ui.person.search}, true)}"></select>
-                                <input type="text" name="reason" class="form-control" th:placeholder="#{ims.ui.reason}" th:aria-label="#{ims.ui.reason}">
-                                <button type="submit" class="btn btn-sm btn-primary">[[#{ims.ui.task.delegate}]]</button>
-                            </form>
-                        </details>
-                    </div>
-                </li>
-            </ul>
-        </div>
-        <th:block th:replace="~{fragments.html :: ims-pagination('/ims/inbox', ${q}, ${pageSlice})}"></th:block>
-    </section>
-
     <details class="card ims-more mb-4" th:if="${!#lists.isEmpty(decisions)}">
         <summary class="px-5 py-4">[[#{ims.ui.inbox.decisions}]]</summary>
         <div class="overflow-x-auto border-t border-ink-100">
@@ -152,21 +85,6 @@
                     <td th:text="${#messages.msg('ims.action.' + item.status())}"></td>
                     <td th:text="${item.comment()}"></td>
                     <td class="ims-date" dir="ltr" th:text="${@jalali.format(item.decidedAt())}"></td>
-                </tr></tbody>
-            </table>
-        </div>
-    </details>
-    <details class="card ims-more mb-4" th:if="${!#lists.isEmpty(taskHistory)}">
-        <summary class="px-5 py-4">[[#{ims.ui.inbox.history}]]</summary>
-        <div class="overflow-x-auto border-t border-ink-100">
-            <table class="ims-table">
-                <thead><tr><th>[[#{ims.ui.inbox.task}]]</th><th>[[#{ims.ui.inbox.report}]]</th><th>[[#{ims.ui.inbox.sent}]]</th><th>[[#{ims.ui.inbox.review}]]</th><th>[[#{ims.ui.inbox.reviewed}]]</th></tr></thead>
-                <tbody><tr th:each="task : ${taskHistory}">
-                    <td th:text="${task.title()}"></td>
-                    <td th:text="${task.submittedByUserId() == currentUserId ? task.submissionNote() : '—'}"></td>
-                    <td class="ims-date" dir="ltr" th:text="${task.submittedByUserId() == currentUserId ? @jalali.format(task.submittedAt()) : '—'}"></td>
-                    <td th:text="${task.verifiedByUserId() == currentUserId ? task.verificationNote() : '—'}"></td>
-                    <td class="ims-date" dir="ltr" th:text="${task.verifiedByUserId() == currentUserId ? @jalali.format(task.verifiedAt()) : '—'}"></td>
                 </tr></tbody>
             </table>
         </div>

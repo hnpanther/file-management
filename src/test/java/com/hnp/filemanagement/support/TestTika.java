@@ -30,6 +30,19 @@ public final class TestTika {
         return "http://" + container.getHost() + ":" + container.getMappedPort(9998);
     }
 
+    /** The image's name, built first if it is not on this machine. */
+    public static String image() {
+        if (!builtHere()) {
+            new ImageFromDockerfile(IMAGE, false).withFileFromPath(".", DEPLOY).get();
+        }
+        return IMAGE;
+    }
+
+    /** A file of the image, read from the running container. */
+    public static byte[] fileOf(String path) {
+        return Holder.CONTAINER.copyFileFromContainer(path, java.io.InputStream::readAllBytes);
+    }
+
     private static final class Holder {
         static final GenericContainer<?> CONTAINER = started();
     }

@@ -4,7 +4,6 @@ import com.hnp.filemanagement.file.domain.FileDetailsDTO;
 import com.hnp.filemanagement.file.domain.FileInfoDTO;
 import com.hnp.filemanagement.file.domain.FileService;
 import com.hnp.filemanagement.folder.domain.Folder;
-import com.hnp.filemanagement.folder.domain.FolderAccessService;
 import com.hnp.filemanagement.folder.persistence.FolderRepository;
 import com.hnp.filemanagement.folder.persistence.TagGroupRepository;
 import com.hnp.filemanagement.identity.domain.Permission;
@@ -14,12 +13,10 @@ import com.hnp.filemanagement.identity.domain.User;
 import com.hnp.filemanagement.identity.persistence.PermissionRepository;
 import com.hnp.filemanagement.identity.persistence.RoleRepository;
 import com.hnp.filemanagement.identity.persistence.UserRepository;
-import com.hnp.filemanagement.ims.core.domain.ImsCalendarService;
 import com.hnp.filemanagement.ims.core.domain.ImsConfidentiality;
-import com.hnp.filemanagement.ims.core.domain.ImsDocumentLinkService;
+import com.hnp.filemanagement.ims.document.domain.ImsControlledDocument;
 import com.hnp.filemanagement.ims.core.domain.ImsNumberingService;
 import com.hnp.filemanagement.ims.core.domain.ImsScopeService;
-import com.hnp.filemanagement.ims.core.domain.ImsStandardService;
 import com.hnp.filemanagement.ims.core.domain.OrgUnitService;
 import com.hnp.filemanagement.notification.domain.NotificationDTO;
 import com.hnp.filemanagement.notification.domain.NotificationKind;
@@ -41,16 +38,16 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
-import java.time.DayOfWeek;
-import java.time.LocalDate;
+import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * Integration tests for IMS Core Foundation (8.14, 8.15), Notifications (13.3), DOC-LINK access
- * redaction, and the Recycle-Bin Purge Guard (DMS-INT-07).
+ * Integration tests for IMS Core Foundation (8.14, 8.15), Notifications (13.3), the
+ * redaction of files, and the Recycle-Bin Purge Guard (DMS-INT-07).
  */
 @SpringBootTest
 @Transactional
@@ -59,10 +56,9 @@ class ImsFoundationAndSecurityTest extends DatabaseSupport {
 
     @Autowired private OrgUnitService orgUnitService;
     @Autowired private ImsScopeService scopeService;
-    @Autowired private ImsStandardService standardService;
-    @Autowired private ImsCalendarService calendarService;
     @Autowired private ImsNumberingService numberingService;
-    @Autowired private ImsDocumentLinkService linkService;
+    @Autowired private com.hnp.filemanagement.ims.port.ImsDocumentPort documentPort;
+    @Autowired private com.hnp.filemanagement.ims.document.persistence.ImsControlledDocumentRepository documents;
     @Autowired private NotificationService notificationService;
     @Autowired private FileService fileService;
     @Autowired private TrashPurge trashPurge;
@@ -126,29 +122,16 @@ class ImsFoundationAndSecurityTest extends DatabaseSupport {
     }
 
     @Test
-    @DisplayName("standards/editions/clauses, Jalali work calendar skipping Fridays and holidays, and atomic numbering")
-    void standardsCalendarAndNumbering() {
-        var std = standardService.createStandard("ISO9001_" + TestData.nextSequence(), "مدیریت کیفیت", null, admin.getId());
-        var ed = standardService.createEdition(std.id(), "2015", "ویرایش ۲۰۱۵", admin.getId());
-        var clause = standardService.createClause(ed.id(), "7.5", "اطلاعات مدون", null, admin.getId());
-        assertThat(standardService.listClauses(ed.id())).extracting(ImsStandardService.ClauseDTO::code).contains("7.5");
-        assertThat(clause.editionId()).isEqualTo(ed.id());
-
-        // Find next Thursday, add a Saturday holiday -> 2 working days after Thursday skips Fri + Sat -> Monday!
-        LocalDate thursday = LocalDate.of(2026, 12, 17);
-        assertThat(thursday.getDayOfWeek()).isEqualTo(DayOfWeek.THURSDAY);
-        LocalDate saturday = thursday.plusDays(2);
-        calendarService.addHoliday(saturday, "تعطیل آزمایشی", admin.getId());
-        assertThat(calendarService.addWorkingDays(thursday, 2)).isEqualTo(thursday.plusDays(4)); // Sun (1) + Mon (2)
-
+    @DisplayName("numbers are given one after the other within their scope")
+    void numbering() {
         String scope = "TST" + TestData.nextSequence();
-        assertThat(numberingService.nextCode("AUD", scope)).isEqualTo("AUD-" + scope + "-001");
-        assertThat(numberingService.nextCode("AUD", scope)).isEqualTo("AUD-" + scope + "-002");
+        assertThat(numberingService.nextCode("PR", scope)).isEqualTo("PR-" + scope + "-001");
+        assertThat(numberingService.nextCode("PR", scope)).isEqualTo("PR-" + scope + "-002");
     }
 
     @Test
-    @DisplayName("DOC-LINK redacts restricted files from unauthorized viewers and TrashPurgeGuard blocks permanent purge of evidence")
-    void documentLinkRedactionAndPurgeGuard() {
+    @DisplayName("a file is named to who may read it only, and one a controlled document holds is never purged")
+    void fileRedactionAndPurgeGuard() {
         Folder sub = FolderFixture.chain(folderRepository, tagGroupRepository, admin).subCategory();
         Folder secretFolder = FolderFixture.tag(folderRepository, sub, admin, "secret" + TestData.nextSequence());
 
@@ -159,20 +142,25 @@ class ImsFoundationAndSecurityTest extends DatabaseSupport {
                 "confidential evidence".getBytes(StandardCharsets.UTF_8)));
         FileDetailsDTO stored = fileService.createNewFile(upload, admin.getId(), FileService.PRIVATE);
 
-        linkService.linkDocument("FINDING", 999, stored.getFileInfoId(), stored.getId(),
-                "EVIDENCE", null, "شاهد ممیزی", admin.getId());
+        ImsControlledDocument document = new ImsControlledDocument();
+        document.setExternalId(UUID.randomUUID().toString());
+        document.setCode("PR-GUARD-" + TestData.nextSequence());
+        document.setTitle("سند محرمانه");
+        document.setDocumentType("PR");
+        document.setStatus("DRAFT");
+        document.setFileInfoId(stored.getFileInfoId());
+        document.setCreatedByUserId(admin.getId());
+        document.setCreatedAt(Instant.now());
+        documents.saveAndFlush(document);
 
-        // Admin sees full filename & link; regularUser (without folder grant) sees redacted DocumentRef!
-        var adminLinks = linkService.listForSubject("FINDING", 999, admin.getId());
-        assertThat(adminLinks).hasSize(1);
-        assertThat(adminLinks.get(0).document().accessible()).isTrue();
-        assertThat(adminLinks.get(0).document().fileName()).isEqualTo("evidence-secret.txt");
+        var forAdmin = documentPort.resolveForViewer(stored.getFileInfoId(), stored.getId(), admin.getId());
+        assertThat(forAdmin.accessible()).isTrue();
+        assertThat(forAdmin.fileName()).isEqualTo("evidence-secret.txt");
 
-        var userLinks = linkService.listForSubject("FINDING", 999, regularUser.getId());
-        assertThat(userLinks).hasSize(1);
-        assertThat(userLinks.get(0).document().accessible()).isFalse();
-        assertThat(userLinks.get(0).document().fileName()).isNull();
-        assertThat(userLinks.get(0).document().folderPath()).isNull();
+        var forOther = documentPort.resolveForViewer(stored.getFileInfoId(), stored.getId(), regularUser.getId());
+        assertThat(forOther.accessible()).isFalse();
+        assertThat(forOther.fileName()).isNull();
+        assertThat(forOther.folderPath()).isNull();
 
         // Moving the file into the recycle bin is still allowed, but permanent purge MUST be blocked by ImsTrashPurgeGuard!
         fileService.deleteCompleteFileById(stored.getFileInfoId(), admin.getId());

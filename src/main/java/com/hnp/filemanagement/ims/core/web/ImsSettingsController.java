@@ -2,9 +2,7 @@ package com.hnp.filemanagement.ims.core.web;
 
 import com.hnp.filemanagement.identity.security.UserDetailsImpl;
 import com.hnp.filemanagement.ims.ImsFeatureGuard;
-import com.hnp.filemanagement.ims.core.domain.ImsCalendarService;
 import com.hnp.filemanagement.ims.core.domain.ImsExcelExportService;
-import com.hnp.filemanagement.ims.core.domain.ImsStandardService;
 import com.hnp.filemanagement.ims.core.domain.OrgUnitService;
 import com.hnp.filemanagement.ims.document.domain.ImsUserSignatureService;
 import com.hnp.filemanagement.ims.port.ImsIdentityPort;
@@ -23,7 +21,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
-import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -31,7 +28,7 @@ import java.util.stream.Collectors;
 
 /**
  * IMS foundational administration: organizational units, unit supervisors & members, role unit
- * grants, admin-only user signature registry, standards/editions/clauses, lookups, and Jalali holidays.
+ * grants, and the admin-only user signature registry.
  */
 @Controller
 @RequestMapping("/ims/settings")
@@ -40,8 +37,6 @@ public class ImsSettingsController {
 
     private final ImsFeatureGuard featureGuard;
     private final OrgUnitService orgUnitService;
-    private final ImsStandardService standardService;
-    private final ImsCalendarService calendarService;
     private final ImsUserSignatureService signatureService;
     private final ImsIdentityPort identityPort;
     private final ImsExcelExportService excelExportService;
@@ -50,8 +45,6 @@ public class ImsSettingsController {
 
     public ImsSettingsController(ImsFeatureGuard featureGuard,
                                  OrgUnitService orgUnitService,
-                                 ImsStandardService standardService,
-                                 ImsCalendarService calendarService,
                                  ImsUserSignatureService signatureService,
                                  ImsIdentityPort identityPort,
                                  ImsExcelExportService excelExportService,
@@ -59,8 +52,6 @@ public class ImsSettingsController {
                                  UiMessages messages) {
         this.featureGuard = featureGuard;
         this.orgUnitService = orgUnitService;
-        this.standardService = standardService;
-        this.calendarService = calendarService;
         this.signatureService = signatureService;
         this.identityPort = identityPort;
         this.excelExportService = excelExportService;
@@ -72,18 +63,6 @@ public class ImsSettingsController {
     public ResponseEntity<byte[]> exportOrgUnitsExcel(@RequestParam(name = "q", required = false) String q) {
         featureGuard.requireEnabled();
         return ExcelWorkbookBuilder.toResponse(excelExportService.exportOrgUnits(q), "ims-org-units.xlsx");
-    }
-
-    @GetMapping("/standards/export.xlsx")
-    public ResponseEntity<byte[]> exportStandardsExcel(@RequestParam(name = "q", required = false) String q) {
-        featureGuard.requireEnabled();
-        return ExcelWorkbookBuilder.toResponse(excelExportService.exportStandards(q), "ims-standards.xlsx");
-    }
-
-    @GetMapping("/lookups/export.xlsx")
-    public ResponseEntity<byte[]> exportLookupsExcel(@RequestParam(name = "q", required = false) String q) {
-        featureGuard.requireEnabled();
-        return ExcelWorkbookBuilder.toResponse(excelExportService.exportLookupsAndHolidays(q), "ims-lookups-calendar.xlsx");
     }
 
     @GetMapping("/org-units")
@@ -231,135 +210,4 @@ public class ImsSettingsController {
         return "redirect:/ims/settings/org-units";
     }
 
-    @GetMapping("/standards")
-    public String standards(@RequestParam(name = "q", required = false) String q,
-                            @RequestParam(name = "page", defaultValue = "1") int page,
-                            @RequestParam(name = "size", defaultValue = "20") int size,
-                            Model model) {
-        featureGuard.requireEnabled();
-        var filteredClauses = standardService.listClauses(null).stream()
-                .filter(c -> ImsPagination.matches(q, c.code(), c.title(), c.description()))
-                .toList();
-        var clauseSlice = ImsPagination.slice(filteredClauses, page, size);
-        model.addAttribute("standards", standardService.listStandards());
-        model.addAttribute("editions", standardService.listEditions());
-        model.addAttribute("clauses", clauseSlice.items());
-        model.addAttribute("pageSlice", clauseSlice);
-        model.addAttribute("q", q == null ? "" : q);
-        return "ims/settings-standards.html";
-    }
-
-    @PostMapping("/standards")
-    public String createStandard(@RequestParam("code") String code,
-                                 @RequestParam("title") String title,
-                                 @RequestParam(name = "description", required = false) String description,
-                                 @AuthenticationPrincipal UserDetailsImpl principal,
-                                 RedirectAttributes flash) {
-        featureGuard.requireEnabled();
-        globalGeneralLogging.detail("create IMS standard code=" + code);
-        try {
-            standardService.createStandard(code, title, description, principal.getId());
-            flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.standard.created"));
-        } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", messages.error(e));
-        }
-        return "redirect:/ims/settings/standards";
-    }
-
-    @PostMapping("/standards/editions")
-    public String createEdition(@RequestParam("standardId") int standardId,
-                                @RequestParam("editionCode") String editionCode,
-                                @RequestParam("title") String title,
-                                @AuthenticationPrincipal UserDetailsImpl principal,
-                                RedirectAttributes flash) {
-        featureGuard.requireEnabled();
-        globalGeneralLogging.detail("create IMS edition standardId=" + standardId + " edition=" + editionCode);
-        try {
-            standardService.createEdition(standardId, editionCode, title, principal.getId());
-            flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.edition.created"));
-        } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", messages.error(e));
-        }
-        return "redirect:/ims/settings/standards";
-    }
-
-    @PostMapping("/standards/clauses")
-    public String createClause(@RequestParam("editionId") int editionId,
-                               @RequestParam("code") String code,
-                               @RequestParam("title") String title,
-                               @RequestParam(name = "description", required = false) String description,
-                               @AuthenticationPrincipal UserDetailsImpl principal,
-                               RedirectAttributes flash) {
-        featureGuard.requireEnabled();
-        globalGeneralLogging.detail("create IMS clause editionId=" + editionId + " code=" + code);
-        try {
-            standardService.createClause(editionId, code, title, description, principal.getId());
-            flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.clause.created"));
-        } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", messages.error(e));
-        }
-        return "redirect:/ims/settings/standards";
-    }
-
-    @GetMapping("/lookups")
-    public String lookups(@RequestParam(name = "q", required = false) String q,
-                          @RequestParam(name = "page", defaultValue = "1") int page,
-                          @RequestParam(name = "size", defaultValue = "20") int size,
-                          Model model) {
-        featureGuard.requireEnabled();
-        var filtered = calendarService.listAllLookups().stream()
-                .filter(l -> ImsPagination.matches(q, l.category(), l.stableKey(), l.labelFa(), l.labelEn()))
-                .toList();
-        var slice = ImsPagination.slice(filtered, page, size);
-        model.addAttribute("lookups", slice.items());
-        model.addAttribute("pageSlice", slice);
-        model.addAttribute("q", q == null ? "" : q);
-        model.addAttribute("holidays", calendarService.listHolidays());
-        return "ims/settings-lookups.html";
-    }
-
-    @PostMapping("/lookups")
-    public String createLookup(@RequestParam("category") String category,
-                               @RequestParam("stableKey") String stableKey,
-                               @RequestParam("labelFa") String labelFa,
-                               @RequestParam(name = "labelEn", required = false) String labelEn,
-                               @RequestParam(name = "sortOrder", defaultValue = "0") int sortOrder,
-                               @AuthenticationPrincipal UserDetailsImpl principal,
-                               RedirectAttributes flash) {
-        featureGuard.requireEnabled();
-        globalGeneralLogging.detail("create IMS lookup " + category + "/" + stableKey);
-        try {
-            calendarService.createLookup(category, stableKey, labelFa, labelEn, sortOrder, principal.getId());
-            flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.lookup.created"));
-        } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", messages.error(e));
-        }
-        return "redirect:/ims/settings/lookups";
-    }
-
-    @PostMapping("/holidays")
-    public String addHoliday(@RequestParam("holidayDate") String holidayDate,
-                             @RequestParam("title") String title,
-                             @AuthenticationPrincipal UserDetailsImpl principal,
-                             RedirectAttributes flash) {
-        featureGuard.requireEnabled();
-        globalGeneralLogging.detail("add IMS holiday date=" + holidayDate);
-        try {
-            calendarService.addHoliday(LocalDate.parse(holidayDate), title, principal.getId());
-            flash.addFlashAttribute("imsSuccess", messages.get("ims.flash.holiday.created"));
-        } catch (RuntimeException e) {
-            flash.addFlashAttribute("imsError", messages.error(e));
-        }
-        return "redirect:/ims/settings/lookups";
-    }
-
-    @PreAuthorize("hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')")
-    @PostMapping("/holidays/{id}/delete")
-    public String deleteHoliday(@PathVariable("id") int id,
-                                @AuthenticationPrincipal UserDetailsImpl principal) {
-        featureGuard.requireEnabled();
-        globalGeneralLogging.detail("delete IMS holiday id=" + id);
-        calendarService.deleteHoliday(id, principal.getId());
-        return "redirect:/ims/settings/lookups";
-    }
 }

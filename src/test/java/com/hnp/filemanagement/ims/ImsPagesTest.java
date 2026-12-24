@@ -96,8 +96,7 @@ class ImsPagesTest extends DatabaseSupport {
         role.setRoleName("IMS_PAGES_READER_" + TestData.nextSequence());
         Set<Permission> held = new HashSet<>();
         for (PermissionEnum permission : List.of(PermissionEnum.IMS_DASHBOARD_PAGE, PermissionEnum.IMS_INBOX_PAGE,
-                PermissionEnum.IMS_APPROVED_DOCS_PAGE, PermissionEnum.IMS_DOCUMENT_PAGE, PermissionEnum.IMS_AUDIT_PAGE,
-                PermissionEnum.IMS_CAPA_PAGE)) {
+                PermissionEnum.IMS_APPROVED_DOCS_PAGE, PermissionEnum.IMS_DOCUMENT_PAGE)) {
             held.add(permissions.findByPermissionName(permission).orElseGet(() -> {
                 Permission created = new Permission();
                 created.setPermissionName(permission);
@@ -106,96 +105,13 @@ class ImsPagesTest extends DatabaseSupport {
         }
         role.setPermissions(held);
         UserDetailsImpl reader = person(roles.save(role), unit);
-        for (String page : List.of("/ims", "/ims/inbox", "/ims/documents", "/ims/approved-documents", "/ims/templates",
-                "/ims/audits", "/ims/capa")) {
+        for (String page : List.of("/ims", "/ims/inbox", "/ims/documents", "/ims/approved-documents", "/ims/templates")) {
             assertThat(open(page, reader)).as(page).doesNotContain("name=\"title\"");
             open(page + "?q=zzzz-nothing", admin);
         }
-        for (String page : List.of("/ims/settings/org-units", "/ims/settings/standards", "/ims/settings/lookups")) {
-            open(page, admin);
-        }
+        open("/ims/settings/org-units", admin);
         assertThat(open("/ims/documents?status=DRAFT&documentType=WI&sort=title&unitId=" + unit, admin))
                 .contains("aria-current=\"page\"").contains("value=\"" + unit + "\" selected");
-    }
-
-    @Test
-    @DisplayName("A CAPA case goes from its form to closed by the steps its own page offers")
-    void capaCase() throws Exception {
-        String page = send(post("/ims/capa").param("caseType", "NONCONFORMITY").param("severity", "MAJ").param("priority", "HIGH")
-                .param("title", "نشت روغن").param("problemStatement", "نشت در پمپ").param("ownerUnitId", "" + unit)
-                .param("ownerUserId", "").param("dueDate", ""));
-        page = step(page, "SUBMITTED", null);
-        page = step(page, "UNDER_REVIEW", null);
-        page = step(page, "ACTION_REQUIRED", null);
-        send(post(page + "/root-causes").param("method", "5-WHY").param("analysisText", "فرسودگی"));
-        send(post(page + "/tasks").param("title", "تعویض واشر").param("assigneeUserId", "").param("verifierUserId", "")
-                .param("dueDate", "").param("priority", "MEDIUM").param("description", ""));
-        String task = jdbc.queryForObject("SELECT external_id FROM work_task WHERE title = 'تعویض واشر'", String.class);
-        assertThat(open("/ims/inbox", admin)).contains("/ims/tasks/" + task + "/submit");
-        send(post("/ims/tasks/{id}/submit", task).param("note", "انجام شد").param("returnTo", page));
-        // Nobody verifies their own work, so the page does not offer it to them.
-        assertThat(open(page, admin)).doesNotContain("/ims/tasks/" + task + "/verify");
-        UserDetailsImpl executor = admin;
-        admin = person(roles.findByRoleNameIgnoreCase(FixedRole.ADMIN.roleName()).orElseThrow(), null);
-        assertThat(open(page, admin)).contains("/ims/tasks/" + task + "/verify");
-        send(post("/ims/tasks/{id}/verify", task).param("approved", "true").param("note", "").param("returnTo", page));
-        admin = executor;
-        page = step(page, "PENDING_VERIFICATION", null);
-        page = step(page, "PENDING_EFFECTIVENESS", null);
-        assertThat(open(page, admin)).contains(page + "/effectiveness\"");
-        send(post(page + "/effectiveness").param("decision", "EFFECTIVE").param("scorePercent", "90").param("criteria", "").param("notes", "خوب"));
-        String closed = open(page, admin);
-        assertThat(closed).contains("ims-step is-done").doesNotContain("is-current").doesNotContain(page + "/tasks\"")
-                .contains("value=\"REOPENED\"");
-        open("/ims/capa?view=closed", admin);
-        open("/ims", admin);
-    }
-
-    @Test
-    @DisplayName("A file is attached to a CAPA case by the picker's own answer, and one that is no such answer is refused")
-    void capaEvidence() throws Exception {
-        String page = send(post("/ims/capa").param("caseType", "IMPROVEMENT").param("title", "بهبود").param("problemStatement", "شرح"));
-        document("شاهد پرونده");
-        entityManager.flush();
-        entityManager.clear();
-        String found = mvc.perform(get("/ims/capa/files").param("q", "").with(user(admin))).andReturn().getResponse().getContentAsString();
-        var id = Pattern.compile("\"(\\d+:\\d+)\"").matcher(found);
-        assertThat(id.find()).as(found).isTrue();
-        send(post(page + "/links").param("file", id.group(1)).param("purpose", "EVIDENCE").param("note", "عکس"));
-        assertThat(open(page, admin)).contains("/files/file-info/" + id.group(1).split(":")[0]).contains("عکس");
-        send(post(page + "/links").param("file", "x:1").param("purpose", "EVIDENCE"));
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM ims_document_link WHERE subject_type = 'CAPA_CASE'", Integer.class)).isEqualTo(1);
-    }
-
-    @Test
-    @DisplayName("A programme, its session, findings and report open at every stage, and cancelling asks for a reason")
-    void auditProgramme() throws Exception {
-        String programme = send(post("/ims/audits").param("title", "ممیزی سالانه").param("auditType", "INTERNAL").param("jalaliYear", "")
-                .param("ownerUnitId", "" + unit).param("coordinatorUserId", "").param("plannedStartDate", "").param("plannedEndDate", ""));
-        assertThat(open(programme, admin)).contains("value=\"CANCELLED\"").contains("name=\"reason\"");
-        String session = send(post(programme + "/sessions").param("title", "ممیزی تولید").param("auditedUnitId", "" + unit)
-                .param("leadAuditorUserId", "").param("standardEditionId", "").param("plannedDate", ""));
-        programme = step(programme, "SUBMITTED", "programme");
-        programme = step(programme, "APPROVED", "programme");
-        programme = step(programme, "IN_PROGRESS", "programme");
-        session = step(session, "IN_PROGRESS", "session");
-        send(post(session + "/findings").param("findingType", "MAJ").param("title", "نبود سابقه").param("description", "سابقه دیده نشد").param("clauseId", ""));
-        String finding = jdbc.queryForObject("SELECT external_id FROM ims_finding WHERE title = 'نبود سابقه'", String.class);
-        String name = session.substring(session.lastIndexOf('/') + 1);
-        assertThat(open(session, admin)).contains("/ims/audits/findings/" + finding + "/submit");
-        send(post("/ims/audits/findings/{id}/submit", finding).param("sessionExternalId", name));
-        send(post("/ims/audits/findings/{id}/review", finding).param("sessionExternalId", name).param("approve", "false").param("note", "کامل نیست"));
-        assertThat(open(session, admin)).contains("کامل نیست");
-        send(post("/ims/audits/findings/{id}/submit", finding).param("sessionExternalId", name));
-        send(post("/ims/audits/findings/{id}/review", finding).param("sessionExternalId", name).param("approve", "true").param("note", ""));
-        assertThat(open(session, admin)).contains("/ims/audits/findings/" + finding + "/open-capa");
-        open(send(post("/ims/audits/findings/{id}/open-capa", finding).param("sessionExternalId", name)), admin);
-        session = step(session, "REVIEW_PENDING", "session");
-        session = step(session, "REPORT_APPROVED", "session");
-        session = step(session, "COMPLETED", "session");
-        assertThat(open(session, admin)).doesNotContain(session + "/findings\"");
-        step(programme, "COMPLETED", "programme");
-        open("/ims/audits", admin);
     }
 
     @Test
@@ -264,12 +180,6 @@ class ImsPagesTest extends DatabaseSupport {
                 .param("verb", "READ").param("includeBelow", "false"));
         assertThat(units.listGrants()).anyMatch(g -> g.roleId() == role.getId() && !g.includeBelow());
         open("/ims/settings/org-units", admin);
-        send(post("/ims/settings/standards").param("code", "ISO P").param("title", "کیفیت"));
-        int standard = jdbc.queryForObject("SELECT id FROM ims_standard WHERE code = 'ISO P'", Integer.class);
-        send(post("/ims/settings/standards/editions").param("standardId", "" + standard).param("editionCode", "2015").param("title", "ویرایش"));
-        send(post("/ims/settings/holidays").param("holidayDate", "2027-03-21").param("title", "نوروز"));
-        assertThat(open("/ims/settings/standards", admin)).contains("ISO P");
-        assertThat(open("/ims/settings/lookups", admin)).contains("نوروز");
     }
 
     @Test
@@ -288,10 +198,8 @@ class ImsPagesTest extends DatabaseSupport {
     void searchUsesItsIndex() {
         jdbc.execute("SET LOCAL enable_seqscan = off");
         jdbc.execute("SET LOCAL enable_indexscan = off");
-        for (String table : List.of("ims_controlled_document", "ims_action_case", "ims_audit_programme")) {
-            assertThat(String.join("\n", jdbc.queryForList("EXPLAIN SELECT r.* FROM " + table
-                    + " r WHERE r.search_key LIKE '%کمپرسور%' ESCAPE '\\'", String.class))).contains("search_key_trgm");
-        }
+        assertThat(String.join("\n", jdbc.queryForList("EXPLAIN SELECT r.* FROM ims_controlled_document"
+                + " r WHERE r.search_key LIKE '%کمپرسور%' ESCAPE '\\'", String.class))).contains("search_key_trgm");
     }
 
     @Test
@@ -299,16 +207,11 @@ class ImsPagesTest extends DatabaseSupport {
     void steps() {
         assertThat(progress.of("REVISION", "IN_REVIEW")).extracting(ImsProgress.Step::mark)
                 .containsExactly("done", "done", "current", "next", "next");
-        assertThat(progress.of("CAPA", "CLOSED")).extracting(ImsProgress.Step::mark).containsOnly("done");
-        assertThat(progress.of("SESSION", "CANCELLED")).isEmpty();
+        assertThat(progress.of("REVISION", "EFFECTIVE")).extracting(ImsProgress.Step::mark).containsOnly("done");
+        assertThat(progress.of("REVISION", "SOMETHING_ELSE")).isEmpty();
     }
 
     /** Takes the step the record's page offers, and gives the page back. */
-    private String step(String page, String to, String kind) throws Exception {
-        assertThat(open(page, admin)).as("the step to " + to).contains("name=\"targetStatus\" value=\"" + to + "\"");
-        send(post(page + "/transition").param("targetStatus", to));
-        return page;
-    }
 
     private String open(String page, UserDetailsImpl who) throws Exception {
         entityManager.flush();

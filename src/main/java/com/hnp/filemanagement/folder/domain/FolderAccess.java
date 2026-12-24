@@ -39,17 +39,22 @@ public final class FolderAccess {
     private final NavigableSet<String> readable;
     private final NavigableSet<String> writable;
     private final boolean classGrants;
+    private final boolean folderShares;
+    /** The folders of the single files given to the person: walked into, never read ({@link #holdsOpenedFiles}). */
+    private final NavigableSet<String> openedIn;
 
     public FolderAccess(boolean unrestricted, List<String> readablePaths, List<String> writablePaths) {
-        this(unrestricted, readablePaths, writablePaths, false);
+        this(unrestricted, readablePaths, writablePaths, false, false, List.of());
     }
 
     private FolderAccess(boolean unrestricted, Collection<String> readablePaths, Collection<String> writablePaths,
-                         boolean classGrants) {
+                         boolean classGrants, boolean folderShares, Collection<String> openedIn) {
         this.unrestricted = unrestricted;
         this.readable = Collections.unmodifiableNavigableSet(reduce(readablePaths));
         this.writable = Collections.unmodifiableNavigableSet(reduce(writablePaths));
         this.classGrants = classGrants;
+        this.folderShares = folderShares;
+        this.openedIn = Collections.unmodifiableNavigableSet(new TreeSet<>(openedIn));
     }
 
     /** Everything is reachable — an administrator, or enforcement switched off. */
@@ -79,12 +84,43 @@ public final class FolderAccess {
 
     /** {@link #of(Collection)}, saying whether a role of the person holds a class grant (roadmap Phase 14). */
     public static FolderAccess of(Collection<GrantedPath> grants, boolean classGrants) {
+        return of(grants, classGrants, false, List.of());
+    }
+
+    /**
+     * {@link #of(Collection, boolean)} with what was given to the person file by file and folder by folder (roadmap
+     * 13.25).
+     *
+     * @param folderShares whether one of {@code grants} is a folder given, rather than granted
+     * @param openedIn     the folders the single files given to them are in - each a place they may walk to, whose other
+     *                     files they learn nothing of
+     */
+    public static FolderAccess of(Collection<GrantedPath> grants, boolean classGrants, boolean folderShares,
+                                  Collection<String> openedIn) {
         List<String> readable = grants.stream().map(GrantedPath::path).toList();
         List<String> writable = grants.stream()
                 .filter(grant -> grant.permission() == FolderPermission.WRITE)
                 .map(GrantedPath::path)
                 .toList();
-        return new FolderAccess(false, readable, writable, classGrants);
+        return new FolderAccess(false, readable, writable, classGrants, folderShares, openedIn);
+    }
+
+    /** Whether a folder was given to the person, a role or a unit of theirs, beside what they are granted. */
+    public boolean hasFolderShares() {
+        return folderShares;
+    }
+
+    /** Whether any single file was. */
+    public boolean hasOpenedFiles() {
+        return !openedIn.isEmpty();
+    }
+
+    /**
+     * Whether a file in the folder at this path was given to the person by itself. Which one is asked of the database
+     * ({@link OpenedFile}), and only where this says there is one.
+     */
+    public boolean holdsOpenedFiles(String path) {
+        return openedIn.contains(path);
     }
 
     /** Whether a role of the person holds a class grant - whatever folders it covers today (roadmap Phase 14). */
@@ -170,6 +206,9 @@ public final class FolderAccess {
      *
      * <p>Only the readable list is consulted, and that is complete: every write grant is in it too. The
      * paths beneath this one follow it in sorted order, so the first after it says.
+     *
+     * <p>The way to a single file given to the person (roadmap 13.25) is shown the same, and there the file's own folder
+     * is a signpost too: it opens, and lists that file alone.
      */
     public boolean isOnPathTo(String path) {
         if (Bin.holds(path)) {
@@ -179,7 +218,11 @@ public final class FolderAccess {
             return true;
         }
         String next = readable.higher(path);
-        return next != null && next.startsWith(path);
+        if (next != null && next.startsWith(path)) {
+            return true;
+        }
+        String opened = openedIn.ceiling(path);
+        return opened != null && opened.startsWith(path);
     }
 
     /**
@@ -201,14 +244,19 @@ public final class FolderAccess {
             return Optional.empty();
         }
         Set<Integer> ids = new LinkedHashSet<>();
-        for (String granted : readable.tailSet(parentPath, false)) {
-            if (!granted.startsWith(parentPath)) {
+        collectChildrenTowards(readable, parentPath, ids);
+        collectChildrenTowards(openedIn, parentPath, ids);
+        return Optional.of(ids);
+    }
+
+    private static void collectChildrenTowards(NavigableSet<String> paths, String parentPath, Set<Integer> ids) {
+        for (String path : paths.tailSet(parentPath, false)) {
+            if (!path.startsWith(parentPath)) {
                 break;
             }
-            String rest = granted.substring(parentPath.length());
+            String rest = path.substring(parentPath.length());
             ids.add(Integer.valueOf(rest.substring(0, rest.indexOf('/'))));
         }
-        return Optional.of(ids);
     }
 
     /** Whether the folder should appear in the tree at all: readable, or a step towards something readable. */
@@ -218,6 +266,6 @@ public final class FolderAccess {
 
     /** True when this person can reach nothing at all — every list is empty and every open is denied. */
     public boolean isEmpty() {
-        return !unrestricted && readable.isEmpty();
+        return !unrestricted && readable.isEmpty() && openedIn.isEmpty();
     }
 }

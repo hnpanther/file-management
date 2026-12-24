@@ -344,21 +344,6 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
     }
 
     @Override
-    public List<DocumentRef> listReadableFiles(String query, int principalId, int limit) {
-        int bounded = Math.max(1, Math.min(limit, 100));
-        var page = fileService.getPageFileInfo(bounded, 0, query == null ? "" : query, principalId).content();
-        if (page.isEmpty()) return List.of();
-        var ids = page.stream().map(FileInfoDTO::getId).toList();
-        var latest = fileDetailsRepository.findLatestVersionOf(ids).stream()
-                .collect(Collectors.toMap(fd -> fd.getFileInfo().getId(), fd -> fd, (a, b) -> a));
-        return page.stream().filter(f -> latest.containsKey(f.getId())).map(f -> {
-            FileDetails revision = latest.get(f.getId());
-            return new DocumentRef(f.getId(), revision.getId(), revision.getFileName(), revision.getVersion(),
-                    revision.getFileExtension(), f.getFolderTitle(), false, true);
-        }).toList();
-    }
-
-    @Override
     public Optional<String> folderLabelIfReadable(int folderId, int principalId) {
         Folder folder = folderRepository.findById(folderId).orElse(null);
         if (folder == null || folder.getPath() == null || folder.getPath().startsWith(BIN_PREFIX)) {

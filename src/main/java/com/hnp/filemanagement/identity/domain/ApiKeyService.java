@@ -144,6 +144,8 @@ public class ApiKeyService {
             apiKey.setMayCreateFolders(request.isMayCreateFolders());
             apiKey.setMayDeleteFiles(request.isMayDeleteFiles());
             apiKey.setMayDeleteFolders(request.isMayDeleteFolders());
+        } else {
+            apiKey.setMayGiveAccess(request.isMayGiveAccess());
         }
         apiKey.setTitle(request.getTitle());
         apiKey.setDescription(request.getDescription());
@@ -218,6 +220,7 @@ public class ApiKeyService {
         request.setMayCreateFolders(revoked.isMayCreateFolders());
         request.setMayDeleteFiles(revoked.isMayDeleteFiles());
         request.setMayDeleteFolders(revoked.isMayDeleteFolders());
+        request.setMayGiveAccess(revoked.isMayGiveAccess());
         LocalDate lastDay = lastDayOf(revoked.getExpiresAt());
         request.setExpiresAt(lastDay != null && lastDay.isAfter(LocalDate.now(clock)) ? lastDay : null);
         request.setFolderGrants(revoked.getFolderGrants().stream()
@@ -305,6 +308,8 @@ public class ApiKeyService {
             apiKey.setMayCreateFolders(request.isMayCreateFolders());
             apiKey.setMayDeleteFiles(request.isMayDeleteFiles());
             apiKey.setMayDeleteFolders(request.isMayDeleteFolders());
+        } else {
+            apiKey.setMayGiveAccess(request.isMayGiveAccess());
         }
 
         actionHistoryService.saveActionHistory(EntityEnum.ApiKey, id, ActionEnum.UPDATE_VALUES,
@@ -600,12 +605,13 @@ public class ApiKeyService {
         dto.setMayCreateFolders(apiKey.isMayCreateFolders());
         dto.setMayDeleteFiles(apiKey.isMayDeleteFiles());
         dto.setMayDeleteFolders(apiKey.isMayDeleteFolders());
+        dto.setMayGiveAccess(apiKey.isMayGiveAccess());
         return dto;
     }
 
     /** What an S3 key may do beyond its grants, for the action history; nothing for a V1 key. */
     private static String capabilities(ApiKey apiKey) {
-        return apiKey.getKind() != ApiKeyKind.S3 ? "" : ", mayCreateFolders=" + apiKey.isMayCreateFolders()
+        return apiKey.getKind() != ApiKeyKind.S3 ? ", mayGiveAccess=" + apiKey.isMayGiveAccess() : ", mayCreateFolders=" + apiKey.isMayCreateFolders()
                 + ", mayDeleteFiles=" + apiKey.isMayDeleteFiles() + ", mayDeleteFolders=" + apiKey.isMayDeleteFolders();
     }
 

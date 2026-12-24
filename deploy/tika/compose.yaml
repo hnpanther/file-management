@@ -1,6 +1,5 @@
 # Apache Tika 4.1 for file-management - reading the text of documents, and OCR of images and scans
-# in Persian and English (roadmap Phase 11). The application does not use it yet: this is here to
-# try Tika on real files before 11.1 wires it in.
+# in Persian and English (roadmap Phase 11). The application's worker calls it over HTTP.
 #
 #   cp .env.example .env
 #   docker compose build            # the official image plus Persian
@@ -69,17 +68,29 @@ services:
 
   tika-ocr:
     <<: *tika
+    # Starts with the Persian model of .env, checked first; an empty, broken or missing one stops the start.
+    entrypoint: ["bash", "/start-ocr.sh"]
     command: ["-c", "/tika-config/tika-config.json"]
     environment:
       <<: *tika-env
+      # "standard" is the image's own; any other is a directory of tessdata/ (README.md, "The Persian model").
+      TIKA_FAS_MODEL: ${TIKA_FAS_MODEL:-standard}
       # One thread per Tesseract process: the cores are shared between concurrent pages, not
       # spread under one.
       OMP_THREAD_LIMIT: "1"
     volumes:
       - ./config/ocr.json:/tika-config/tika-config.json:ro
       - ocr-tmp:/tmp
-      # Optional, more accurate Persian (README.md, "A better Persian model"):
-      # - ./tessdata/fas.traineddata:/usr/share/tesseract-ocr/5/tessdata/fas.traineddata:ro
+      - ./start-ocr.sh:/start-ocr.sh:ro
+      - ./models.sha256:/tika-models.sha256:ro
+      - ./tessdata:/tika-models:ro
+    healthcheck:
+      # The port, and the model still the file it started with (one replaced underneath is noticed).
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9998 && sha256sum --check --status /tmp/fas-model.sha256"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
     ports:
       - "${TIKA_BIND:-127.0.0.1}:${TIKA_OCR_PORT:-9999}:9998"
     cpus: ${TIKA_OCR_CPUS:-2}

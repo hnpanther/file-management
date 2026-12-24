@@ -59,8 +59,7 @@ public enum FixedRole {
 
     /** Full IMS business scope. No platform, identity, signature or grant administration. */
     private static final Set<PermissionEnum> IMS_PERMISSIONS = Collections.unmodifiableSet(PermissionGroup.membersOf(
-            PermissionGroup.IMS_CORE, PermissionGroup.IMS_AUDIT, PermissionGroup.IMS_CAPA,
-            PermissionGroup.IMS_DOCUMENT_CONTROL, PermissionGroup.IMS_COORDINATION));
+            PermissionGroup.IMS_CORE, PermissionGroup.IMS_DOCUMENT_CONTROL, PermissionGroup.IMS_COORDINATION));
 
     /** The role's name as stored in {@code role.role_name}. */
     public String roleName() {

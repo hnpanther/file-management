@@ -13,11 +13,9 @@ import lombok.Setter;
 import java.time.Instant;
 
 /**
- * Unified work task shared by IMS (CAPA actions, verifications, document reviews) and future
- * approval workflows (roadmap 8.15 WF-03..11).
+ * A step of a workflow that waits for a person: checking, approving, finalizing or correcting a controlled document.
  *
- * <p>Uses optimistic locking ({@link #version}) and preserves {@link #originalDueAt} forever while
- * recording approved deadline extensions on {@link #currentDueAt}.
+ * <p>Uses optimistic locking ({@link #version}).
  */
 @Entity
 @Table(name = "work_task")

@@ -294,6 +294,15 @@ public enum PermissionEnum {
     //@DeleteMapping("share-links/{id}") - revoke anyone's link, and see every link on the page
     REVOKE_SHARE_LINK,
 
+    // AccessShareResource @RequestMapping("/resource/access") and AccessShareController (roadmap 13.25) =================
+    //@PostMapping("files/{id}", "folders/{id}") - give a person, a role or a unit access to one file or folder one may write to;
+    //@DeleteMapping("files/{id}/{shareId}", "folders/{id}/{shareId}") - take it back; @GetMapping("recipients") - find whom to give it to
+    GIVE_ACCESS,
+    //@GetMapping("files/{id}", "folders/{id}") - who has access to a file or a folder one may write to; with ACCESS_REPORT_PAGE, to any
+    WHO_HAS_ACCESS,
+    //AccessShareController @GetMapping("/files/shared-with-me") - the files and folders given to oneself
+    SHARED_WITH_ME_PAGE,
+
     //@PutMapping("{folderId}/move") - move a folder, with everything beneath it, under another parent
     REST_MOVE_FOLDER,
 
@@ -391,6 +400,12 @@ public enum PermissionEnum {
 //    FolderApi @GetMapping("search")  - folders by their metadata
     API_SEARCH_METADATA,
 
+//    AccessShareApi @GetMapping("files/file-info/{fileInfoId}/access", "folders/{folderId}/access")  - who was given a file or a folder
+    API_GET_ACCESS,
+
+//    AccessShareApi @PostMapping, @DeleteMapping("{shareId}") of the same  - give it to a person, a role or a unit, and take it back
+    API_GIVE_ACCESS,
+
 //    ContentSearchApi @GetMapping("content-search")  - files by the text in them, each with the pages it matched on (2.15.0)
     API_SEARCH_FILE_CONTENTS,
 
@@ -403,48 +418,17 @@ public enum PermissionEnum {
     // ImsDashboardController @GetMapping("/ims/inbox")
     IMS_INBOX_PAGE,
 
-    // ImsTaskController @PostMapping("/ims/tasks/{externalId}/**")
-    IMS_TASK_ACTION,
-
     // ImsDocumentController @GetMapping("/ims/approved-documents") - approved/effective IMS documents per unit
     IMS_APPROVED_DOCS_PAGE,
 
     // ImsDocumentController @PostMapping("/ims/documents/submit-draft") - submit own draft document for IMS coding
     IMS_DOCUMENT_SUBMIT_DRAFT,
 
-    // ImsAuditController @GetMapping("/ims/audits/**")
-    IMS_AUDIT_PAGE,
-
-    // ImsAuditController @PostMapping("/ims/audits", sessions, report)
-    IMS_AUDIT_MANAGE,
-
-    // ImsAuditController @PostMapping("/ims/audits/{id}/approve", report approve)
-    IMS_AUDIT_APPROVE,
-
-    // ImsAuditController @PostMapping("/ims/audits/sessions/{id}/findings/**")
-    IMS_FINDING_MANAGE,
-
-    // ImsAuditController @PostMapping("/ims/audits/findings/{id}/approve|return")
-    IMS_FINDING_APPROVE,
-
     // Confidentiality gate for IMS records marked CONFIDENTIAL (roadmap 8.14)
     IMS_READ_CONFIDENTIAL,
 
     // Confidentiality gate for IMS records marked HIGHLY_CONFIDENTIAL (roadmap 8.14)
     IMS_READ_HIGHLY_CONFIDENTIAL,
-
-    // ImsCapaController @GetMapping("/ims/capa/**")
-    IMS_CAPA_PAGE,
-
-    // ImsCapaController @PostMapping("/ims/capa/**"), @GetMapping("/ims/capa/files") - the files offered as evidence
-    IMS_CAPA_MANAGE,
-
-    // ImsTaskController @PostMapping("/ims/tasks/{externalId}/verify"),
-    // @PostMapping("/ims/tasks/{externalId}/extensions/{extensionId}/decide")
-    IMS_CAPA_VERIFY,
-
-    // ImsCapaController @PostMapping("/ims/capa/{id}/effectiveness")
-    IMS_CAPA_EFFECTIVENESS,
 
     // ImsDocumentController @GetMapping("/ims/documents/**") & ImsFormTemplateController @GetMapping("/ims/templates/**")
     IMS_DOCUMENT_PAGE,

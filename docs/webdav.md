@@ -13,7 +13,7 @@ backed directly by the application's services rather than raw filesystem access:
 
 | Action in Explorer / Office | What happens inside `file-management` |
 |---|---|
-| Browse folders | `PROPFIND` lists only folders reachable through the user's **folder grants and class grants** (`FolderAccess`). Ungranted folders are hidden and return `404`. The Recycle Bin (`/0/`) is never listed. |
+| Browse folders | `PROPFIND` lists only folders reachable through the user's **folder grants and class grants** (`FolderAccess`), or on the way to a file given to the user by itself: there that file alone is listed, at its real path, for reading only - a `PUT`, `LOCK`, `MOVE` or `DELETE` is a `403` ([access.md](access.md#one-file-or-folder-given-to-somebody)). Ungranted folders are hidden and return `404`. The Recycle Bin (`/0/`) is never listed. |
 | Drag / upload a new file | `PUT` runs `FileService.createNewFile`: enforces `SAVE_NEW_FILE`, folder `WRITE` access, upload policy (allowed content kinds & size limits), quotas, SHA-256 checksums, history, webhooks, and content indexing. Windows Explorer's initial 0-byte placeholder `PUT` is staged privately until real bytes arrive. |
 | Save edits to an existing file | **Never overwrites.** Every `PUT` (and every Microsoft Office safe-save) calls `FileService.createNewFileDetails` to create a **new version** (`v+1`), keeping the same `file_info.id`, `external_id`, previous revisions, audit trail, and share links. |
 | Open a Word / Excel file for editing | `LOCK` acquires an exclusive check-out lock via **`FileLockService` (roadmap 13.4)** so other web and WebDAV users cannot upload conflicting versions (`423 Locked` on WebDAV, `409 Conflict` on web UI). `UNLOCK` releases the lock on close. |

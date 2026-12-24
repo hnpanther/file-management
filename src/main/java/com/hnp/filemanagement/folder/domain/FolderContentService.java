@@ -138,12 +138,12 @@ public class FolderContentService {
     public FolderContentDTO contentOf(Integer folderId, int page, int size, LevelRequest level, int principalId) {
         FolderAccess access = folderAccessService.accessFor(principalId);
         if (folderId == null) {
-            return contentOf(rootFolder(), access, page, size, level, false);
+            return contentOf(rootFolder(), access, principalId, page, size, level, false);
         }
         var entry = folderRepository.findExplorerFolder(folderId)
                 .orElseThrow(() -> new InvalidDataException("folder not found, id=" + folderId));
         Folder folder = requireVisible(entry.getFolder(), access);
-        return contentOf(folder, access, page, size, level, FolderAccessService.insideIms(folder, entry.getImsRootId()));
+        return contentOf(folder, access, principalId, page, size, level, FolderAccessService.insideIms(folder, entry.getImsRootId()));
     }
 
     /**
@@ -158,9 +158,9 @@ public class FolderContentService {
      * @param size files per page, as for {@link #contentOf(Integer, int, int, int)}
      * @throws InvalidDataException  if the id names no file - the answer an id that names no
      *                               folder gets here too
-     * @throws AccessDeniedException if this person may not read the folder the file is in: the
-     *                               link names a file, and a folder whose files stay hidden would
-     *                               not show it
+     * @throws AccessDeniedException if this person may neither read the folder the file is in nor
+     *                               was given the file: the link names a file, and a folder whose
+     *                               files stay hidden would not show it
      */
     public FolderContentDTO contentAround(int fileId, int size, int principalId) {
         FileInfo file = fileInfoRepository.findById(fileId)
@@ -168,17 +168,17 @@ public class FolderContentService {
         Folder folder = file.getFolder();
         FolderAccessService.requireOutsideBin(folder);
         FolderAccess access = folderAccessService.accessFor(principalId);
-        if (!access.canRead(folder.getPath())) {
-            throw new AccessDeniedException("no read access to the folder of file id=" + fileId);
-        }
+        folderAccessService.requireOpenAccess(access, file, principalId);
 
         int pageSize = pageRequest(0, size).getPageSize();
-        long before = fileInfoRepository.countInFolderSortedBefore(folder.getId(), file.getFileName());
-        return contentOf(folder, access, (int) (before / pageSize), size, LevelRequest.FIRST,
+        long before = access.canRead(folder.getPath())
+                ? fileInfoRepository.countInFolderSortedBefore(folder.getId(), file.getFileName())
+                : fileInfoRepository.countOpenedInFolderSortedBefore(folder.getId(), principalId, file.getFileName());
+        return contentOf(folder, access, principalId, (int) (before / pageSize), size, LevelRequest.FIRST,
                 folderAccessService.isImsManaged(folder));
     }
 
-    private FolderContentDTO contentOf(Folder folder, FolderAccess access, int page, int size,
+    private FolderContentDTO contentOf(Folder folder, FolderAccess access, int principalId, int page, int size,
                                        LevelRequest level, boolean imsManaged) {
         boolean readable = access.canRead(folder.getPath());
         PageRequest pageRequest = pageRequest(page, size);
@@ -187,7 +187,10 @@ public class FolderContentService {
 
         // Resolved once: it is a count plus a select, and asking for it again to fill in the page
         // numbers would double both. Null means there is nothing to page - see filePageOf.
-        Page<FileInfo> filePage = readable ? filePageOf(folder, term, pageRequest) : null;
+        // A folder on the way to a file given by itself lists that file and says nothing of the others (roadmap 13.25).
+        Page<FileInfo> filePage = readable ? filePageOf(folder, term, pageRequest)
+                : access.holdsOpenedFiles(folder.getPath())
+                        ? fileInfoRepository.findOpenedInFolder(folder.getId(), principalId, term, pageRequest) : null;
 
         int folderPageNumber = level.page();
         if (level.around() != null) {
@@ -368,8 +371,11 @@ public class FolderContentService {
             // The answer is already known.
             return Page.empty(pageRequest);
         }
-        return fileInfoRepository.searchFilesUnderReadable(id, term, pathPrefix, readScope.userId(),
-                readScope.apiKeyId(), pageRequest);
+        return readScope.files()
+                ? fileInfoRepository.searchFilesUnderReadableOrOpened(id, term, pathPrefix, readScope.userId(),
+                        readScope.apiKeyId(), pageRequest)
+                : fileInfoRepository.searchFilesUnderReadable(id, term, pathPrefix, readScope.userId(),
+                        readScope.apiKeyId(), pageRequest);
     }
 
     /**

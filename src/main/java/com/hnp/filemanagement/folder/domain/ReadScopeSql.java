@@ -2,6 +2,9 @@ package com.hnp.filemanagement.folder.domain;
 
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * A reader's {@link FolderReadScope} as SQL, for the queries written by hand - the content search
  * (2.15.0) and the reports (roadmap 12.9): the reader's grants read once into a CTE, and a condition
@@ -22,7 +25,7 @@ public final class ReadScopeSql {
         // Without a class grant, the class rows are left out as well as the class test (readable): never one without
         // the other, or a class grant's row - its scope's path, '/' for everywhere - would cover what it scopes whole.
         return scope.unrestricted() ? "" : "WITH granted AS MATERIALIZED (SELECT g.path, g.class_key, g.class_id FROM ("
-                + GrantedFolderPath.SQL + ") g WHERE g.user_id = :userId AND g.api_key_id = :apiKeyId"
+                + (scope.shares() ? GrantedFolderPath.SQL : GrantedFolderPath.GRANTS_SQL) + ") g WHERE g.user_id = :userId AND g.api_key_id = :apiKeyId"
                 + (scope.classes() ? "" : " AND g.class_id = 0") + ")\n";
     }
 
@@ -36,6 +39,29 @@ public final class ReadScopeSql {
             return more.isEmpty() ? "" : "WITH " + more + "\n";
         }
         return more.isEmpty() ? granted + "\n" : granted + ",\n" + more + "\n";
+    }
+
+    /**
+     * {@link #with} for a list of files: the files given to the reader one by one ({@link OpenedFile}, roadmap 13.25)
+     * read once beside the grants. Nothing more for a reader who was given none.
+     */
+    public static String withFiles(FolderReadScope scope, String more) {
+        if (scope.unrestricted() || !scope.files()) {
+            return with(scope, more);
+        }
+        String opened = "opened AS MATERIALIZED (SELECT DISTINCT o.file_id FROM (" + OpenedFile.SQL
+                + ") o WHERE o.user_id = :userId)";
+        return with(scope, more.isEmpty() ? opened : opened + ",\n" + more);
+    }
+
+    /**
+     * Whether the file {@code file}, in the folder {@code folder}, may be read: its folder may ({@link #readable}), or the
+     * file itself was given to the reader. Asked after {@link #withFiles}, never after {@link #with}.
+     */
+    public static String readableFile(FolderReadScope scope, String folder, String file) {
+        String byFolder = readable(scope, folder);
+        return scope.unrestricted() || !scope.files() ? byFolder
+                : "(" + byFolder + " OR " + file + ".id IN (SELECT file_id FROM opened))";
     }
 
     /**
@@ -68,12 +94,25 @@ public final class ReadScopeSql {
      * unrestricted scope.
      */
     public static String grantedWithSignposts(FolderReadScope scope) {
-        if (scope.unrestricted() || !scope.classes()) {
+        if (scope.unrestricted() || !(scope.classes() || scope.files())) {
             return granted(scope);
         }
-        return granted(scope).stripTrailing() + """
-                ,
-                signposts AS MATERIALIZED (
+        List<String> ways = new ArrayList<>();
+        if (scope.classes()) {
+            ways.add(WAY_TO_CLASSES);
+        }
+        if (scope.files()) {
+            // The way to a file given by itself, its own folder included (roadmap 13.25).
+            ways.add("""
+                    SELECT DISTINCT CAST(a.id AS integer) AS id
+                    FROM (SELECT DISTINCT o.folder_path FROM (%s) o WHERE o.user_id = :userId) f
+                    CROSS JOIN LATERAL unnest(string_to_array(btrim(f.folder_path, '/'), '/')) AS a(id)
+                """.formatted(OpenedFile.SQL));
+        }
+        return granted(scope).stripTrailing() + ",\nsignposts AS MATERIALIZED (\n" + String.join("UNION\n", ways) + ")\n";
+    }
+
+    private static final String WAY_TO_CLASSES = """
                     SELECT DISTINCT CAST(a.id AS integer) AS id
                     FROM granted g
                     JOIN folder d ON d.class_id = g.class_id AND d.path LIKE g.path || '%'
@@ -84,14 +123,13 @@ public final class ReadScopeSql {
                     FROM granted g
                     JOIN folder s ON s.path = g.path AND s.class_path LIKE '%' || g.class_key || '%'
                     CROSS JOIN LATERAL unnest(string_to_array(btrim(s.path, '/'), '/')) AS a(id)
-                    WHERE g.class_id <> 0)
+                    WHERE g.class_id <> 0
                 """;
-    }
 
     /**
      * Whether the folder {@code alias} may be walked into: readable, or on the way to something readable - above a
-     * folder grant, or one of the {@code signposts} of the class grants. What {@code FolderAccess#visible} answers.
-     * Asked after {@link #grantedWithSignposts}, never after {@link #granted} alone.
+     * folder grant, or one of the {@code signposts} of the class grants and of the files given one by one. What
+     * {@code FolderAccess#visible} answers. Asked after {@link #grantedWithSignposts}, never after {@link #granted} alone.
      */
     public static String visible(FolderReadScope scope, String alias) {
         if (scope.unrestricted()) {
@@ -99,7 +137,7 @@ public final class ReadScopeSql {
         }
         return "(" + readable(scope, alias) + " OR EXISTS (SELECT 1 FROM granted g WHERE g.class_id = 0 AND g.path LIKE "
                 + alias + ".path || '%' AND g.path <> " + alias + ".path)"
-                + (scope.classes() ? " OR " + alias + ".id IN (SELECT id FROM signposts)" : "") + ")";
+                + (scope.classes() || scope.files() ? " OR " + alias + ".id IN (SELECT id FROM signposts)" : "") + ")";
     }
 
     /** The parameters {@link #granted} names. */

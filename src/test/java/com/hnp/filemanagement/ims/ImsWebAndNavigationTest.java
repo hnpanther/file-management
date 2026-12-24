@@ -63,9 +63,8 @@ class ImsWebAndNavigationTest extends DatabaseSupport {
         UserDetailsImpl plainPrincipal = principal(plainUser, PermissionEnum.FILE_INFO_PAGE);
 
         // Authorized user reaches every IMS workspace page and sees dedicated #nav-section-ims + notification bell
-        for (String path : List.of("/ims", "/ims/inbox", "/ims/audits", "/ims/capa",
-                "/ims/documents", "/ims/templates", "/ims/settings/org-units",
-                "/ims/settings/standards", "/ims/settings/lookups", "/notifications")) {
+        for (String path : List.of("/ims", "/ims/inbox", "/ims/documents", "/ims/templates", "/ims/settings/org-units",
+                "/notifications")) {
             mockMvc.perform(get(path).with(user(adminPrincipal)).accept(MediaType.TEXT_HTML))
                     .andExpect(status().isOk())
                     .andExpect(content().string(containsString("id=\"nav-section-ims\"")))
@@ -73,10 +72,15 @@ class ImsWebAndNavigationTest extends DatabaseSupport {
         }
 
         // Plain user without IMS permissions receives 403 on all IMS endpoints
-        for (String path : List.of("/ims", "/ims/inbox", "/ims/audits", "/ims/capa",
-                "/ims/documents", "/ims/templates", "/ims/settings/org-units")) {
+        for (String path : List.of("/ims", "/ims/inbox", "/ims/documents", "/ims/templates", "/ims/settings/org-units")) {
             mockMvc.perform(get(path).with(user(plainPrincipal)).accept(MediaType.TEXT_HTML))
                     .andExpect(status().isForbidden());
+        }
+
+        // What the module no longer has is not there, for anybody.
+        for (String path : List.of("/ims/audits", "/ims/capa", "/ims/settings/standards", "/ims/settings/lookups")) {
+            mockMvc.perform(get(path).with(user(adminPrincipal)).accept(MediaType.TEXT_HTML))
+                    .andExpect(status().isNotFound());
         }
 
         // Plain user CAN access their own /notifications inbox and does NOT see #nav-section-ims

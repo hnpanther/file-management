@@ -35,7 +35,7 @@ public interface ImsDocumentPort {
             boolean accessible
     ) {}
 
-    /** Result of storing a generated document (e.g., filled Word template or issued audit report) in DMS. */
+    /** Result of storing a generated document (e.g., filled Word template) in DMS. */
     record StoredDocument(int fileInfoId, int fileDetailsId, String fileName, int version) {}
 
     /** A controlled document revision to send: its bytes are read from the storage as they go out. */
@@ -120,7 +120,6 @@ public interface ImsDocumentPort {
     void retireDraft(int folderId, String baseName, int fileDetailsId, int principalId);
 
     /** Lists readable files matching a search term (empty = recent readable files) for link pickers. */
-    List<DocumentRef> listReadableFiles(String query, int principalId, int limit);
 
     /** Resolves folder display label if readable, empty otherwise. */
     Optional<String> folderLabelIfReadable(int folderId, int principalId);
@@ -135,7 +134,7 @@ public interface ImsDocumentPort {
     int requireImsRootFolderId();
 
     /**
-     * Resolves or creates a child subfolder (e.g. {@code Audit-Reports}, {@code Controlled-Documents},
+     * Resolves or creates a child subfolder (e.g. {@code Controlled-Documents},
      * {@code Forms}) directly under the configured IMS root folder, returning empty when no IMS root
      * folder is configured.
      */

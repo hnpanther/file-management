@@ -11,13 +11,11 @@ import com.hnp.filemanagement.identity.domain.User;
 import com.hnp.filemanagement.identity.persistence.RoleRepository;
 import com.hnp.filemanagement.identity.persistence.UserRepository;
 import com.hnp.filemanagement.identity.security.UserDetailsImpl;
-import com.hnp.filemanagement.ims.audit.domain.ImsAuditService;
 import com.hnp.filemanagement.ims.core.domain.ImsConfidentiality;
 import com.hnp.filemanagement.ims.core.domain.ImsRecordEventService;
 import com.hnp.filemanagement.ims.core.domain.OrgUnitService;
 import com.hnp.filemanagement.ims.document.domain.DocxTemplateEngine;
 import com.hnp.filemanagement.ims.document.domain.ImsControlledDocumentService;
-import com.hnp.filemanagement.ims.port.ImsDocumentPort;
 import com.hnp.filemanagement.notification.domain.NotificationKind;
 import com.hnp.filemanagement.notification.domain.NotificationService;
 import com.hnp.filemanagement.settings.domain.AppSettingService;
@@ -90,7 +88,6 @@ class ImsV329EnhancementsTest extends DatabaseSupport {
     @Autowired private FileInfoRepository fileInfoRepository;
     @Autowired private OrgUnitService orgUnitService;
     @Autowired private ImsControlledDocumentService documentService;
-    @Autowired private ImsAuditService auditService;
     @Autowired private ImsRecordEventService eventService;
     @Autowired private DocxTemplateEngine docxTemplateEngine;
     @Autowired private NotificationService notificationService;
@@ -323,9 +320,9 @@ class ImsV329EnhancementsTest extends DatabaseSupport {
     }
 
     @Test
-    @DisplayName("Legacy pre-coded upload, Approved IMS Library, default USER unit-member access, personnel-code search, and direct audit evidence upload")
-    void legacyUploadApprovedLibraryUnitMemberAccessAndAuditUpload() throws Exception {
-        int imsRootId = appSettingService.createAndSelectImsRootFolder("IMS_LIB_" + suffix, admin.getId());
+    @DisplayName("Legacy pre-coded upload, Approved IMS Library, default USER unit-member access, and personnel-code search")
+    void legacyUploadApprovedLibraryAndUnitMemberAccess() throws Exception {
+        appSettingService.createAndSelectImsRootFolder("IMS_LIB_" + suffix, admin.getId());
         OrgUnitService.OrgUnitDTO hr = orgUnitService.create("HR" + suffix, "منابع انسانی_" + suffix, null, admin.getId());
         OrgUnitService.OrgUnitDTO fin = orgUnitService.create("FIN" + suffix, "مالی_" + suffix, null, admin.getId());
         orgUnitService.assignUserToUnit(stage1A.getId(), hr.id(), admin.getId());
@@ -379,19 +376,6 @@ class ImsV329EnhancementsTest extends DatabaseSupport {
                         .with(user(principal(admin, PermissionEnum.ADMIN))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].id").value(stage1A.getId()));
-
-        // Direct audit evidence upload into {IMS_ROOT}/{Unit}/Audits
-        ImsAuditService.ProgrammeDTO prog = auditService.createProgramme(
-                1405, "INTERNAL", "ممیزی ۱۴۰۵", "کل واحدها", "انطباق",
-                hr.id(), admin.getId(), null, null, ImsConfidentiality.ORDINARY, admin.getId());
-        ImsAuditService.SessionDTO session = auditService.createSession(
-                prog.externalId(), "جلسه منابع انسانی", hr.id(), admin.getId(), null, null, "خلاصه", admin.getId());
-        ImsDocumentPort.StoredDocument evidence = auditService.uploadSessionEvidence(
-                session.externalId(), "checklist.docx", DocxTemplateEngine.DOCX_CONTENT_TYPE,
-                ImsContent.of(sampleDocx("شاهد ممیزی")), "EVIDENCE", null, "چک‌لیست تکمیل‌شده", admin.getId());
-        assertThat(evidence.fileInfoId()).isPositive();
-        Folder hrFolder = folderRepository.findByParentIdAndNameIgnoreCase(imsRootId, "منابع انسانی_" + suffix).orElseThrow();
-        assertThat(folderRepository.findByParentIdAndNameIgnoreCase(hrFolder.getId(), "Audits")).isPresent();
     }
 
     @Test

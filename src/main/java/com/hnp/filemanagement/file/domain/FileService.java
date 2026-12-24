@@ -54,7 +54,6 @@ import java.util.List;
 import java.util.ArrayList;
 import java.util.Set;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import com.hnp.filemanagement.shared.metadata.MetadataDocument;
@@ -900,7 +899,7 @@ public class FileService {
                 () -> new ResourceNotFoundException("fileDetails with id=" + fileDetailsId + " not exists")
         );
 
-        folderAccessService.requireReadAccess(folderAccessService.accessFor(principalId), fileDetails.getFileInfo());
+        folderAccessService.requireOpenAccess(folderAccessService.accessFor(principalId), fileDetails.getFileInfo(), principalId);
 
         return toDownload(fileDetails);
     }
@@ -923,7 +922,7 @@ public class FileService {
      */
     public FileDownloadDTO downloadFileRevision(int fileInfoId, Integer version, String format, int principalId) {
         FileInfo fileInfo = getFileInfoWithFileDetails(fileInfoId);
-        folderAccessService.requireReadAccess(folderAccessService.accessFor(principalId), fileInfo);
+        folderAccessService.requireOpenAccess(folderAccessService.accessFor(principalId), fileInfo, principalId);
 
         if (version != null && version < 1) {
             throw new InvalidDataException("version must be 1 or more, got " + version);
@@ -985,6 +984,11 @@ public class FileService {
         } else if (scope.nothing()) {
             // Granted nothing: an empty page, without asking the database.
             page = Page.empty(pageable);
+        } else if (scope.files()) {
+            // Some files were given to this person one by one (roadmap 13.25): those as well.
+            page = key.isEmpty()
+                    ? fileInfoRepository.findPageReadableOrOpened(scope.userId(), scope.apiKeyId(), pageable)
+                    : fileInfoRepository.searchReadableOrOpened(SearchTerms.escapeLike(key), scope.userId(), scope.apiKeyId(), pageable);
         } else {
             page = key.isEmpty()
                     ? fileInfoRepository.findPageReadable(scope.userId(), scope.apiKeyId(), pageable)
@@ -1063,9 +1067,15 @@ public class FileService {
     /** Revisions shown per page on the file page (issue 127). */
     public static final int REVISIONS_PAGE_SIZE = 20;
 
-    /** One file with a page of its revisions, newest first, the current revision, and its check-out lock state. */
+    /**
+     * One file with a page of its revisions, newest first, the current revision, and its check-out lock state.
+     *
+     * @param openedOnly the reader may not read the file's folder: this file was given to them by itself (roadmap 13.25),
+     *                   and the page shows them what there is to read and nothing to do
+     * @param writable   the reader may write in the file's folder
+     */
     public record FileRevisionsPage(FileInfoDTO file, FileDetailsDTO currentRevision,
-                                    PageResponse<FileDetailsDTO> revisions, FileLockDTO lock) {
+                                    PageResponse<FileDetailsDTO> revisions, FileLockDTO lock, boolean openedOnly, boolean writable) {
     }
 
     /**
@@ -1075,7 +1085,8 @@ public class FileService {
     public FileRevisionsPage getFileInfoPage(int id, int revisionPage, int principalId) {
         FileInfo fileInfo = fileInfoRepository.findByIdWithFolderAndCreator(id).orElseThrow(
                 () -> new ResourceNotFoundException("file info not exists, id=" + id));
-        folderAccessService.requireReadAccess(folderAccessService.accessFor(principalId), fileInfo);
+        FolderAccess access = folderAccessService.accessFor(principalId);
+        folderAccessService.requireOpenAccess(access, fileInfo, principalId);
 
         int pageNumber = PageRequests.number(revisionPage);
         Page<FileDetails> page = fileDetailsRepository.findPageByFileInfoId(id,
@@ -1099,7 +1110,8 @@ public class FileService {
         dto.setFileDetailsDTOS(items);
         markObsolete(dto, items, currentRevision);
         PageResponse<FileDetailsDTO> revisions = PageResponse.of(page, items);
-        return new FileRevisionsPage(dto, currentRevision, revisions, fileLockService.viewOf(fileInfo, principalId));
+        return new FileRevisionsPage(dto, currentRevision, revisions, fileLockService.viewOf(fileInfo, principalId),
+                !folderAccessService.allowsRead(access, fileInfo), access.canWrite(fileInfo.getFolder().getPath()));
     }
 
     /** Says on the page's revisions, and on the file by its latest one, which are no longer in force (issue 134). */
@@ -1117,7 +1129,7 @@ public class FileService {
     public FileInfoDTO getFileInfoDtoWithFileDetails(int id, int principalId) {
         FileInfo fileInfo = getFileInfoWithFileDetails(id);
 
-        folderAccessService.requireReadAccess(folderAccessService.accessFor(principalId), fileInfo);
+        folderAccessService.requireOpenAccess(folderAccessService.accessFor(principalId), fileInfo, principalId);
 
         return FileMapper.withApiKeyTitles(
                 FileMapper.toDto(fileInfo, folderService.ancestryOf(fileInfo.getFolder())), fileInfo);

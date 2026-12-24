@@ -10,7 +10,7 @@ FROM apache/tika:${TIKA_VERSION}-full
 
 USER root
 # tesseract-ocr-fas: Persian, from the distribution (Tesseract's standard model). tessdata_best's
-# fas.traineddata reads Persian more accurately and more slowly - README.md, "A better Persian model".
+# fas.traineddata reads Persian more accurately and more slowly - README.md, "The Persian model".
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends tesseract-ocr-fas \
     && rm -rf /var/lib/apt/lists/* \

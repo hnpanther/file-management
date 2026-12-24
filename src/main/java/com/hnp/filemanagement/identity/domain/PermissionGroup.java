@@ -32,11 +32,11 @@ public enum PermissionGroup {
     /** Seeing folders and files, opening a file's page, downloading - where the folder access allows. */
     FILE_READ(FILE_EXPLORER_PAGE, FILE_TREE_PAGE, FILE_INFO_PAGE, GET_ALL_FILE_INFO_PAGE,
             DOWNLOAD_FILE, REST_GET_FOLDER_CONTENT,
-            REST_SEARCH_FOLDER_CONTENT, REST_GET_FILE_TREE, REST_SEARCH_FILE_TREE),
+            REST_SEARCH_FOLDER_CONTENT, REST_GET_FILE_TREE, REST_SEARCH_FILE_TREE, SHARED_WITH_ME_PAGE),
 
     /** Uploading, new versions and formats, editing a description, moving a file, check-out/check-in. */
     FILE_WRITE(CREATE_FILE_PAGE, SAVE_NEW_FILE, SAVE_NEW_FILE_DETAILS_PAGE, SAVE_NEW_FILE_DETAILS,
-            REST_UPDATE_FILE_INFO_DESCRIPTION, REST_MOVE_FILE_INFO, CHECK_OUT_FILE),
+            REST_UPDATE_FILE_INFO_DESCRIPTION, REST_MOVE_FILE_INFO, CHECK_OUT_FILE, WHO_HAS_ACCESS),
 
     /** Breaking another user's active file check-out lock (roadmap 13.4). */
     FILE_LOCK_ADMIN(FORCE_UNLOCK_FILE),
@@ -107,6 +107,12 @@ public enum PermissionGroup {
     /** Seeing and revoking everybody's share links. */
     SHARE_LINKS_ADMIN(REVOKE_SHARE_LINK),
 
+    /**
+     * Giving a person, a role or a unit access to one file or folder, and taking it back (roadmap 13.25). Not in USER: who
+     * may open a document to somebody the folders keep it from is decided, not everybody's.
+     */
+    ACCESS_SHARES(GIVE_ACCESS),
+
     /** The user pages: list, create, edit, passwords, roles, enabling, personal folders and quotas. */
     USERS_ADMIN(GET_ALL_USER_PAGE, CREATE_NEW_USER_PAGE, SAVE_NEW_USER, UPDATE_USER_PAGE, SAVE_UPDATED_USER,
             VIEW_USER_PROFILE, CHANGE_USER_PASSWORD_PAGE, CHANGE_USER_PASSWORD, USER_ROLE_PAGE,
@@ -138,23 +144,17 @@ public enum PermissionGroup {
 
     /** The v1 API: held by every API key, and of no use to a person - the API takes keys only (issue 130). */
     API_V1(API_HEALTH_TEST, API_SAVE_NEW_FILE, API_DELETE_FILE_DETAILS, API_DOWNLOAD_FILE,
-            API_GET_METADATA, API_SET_METADATA, API_SEARCH_METADATA, API_SEARCH_FILE_CONTENTS),
+            API_GET_METADATA, API_SET_METADATA, API_SEARCH_METADATA, API_SEARCH_FILE_CONTENTS,
+            API_GET_ACCESS, API_GIVE_ACCESS),
 
     /** IMS core workspace: dashboard, task inbox, approved unit documents library, and draft submission (granted to USER). */
-    IMS_CORE(IMS_DASHBOARD_PAGE, IMS_INBOX_PAGE, IMS_TASK_ACTION, IMS_APPROVED_DOCS_PAGE, IMS_DOCUMENT_SUBMIT_DRAFT),
+    IMS_CORE(IMS_DASHBOARD_PAGE, IMS_INBOX_PAGE, IMS_APPROVED_DOCS_PAGE, IMS_DOCUMENT_SUBMIT_DRAFT),
 
-    /** IMS internal & external audits, sessions, findings, approvals, and confidentiality tiers (roadmap 8.16). */
-    IMS_AUDIT(IMS_AUDIT_PAGE, IMS_AUDIT_MANAGE, IMS_AUDIT_APPROVE, IMS_FINDING_MANAGE,
-            IMS_FINDING_APPROVE, IMS_READ_CONFIDENTIAL, IMS_READ_HIGHLY_CONFIDENTIAL),
-
-    /** IMS corrective and improvement actions (CAPA): cases, root cause, verification, effectiveness (roadmap 8.17). */
-    IMS_CAPA(IMS_CAPA_PAGE, IMS_CAPA_MANAGE, IMS_CAPA_VERIFY, IMS_CAPA_EFFECTIVENESS),
-
-    /** IMS controlled documents, lifecycle publishing, versioned form builder, and Word (.docx) templates (roadmap 8.19). */
+    /** IMS controlled documents, lifecycle publishing, confidentiality tiers, versioned form builder, and Word (.docx) templates (roadmap 8.19). */
     IMS_DOCUMENT_CONTROL(IMS_DOCUMENT_PAGE, IMS_DOCUMENT_MANAGE, IMS_DOCUMENT_PUBLISH,
-            IMS_FORM_TEMPLATE_MANAGE, IMS_FORM_SUBMIT),
+            IMS_READ_CONFIDENTIAL, IMS_READ_HIGHLY_CONFIDENTIAL, IMS_FORM_TEMPLATE_MANAGE, IMS_FORM_SUBMIT),
 
-    /** IMS base administration: organizational units, unit grants, standards/clauses, lookups, and work calendar (roadmap 8.15). */
+    /** IMS base administration: organizational units and unit grants (roadmap 8.15). */
     IMS_ADMIN(IMS_SETTINGS_MANAGE),
     IMS_COORDINATION(IMS_COORDINATE),
 

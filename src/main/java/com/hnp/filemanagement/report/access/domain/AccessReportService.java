@@ -1,5 +1,12 @@
 package com.hnp.filemanagement.report.access.domain;
 
+import com.hnp.filemanagement.access.persistence.AccessGrantReader;
+import com.hnp.filemanagement.access.persistence.AccessGrantReader.Grant;
+import com.hnp.filemanagement.access.persistence.AccessGrantReader.Holder;
+import com.hnp.filemanagement.access.persistence.AccessGrantReader.Person;
+import com.hnp.filemanagement.access.persistence.AccessGrantReader.Source;
+import com.hnp.filemanagement.folder.domain.AccessShareSql;
+import com.hnp.filemanagement.shared.web.UiMessages;
 import com.hnp.filemanagement.audit.domain.ActionEnum;
 import com.hnp.filemanagement.audit.domain.ActionHistoryService;
 import com.hnp.filemanagement.audit.domain.EntityEnum;
@@ -39,7 +46,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -94,6 +100,8 @@ public class AccessReportService {
     private final NamedParameterJdbcTemplate jdbc;
     private final JalaliDate jalaliDate;
     private final Clock clock;
+    private final AccessGrantReader accessGrants;
+    private final UiMessages messages;
 
     public AccessReportService(FolderAccessService folderAccessService,
                                FolderRepository folderRepository,
@@ -107,7 +115,9 @@ public class AccessReportService {
                                ActionHistoryService actionHistoryService,
                                NamedParameterJdbcTemplate jdbc,
                                JalaliDate jalaliDate,
-                               Clock clock) {
+                               Clock clock,
+                               AccessGrantReader accessGrants,
+                               UiMessages messages) {
         this.folderAccessService = folderAccessService;
         this.folderRepository = folderRepository;
         this.folderService = folderService;
@@ -121,6 +131,8 @@ public class AccessReportService {
         this.jdbc = jdbc;
         this.jalaliDate = jalaliDate;
         this.clock = clock;
+        this.accessGrants = accessGrants;
+        this.messages = messages;
     }
 
     public boolean isFolderAccessEnforced() {
@@ -263,143 +275,34 @@ public class AccessReportService {
         List<ApiKeyFolderAccessRow> apiKeyRows = new ArrayList<>();
 
         if (!inRecycleBin) {
-            // 1) ADMIN role holders — bypass folder grants on every folder outside recycle bin.
-            String adminSql = """
-                    SELECT DISTINCT u.id, u.username, u.first_name, u.last_name, u.enabled, UPPER(u.username) AS sort_name
-                    FROM app_user u
-                    JOIN user_role ur ON ur.user_id = u.id
-                    JOIN role r ON r.id = ur.role_id
-                    WHERE UPPER(r.role_name) = UPPER(:adminRole)
-                    ORDER BY sort_name ASC, u.id ASC
-                    """;
-            jdbc.query(adminSql, Map.of("adminRole", ADMIN_ROLE), rs -> {
-                int uid = rs.getInt("id");
-                String username = rs.getString("username");
-                String fullName = fullNameOf(rs.getString("first_name"), rs.getString("last_name"));
-                boolean enabled = rs.getInt("enabled") == 1;
-                MutablePersonAccess acc = byUser.computeIfAbsent(uid,
-                        id -> new MutablePersonAccess(id, username, fullName, enabled));
-                acc.adminBypass = true;
-                acc.mergeVerb(FolderPermission.WRITE);
-                acc.reasons.add("نقش مدیر سامانه (ADMIN) — دسترسی کامل");
-            });
-
-            // 2) Direct user folder grants on this folder or any ancestor.
-            String directSql = """
-                    SELECT u.id, u.username, u.first_name, u.last_name, u.enabled,
-                           uf.permission, gf.id AS grant_folder_id, gf.display_name AS grant_folder_name
-                    FROM user_folder uf
-                    JOIN app_user u ON u.id = uf.user_id
-                    JOIN folder gf ON gf.id = uf.folder_id
-                    WHERE gf.path NOT LIKE '/0/%'
-                      AND :targetPath LIKE gf.path || '%'
-                    ORDER BY UPPER(u.username) ASC, gf.depth ASC
-                    """;
-            jdbc.query(directSql, Map.of("targetPath", folderPath), rs -> {
-                int uid = rs.getInt("id");
-                String username = rs.getString("username");
-                String fullName = fullNameOf(rs.getString("first_name"), rs.getString("last_name"));
-                boolean enabled = rs.getInt("enabled") == 1;
-                MutablePersonAccess acc = byUser.computeIfAbsent(uid,
-                        id -> new MutablePersonAccess(id, username, fullName, enabled));
-                FolderPermission perm = FolderPermission.valueOf(rs.getString("permission"));
-                acc.mergeVerb(perm);
-                int gfId = rs.getInt("grant_folder_id");
-                String gfName = rs.getString("grant_folder_name");
-                String scope = gfId == folderId ? "مستقیم روی همین پوشه" : "ارث‌بری از پوشه «" + gfName + "»";
-                acc.reasons.add("مجوز مستقیم کاربر (" + perm.name() + ") — " + scope);
-            });
-
-            // 3) Role folder grants on this folder or any ancestor.
-            String roleFolderSql = """
-                    SELECT u.id, u.username, u.first_name, u.last_name, u.enabled,
-                           r.role_name, rf.permission, gf.id AS grant_folder_id, gf.display_name AS grant_folder_name
-                    FROM user_role ur
-                    JOIN app_user u ON u.id = ur.user_id
-                    JOIN role r ON r.id = ur.role_id
-                    JOIN role_folder rf ON rf.role_id = r.id
-                    JOIN folder gf ON gf.id = rf.folder_id
-                    WHERE gf.path NOT LIKE '/0/%'
-                      AND :targetPath LIKE gf.path || '%'
-                    ORDER BY UPPER(u.username) ASC, UPPER(r.role_name) ASC, gf.depth ASC
-                    """;
-            jdbc.query(roleFolderSql, Map.of("targetPath", folderPath), rs -> {
-                int uid = rs.getInt("id");
-                String username = rs.getString("username");
-                String fullName = fullNameOf(rs.getString("first_name"), rs.getString("last_name"));
-                boolean enabled = rs.getInt("enabled") == 1;
-                MutablePersonAccess acc = byUser.computeIfAbsent(uid,
-                        id -> new MutablePersonAccess(id, username, fullName, enabled));
-                FolderPermission perm = FolderPermission.valueOf(rs.getString("permission"));
-                acc.mergeVerb(perm);
-                String roleName = rs.getString("role_name");
-                int gfId = rs.getInt("grant_folder_id");
-                String gfName = rs.getString("grant_folder_name");
-                String scope = gfId == folderId ? "همین پوشه" : "ارث‌بری از «" + gfName + "»";
-                acc.reasons.add("از طریق نقش «" + roleName + "» (" + perm.name() + ") — " + scope);
-            });
-
-            // 4) Role class grants matching this folder's class_path and scope_folder.
-            String roleClassSql = """
-                    SELECT u.id, u.username, u.first_name, u.last_name, u.enabled,
-                           r.role_name, g.permission, fc.title AS class_title,
-                           sf.display_name AS scope_name
-                    FROM user_role ur
-                    JOIN app_user u ON u.id = ur.user_id
-                    JOIN role r ON r.id = ur.role_id
-                    JOIN role_class_grant g ON g.role_id = r.id
-                    JOIN folder_class fc ON fc.id = g.class_id
-                    LEFT JOIN folder sf ON sf.id = g.scope_folder_id
-                    WHERE POSITION('/' || CAST(g.class_id AS VARCHAR) || '/' IN :targetClassPath) > 0
-                      AND (sf.id IS NULL OR (sf.path NOT LIKE '/0/%' AND :targetPath LIKE sf.path || '%'))
-                    ORDER BY UPPER(u.username) ASC, UPPER(r.role_name) ASC, fc.title ASC
-                    """;
-            jdbc.query(roleClassSql, Map.of("targetPath", folderPath, "targetClassPath", folderClassPath), rs -> {
-                int uid = rs.getInt("id");
-                String username = rs.getString("username");
-                String fullName = fullNameOf(rs.getString("first_name"), rs.getString("last_name"));
-                boolean enabled = rs.getInt("enabled") == 1;
-                MutablePersonAccess acc = byUser.computeIfAbsent(uid,
-                        id -> new MutablePersonAccess(id, username, fullName, enabled));
-                FolderPermission perm = FolderPermission.valueOf(rs.getString("permission"));
-                acc.mergeVerb(perm);
-                String roleName = rs.getString("role_name");
-                String ct = rs.getString("class_title");
-                String scopeName = rs.getString("scope_name");
-                String scopePart = scopeName == null ? "کل درخت" : "محدوده «" + scopeName + "»";
-                acc.reasons.add("از طریق نقش «" + roleName + "» روی طبقه «" + ct + "» (" + perm.name() + "، " + scopePart + ")");
-            });
-
-            // 5) API keys with folder grants covering this folder.
-            Instant now = Instant.now(clock);
+            // Everything that gives access here, read as the folder's own page reads it (AccessGrantReader), and each role
+            // and unit taken down to its people: an audit asks by person.
+            List<Grant> grants = accessGrants.grantsOn(folderPath, folderClassPath, null);
+            Map<Integer, List<Person>> holders = accessGrants.holdersOf(grants.stream()
+                    .filter(grant -> grant.holderKind() == Holder.ROLE).map(Grant::holderId).distinct().toList());
             Map<Integer, MutableKeyAccess> byKey = new LinkedHashMap<>();
-            String keySql = """
-                    SELECT k.id, k.title, k.key_id, k.enabled, k.revoked_at, k.expires_at,
-                           akf.permission, gf.id AS grant_folder_id, gf.display_name AS grant_folder_name
-                    FROM api_key_folder akf
-                    JOIN api_key k ON k.id = akf.api_key_id
-                    JOIN folder gf ON gf.id = akf.folder_id
-                    WHERE gf.path NOT LIKE '/0/%'
-                      AND :targetPath LIKE gf.path || '%'
-                    ORDER BY UPPER(k.title) ASC, gf.depth ASC
-                    """;
-            jdbc.query(keySql, Map.of("targetPath", folderPath), rs -> {
-                int kid = rs.getInt("id");
-                String title = rs.getString("title");
-                String keyId = rs.getString("key_id");
-                boolean enabled = rs.getInt("enabled") == 1;
-                Timestamp revoked = rs.getTimestamp("revoked_at");
-                Timestamp expires = rs.getTimestamp("expires_at");
-                boolean usable = enabled && revoked == null && (expires == null || expires.toInstant().isAfter(now));
-                MutableKeyAccess acc = byKey.computeIfAbsent(kid,
-                        id -> new MutableKeyAccess(id, title, keyId, usable));
-                FolderPermission perm = FolderPermission.valueOf(rs.getString("permission"));
-                acc.mergeVerb(perm);
-                int gfId = rs.getInt("grant_folder_id");
-                String gfName = rs.getString("grant_folder_name");
-                String scope = gfId == folderId ? "همین پوشه" : "ارث‌بری از «" + gfName + "»";
-                acc.reasons.add("مجوز کلید API (" + perm.name() + ") — " + scope);
-            });
+            for (Grant grant : grants) {
+                String reason = reasonOf(grant, folderId);
+                if (grant.holderKind() == Holder.API_KEY) {
+                    MutableKeyAccess acc = byKey.computeIfAbsent(grant.holderId(),
+                            id -> new MutableKeyAccess(id, grant.holderTitle(), grant.holder(), grant.usable()));
+                    acc.mergeVerb(grant.permission());
+                    acc.reasons.add(reason);
+                    continue;
+                }
+                List<Person> people = switch (grant.holderKind()) {
+                    case ROLE -> holders.getOrDefault(grant.holderId(), List.of());
+                    case UNIT -> accessGrants.peopleOfUnit(grant.holderId(), grant.includeSubUnits());
+                    default -> List.of(new Person(grant.holderId(), grant.holder(), grant.holderTitle(), grant.usable()));
+                };
+                for (Person person : people) {
+                    MutablePersonAccess acc = byUser.computeIfAbsent(person.id(),
+                            id -> new MutablePersonAccess(id, person.username(), person.name(), person.enabled()));
+                    acc.adminBypass |= grant.source() == Source.ADMINISTRATOR;
+                    acc.mergeVerb(grant.permission());
+                    acc.reasons.add(reason);
+                }
+            }
             for (MutableKeyAccess acc : byKey.values()) {
                 apiKeyRows.add(new ApiKeyFolderAccessRow(
                         acc.apiKeyId, acc.title, acc.keyId, acc.usable,
@@ -430,6 +333,27 @@ public class AccessReportService {
                 folderId, folder.getDisplayName(), pathLabel, classTitle, inRecycleBin,
                 pagePeople, safePage, totalPages, allPeople.size(),
                 apiKeyRows, lastReview);
+    }
+
+    /** Why a grant gives access to this folder, as a person reads it. */
+    private String reasonOf(Grant grant, int folderId) {
+        String verb = grant.permission().name();
+        String where = grant.folderId() == null ? messages.get("accessReport.where.everywhere")
+                : grant.folderId() == folderId ? messages.get("accessReport.where.here")
+                : messages.get("accessReport.where.above", grant.folderTitle());
+        return switch (grant.source()) {
+            case ADMINISTRATOR -> messages.get("accessReport.reason.administrator");
+            case FOLDER_GRANT -> grant.holderKind() == Holder.PERSON
+                    ? messages.get("accessReport.reason.person", verb, where)
+                    : messages.get("accessReport.reason.role", grant.holder(), verb, where);
+            case CLASS_GRANT -> messages.get("accessReport.reason.class", grant.holder(), grant.classTitle(), verb, where);
+            case API_KEY -> messages.get("accessReport.reason.key", verb, where);
+            case FOLDER_SHARE, FILE_SHARE -> switch (grant.holderKind()) {
+                case ROLE -> messages.get("accessReport.reason.shareRole", grant.holder(), where);
+                case UNIT -> messages.get("accessReport.reason.shareUnit", grant.holderTitle(), where);
+                default -> messages.get("accessReport.reason.share", where);
+            };
+        };
     }
 
     // ------------------------------------------------------------------ Question 2: What may this person reach, and do?
@@ -522,6 +446,11 @@ public class AccessReportService {
                     "نقش «" + rs.getString("role_name") + "»", count));
         });
 
+        addShares(grants, """
+                SELECT r.file_info_id, r.folder_id, s.role_id, s.org_unit_id FROM (""" + AccessShareSql.REACHING + """
+                
+                ) r JOIN access_share s ON s.id = r.id WHERE r.user_id = :id""", userId);
+
         Instant lastSignIn = lastSignInOf(userId);
         ReviewInfo lastReview = latestReview(AccessReviewSubjectKind.USER, userId);
 
@@ -546,7 +475,7 @@ public class AccessReportService {
                 .toList();
 
         Role withFolders = roleRepository.findByIdWithFolders(roleId).orElse(role);
-        List<GrantSummaryRow> folderGrants = withFolders.getFolderGrants().stream()
+        List<GrantSummaryRow> folderGrants = new ArrayList<>(withFolders.getFolderGrants().stream()
                 .filter(g -> g.getFolder().getPath() != null && !g.getFolder().getPath().startsWith("/0/"))
                 .sorted(Comparator.comparingInt(g -> g.getFolder().getDepth()))
                 .map(g -> new GrantSummaryRow(
@@ -555,7 +484,10 @@ public class AccessReportService {
                         "پوشه و زیرپوشه‌ها",
                         role.getRoleName(),
                         countSubtreeOutsideBin(g.getFolder().getPath())))
-                .toList();
+                .toList());
+        addShares(folderGrants, """
+                SELECT s.file_info_id, s.folder_id, s.role_id, s.org_unit_id FROM access_share s
+                WHERE s.role_id = :id AND (s.expires_at IS NULL OR s.expires_at > now())""", roleId);
 
         List<RoleClassGrant> classGrantEntities = roleClassGrantRepository.findByRoleIdWithClassAndScope(roleId);
         List<GrantSummaryRow> classGrants = classGrantEntities.stream()
@@ -1066,6 +998,36 @@ public class AccessReportService {
 
     // ------------------------------------------------------------------ internal helpers
 
+    /**
+     * What was given beside the grants (roadmap 13.25): a row for each folder, and one for all the single files.
+     *
+     * @param shares a statement of the shares of {@code :id} - {@code file_info_id}, {@code folder_id}, {@code role_id},
+     *               {@code org_unit_id}
+     */
+    private void addShares(List<GrantSummaryRow> rows, String shares, int id) {
+        jdbc.query("""
+                SELECT f.display_name, f.key_path, f.path, r.role_name, o.name AS unit_name
+                FROM (%s) given JOIN folder f ON f.id = given.folder_id
+                LEFT JOIN role r ON r.id = given.role_id LEFT JOIN org_unit o ON o.id = given.org_unit_id
+                WHERE f.path NOT LIKE '/0/%%'
+                ORDER BY f.depth, UPPER(f.display_name), f.id""".formatted(shares), Map.of("id", id), rs -> {
+            String through = rs.getString("role_name") != null ? messages.get("accessReport.share.role", rs.getString("role_name"))
+                    : rs.getString("unit_name") != null ? messages.get("accessReport.share.unit", rs.getString("unit_name"))
+                    : messages.get("accessReport.share.person");
+            rows.add(new GrantSummaryRow("SHARE", FolderPermission.READ.name(),
+                    labelOf(rs.getString("display_name"), rs.getString("key_path")), messages.get("accessReport.share.folder"),
+                    through, countSubtreeOutsideBin(rs.getString("path"))));
+        });
+        Long files = jdbc.queryForObject("""
+                SELECT count(DISTINCT fi.id) FROM (%s) given
+                JOIN file_info fi ON fi.id = given.file_info_id JOIN folder f ON f.id = fi.folder_id
+                WHERE f.path NOT LIKE '/0/%%'""".formatted(shares), Map.of("id", id), Long.class);
+        if (files != null && files > 0) {
+            rows.add(new GrantSummaryRow("SHARE", FolderPermission.READ.name(), messages.get("accessReport.share.files", files),
+                    messages.get("accessReport.share.file"), messages.get("accessReport.share.person"), 0));
+        }
+    }
+
     private long countSubtreeOutsideBin(String path) {
         if (path == null || path.startsWith("/0/")) {
             return 0L;
@@ -1143,6 +1105,10 @@ public class AccessReportService {
                     SELECT ur.user_id
                     FROM user_role ur
                     JOIN role_class_grant g ON g.role_id = ur.role_id
+                    UNION ALL
+                    SELECT given.user_id FROM (""" + AccessShareSql.REACHING + """
+                
+                    ) given
                     UNION ALL
                     SELECT ur.user_id
                     FROM user_role ur

@@ -57,6 +57,8 @@ self-hosted S3-compatible store); all metadata lives in PostgreSQL. A small mach
 ```
 com.hnp.filemanagement
 ├── audit/      action history: who did what to which record
+├── access/     one file or folder given to a person, a role or a unit; who has access (13.25). What a share
+│               opens is asked in folder/ (AccessShareSql, OpenedFile, ReadScopeSql)
 ├── content/    searching the contents of files (2.15.0): the queue, the worker, the Tika client,
 │               the reading of pages, the ContentSearch port and its PostgreSQL engine, the pages
 ├── file/       files and revisions, upload and download, content kinds, the upload policy,
@@ -66,9 +68,9 @@ com.hnp.filemanagement
 │               (sign-in, Active Directory, forced password change, the filter chains) and
 │               bootstrap/ (the fixed roles and the first administrator)
 ├── ims/        modular Integrated Management System (Phase 8, docs/ims.md): isolated behind
-│               port/ and adapter/ (checked by ImsModuleBoundaryTest); core/ (org units, standards,
-│               lookups, numbering, links), audit/ (ISO 19011), capa/ (ISO 9001 §10.2), and
-│               document/ (controlled documents, versioned form builder & pure-Java .docx engine)
+│               port/ and adapter/ (checked by ImsModuleBoundaryTest); core/ (org units, scope,
+│               numbering, the inbox), and document/ (controlled documents and their approval,
+│               versioned form builder & pure-Java .docx engine)
 ├── monitoring/ what the application watches about itself, its alerts and metrics (13.8, docs/monitoring.md)
 ├── notification/ shared in-app notification inbox (13.3 + 8.15)
 ├── report/     the reports on the files (2.16.0): their statements, the daily count, the pages, CSV
@@ -76,7 +78,7 @@ com.hnp.filemanagement
 ├── settings/   the general settings page and its app_setting rows
 ├── storage/    the BlobStore port, its filesystem and S3 adapters, the storage write journal,
 │               sweeper, checksum backfill, and periodic SHA-256 integrity scrubber (13.2)
-├── task/       shared work task engine with extensions, delegation, and verifier independence (8.15)
+├── task/       what waits for a person in the approval of a document - the inbox (8.15)
 ├── trash/      the recycle bin (2.18.0): into it, back out, purged, its page
 ├── webdav/     RFC 4918 WebDAV network-drive surface (/dav/**, roadmap 13.19, docs/webdav.md):
 │               filter, service, per-user Office scratch store, StAX XML codec, and lock bridge
@@ -1656,6 +1658,6 @@ Catalogued in full in [issues.md](issues.md). The ones that shape the architectu
 5. ~~Every `@ManyToOne` is `EAGER`; `ModelConverterUtil` walks the full graph on every list page~~ —
    every association is `LAZY` (issue 20), a list's query fetches what its mapper reads
    (`ListQueryCountTest` counts the statements), and the mappers are per feature (issue 29, 2.1.0).
-6. Authorization is per-endpoint **and** per-folder since Phase 6 (§7), but never per-file: a grant
+6. Authorization is per-endpoint **and** per-folder since Phase 6 (§7), and a single file may be given to somebody beside that (13.25): a grant
    names a folder and covers everything beneath it. A temporary share link is the one way a single
    revision is reachable on its own, and it is deliberately short-lived.

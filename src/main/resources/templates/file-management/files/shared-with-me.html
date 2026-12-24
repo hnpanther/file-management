@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl"
+      xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+    <th:block th:replace="~{fragments.html :: head-assets}"></th:block>
+    <title th:text="#{sharedWithMe.pageTitle}">به اشتراک گذاشته با من | سامانه مدیریت اسناد</title>
+</head>
+<!-- What was given to the reader, themselves or through a role or their unit (roadmap 13.25). -->
+<body>
+<div th:replace="~{navbar.html :: navbar}"></div>
+
+<main class="container-fluid app-content">
+    <header class="page-header">
+        <div class="page-kicker" th:text="#{nav.section.files}">مدیریت فایل‌ها</div>
+        <h1 th:text="#{nav.files.sharedWithMe}">به اشتراک گذاشته با من</h1>
+        <p class="page-description" th:text="#{sharedWithMe.description}"></p>
+    </header>
+
+    <section class="card">
+        <div class="card-body">
+            <p class="text-ink-500" th:if="${#lists.isEmpty(received.items())}" th:text="#{sharedWithMe.empty}">هنوز چیزی به شما داده نشده است.</p>
+
+            <div class="table-responsive" th:unless="${#lists.isEmpty(received.items())}">
+                <table class="table min-w-0" id="shared-with-me">
+                    <thead>
+                    <tr>
+                        <th th:text="#{sharedWithMe.column.title}">فایل یا پوشه</th>
+                        <th class="hidden md:table-cell" th:text="#{sharedWithMe.column.through}">داده‌شده به</th>
+                        <th class="hidden md:table-cell" th:text="#{sharedWithMe.column.givenBy}">توسط</th>
+                        <th class="hidden xl:table-cell" th:text="#{sharedWithMe.column.givenAt}">از تاریخ</th>
+                        <th th:text="#{sharedWithMe.column.expiresAt}">تا تاریخ</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr th:each="item : ${received.items()}" th:with="given=${item.share()}">
+                        <td class="align-middle">
+                            <a th:href="${given.fileId() != null} ? @{/files/file-info/{id}(id=${given.fileId()})} : @{/files/explorer(folder=${given.folderId()})}"
+                               class="flex items-center gap-2 font-medium">
+                                <i class="bi" th:classappend="${given.fileId() != null} ? 'bi-file-earmark-text' : 'bi-folder-fill text-brand-600'" aria-hidden="true"></i>
+                                <bdi th:text="${given.title()}">report</bdi>
+                            </a>
+                            <span class="block text-xs text-ink-500" th:text="${#strings.listJoin(item.trail(), ' / ')}"></span>
+                            <span class="mt-1 block text-sm text-ink-700 break-words" th:if="${!#strings.isEmpty(given.note())}" th:text="${given.note()}"></span>
+                        </td>
+                        <td class="hidden align-middle md:table-cell" th:text="${given.through() != null} ? ${given.through()} : #{sharedWithMe.toYou}"></td>
+                        <td class="hidden align-middle md:table-cell" th:text="${given.givenBy()}"></td>
+                        <td class="technical hidden align-middle xl:table-cell" dir="ltr" th:text="${@jalali.format(given.givenAt())}"></td>
+                        <td class="align-middle" th:text="${given.expiresAt() != null} ? ${@jalali.format(given.expiresAt())} : #{access.noEnd}"></td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <nav th:if="${received.hasPrevious() or received.hasNext()}" class="mt-3" th:aria-label="#{nav.files.sharedWithMe}">
+                <ul class="pagination mb-0">
+                    <li th:if="${received.hasPrevious()}" class="page-item">
+                        <a class="page-link" th:href="@{/files/shared-with-me(page=${received.page() - 1})}" th:text="#{action.previous}">قبلی</a>
+                    </li>
+                    <li class="page-item active" aria-current="page"><span class="page-link" th:text="${received.page() + 1}">1</span></li>
+                    <li th:if="${received.hasNext()}" class="page-item">
+                        <a class="page-link" th:href="@{/files/shared-with-me(page=${received.page() + 1})}" th:text="#{action.next}">بعدی</a>
+                    </li>
+                </ul>
+            </nav>
+        </div>
+    </section>
+</main>
+
+<th:block th:replace="~{fragments.html :: scripts}"></th:block>
+</body>
+</html>

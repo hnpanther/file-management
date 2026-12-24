@@ -95,15 +95,21 @@ public class FolderAccessService {
         List<GrantedPath> granted = new ArrayList<>(folderRepository.findGrantsDirectly(principalId));
         // The roles' folder grants, and their class grants (roadmap Phase 14) as the paths they cover: the same
         // folders the SQL reaches through class_path (GrantedFolderPath), and the ones the explorer shows the way to.
+        // With them, what was given folder by folder, and the folders of what was given file by file (roadmap 13.25).
         boolean classGrants = false;
-        for (RoleGrantedPath grant : folderRepository.findGrantsThroughRoles(principalId)) {
-            if ("CLASS_GRANT".equals(grant.getKind())) {
-                classGrants = true;
-            } else {
-                granted.add(new GrantedPath(grant.getPath(), FolderPermission.valueOf(grant.getPermission())));
+        boolean folderShares = false;
+        List<String> openedIn = new ArrayList<>();
+        for (RoleGrantedPath grant : folderRepository.findGrantsThroughRolesAndShares(principalId)) {
+            switch (grant.getKind()) {
+                case "CLASS_GRANT" -> classGrants = true;
+                case "OPENED_FILE" -> openedIn.add(grant.getPath());
+                default -> {
+                    folderShares |= "SHARED_FOLDER".equals(grant.getKind());
+                    granted.add(new GrantedPath(grant.getPath(), FolderPermission.valueOf(grant.getPermission())));
+                }
             }
         }
-        return FolderAccess.of(granted, classGrants);
+        return FolderAccess.of(granted, classGrants, folderShares, openedIn);
     }
 
     /**
@@ -178,7 +184,8 @@ public class FolderAccessService {
         Integer apiKeyId = currentApiKeyId();
         return apiKeyId != null
                 ? FolderReadScope.ofApiKey(apiKeyId, access.isEmpty())
-                : FolderReadScope.ofUser(principalId, access.isEmpty(), access.hasClassGrants());
+                : FolderReadScope.ofUser(principalId, access.isEmpty(), access.hasClassGrants(), access.hasFolderShares(),
+                        access.hasOpenedFiles());
     }
 
     // ------------------------------------------------------------------ by the file's own folder (roadmap 7.2 step 3)
@@ -192,6 +199,29 @@ public class FolderAccessService {
         if (!holdsOn(access, file, FolderPermission.READ)) {
             throw new AccessDeniedException("no folder access to file id=" + file.getId());
         }
+    }
+
+    /**
+     * Refuses unless this file may be <em>opened</em>: its folder may be read, or the file itself was given to this person
+     * (roadmap 13.25). For the page of a file, its versions, its preview and its bytes - and for nothing else: whoever was
+     * given one file does not lock it, hold it, make a public link to it or give it on, all of which ask
+     * {@link #requireReadAccess(FolderAccess, FileInfo)} or more.
+     */
+    public void requireOpenAccess(FolderAccess access, FileInfo file, int principalId) {
+        requireOutsideBin(file);
+        if (!allowsOpening(access, file, principalId)) {
+            throw new AccessDeniedException("no access to file id=" + file.getId());
+        }
+    }
+
+    /**
+     * {@link #requireOpenAccess} as an answer. The database is asked only for a file in a folder that holds one given to
+     * this person, so nobody else's listing costs a statement more - and never for a request made with an API key, whose
+     * access has no such folders ({@link #accessForApiKey}).
+     */
+    public boolean allowsOpening(FolderAccess access, FileInfo file, int principalId) {
+        return allowsRead(access, file)
+                || access.holdsOpenedFiles(file.getFolder().getPath()) && folderRepository.isOpenedTo(file.getId(), principalId);
     }
 
     /** Includes transit ancestors needed to reach a grant, without granting their files. */

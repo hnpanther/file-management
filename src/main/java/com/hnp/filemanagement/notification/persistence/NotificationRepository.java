@@ -13,6 +13,22 @@ import java.util.Optional;
 
 public interface NotificationRepository extends JpaRepository<Notification, Integer> {
 
+    /**
+     * The same notification for each of these people, in one statement with one parameter for them all: a role or a unit
+     * may be thousands.
+     */
+    @Modifying
+    @Query(nativeQuery = true, value = """
+            INSERT INTO notification (external_id, recipient_user_id, kind, title, body, subject_type, subject_id, link_url,
+                                      is_read, created_at)
+            SELECT CAST(gen_random_uuid() AS VARCHAR), person.id, :kind, :title, :body, :subjectType, :subjectId, :link,
+                   FALSE, :now
+            FROM unnest(CAST(:recipients AS INTEGER[])) AS person(id)
+            """)
+    int insertForEach(@Param("recipients") Integer[] recipients, @Param("kind") String kind, @Param("title") String title,
+                      @Param("body") String body, @Param("subjectType") String subjectType, @Param("subjectId") int subjectId,
+                      @Param("link") String link, @Param("now") Instant now);
+
     boolean existsByDedupeKey(String dedupeKey);
 
     List<Notification> findByDedupeKeyIn(java.util.Collection<String> keys);
@@ -51,11 +67,6 @@ public interface NotificationRepository extends JpaRepository<Notification, Inte
     @Query("UPDATE Notification n SET n.read = true, n.readAt = :now WHERE n.recipientUserId = :userId "
             + "AND n.read = false AND n.linkUrl = :link")
     int markLinkRead(@Param("userId") int userId, @Param("link") String link, @Param("now") Instant now);
-
-    @Modifying
-    @Query("UPDATE Notification n SET n.read = true, n.readAt = :now WHERE n.recipientUserId = :userId "
-            + "AND n.read = false AND n.dedupeKey = :key")
-    int markTaskRead(@Param("userId") int userId, @Param("key") String key, @Param("now") Instant now);
 
     @Modifying
     @Query("DELETE FROM Notification n WHERE n.read = true AND n.createdAt < :before")

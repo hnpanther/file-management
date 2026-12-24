@@ -35,7 +35,7 @@ class ImsListData {
     record World(int admin, int unitReader, List<Integer> units) {
     }
 
-    World create(int documents, int cases, int programmes) {
+    World create(int documents) {
         int seq = TestData.nextSequence();
         Role adminRole = roles.findByRoleNameIgnoreCase(FixedRole.ADMIN.roleName())
                 .orElseGet(() -> roles.save(TestData.role(FixedRole.ADMIN.roleName())));
@@ -48,17 +48,13 @@ class ImsListData {
                 all.add(units.create("U" + seq + i + j, "واحد " + i + " " + j, top, admin).id());
             }
         }
-        Role reader = role("READER_" + seq, Set.of(PermissionEnum.IMS_DOCUMENT_PAGE, PermissionEnum.IMS_CAPA_PAGE,
-                PermissionEnum.IMS_AUDIT_PAGE));
+        Role reader = role("READER_" + seq, Set.of(PermissionEnum.IMS_DOCUMENT_PAGE));
         int unitReader = person(reader, all.get(1));
         units.addGrant(reader.getId(), all.get(10), true, "READ", admin);
         entityManager.flush();
         documents(documents, all, admin);
-        cases(cases, all, admin);
-        programmes(programmes, all, admin);
         jdbc.execute("ANALYZE ims_controlled_document");
         jdbc.execute("ANALYZE ims_document_revision");
-        jdbc.execute("ANALYZE ims_action_case");
         entityManager.clear();
         return new World(admin, unitReader, all);
     }
@@ -109,34 +105,6 @@ class ImsListData {
                        CASE WHEN d.status = 'DRAFT' OR d.id % 97 = 0 THEN NULL ELSE d.created_at::date + v END, ?, d.created_at
                 FROM ims_controlled_document d CROSS JOIN generate_series(1, 2) v WHERE d.id > ? AND d.created_by_user_id = ?""",
                 by, first, by);
-    }
-
-    private void cases(int count, List<Integer> all, int by) {
-        Integer[] ids = all.toArray(Integer[]::new);
-        int first = max("ims_action_case");
-        jdbc.update("""
-                INSERT INTO ims_action_case (external_id, code, case_type, severity, priority, title, problem_statement,
-                                             owner_unit_id, owner_user_id, due_date, status, confidentiality,
-                                             created_by_user_id, created_at, search_key)
-                SELECT gen_random_uuid()::text, 'CAPA-' || g, 'NONCONFORMITY', 'MIN', 'MEDIUM', 'عدم انطباق ' || g, repeat('شرح ', 60),
-                       CASE WHEN g % 50 = 0 THEN NULL ELSE (?::int[])[1 + g % ?] END, ?,
-                       CASE WHEN g % 3 = 0 THEN NULL ELSE current_date + (g % 100) - 50 END,
-                       (ARRAY['DRAFT','SUBMITTED','IN_PROGRESS','CLOSED','NO_ACTION_REQUIRED'])[1 + (g / 7) % 5],
-                       (ARRAY['ORDINARY','ORDINARY','CONFIDENTIAL'])[1 + (g / 11) % 3], ?,
-                       now() - make_interval(hours => (g * 7919) % 40000), 'CAPA-' || g || E'\\nعدمانطباق' || g
-                FROM generate_series(?, ?) g""", ids, ids.length, by, by, first + 1, first + count);
-    }
-
-    private void programmes(int count, List<Integer> all, int by) {
-        Integer[] ids = all.toArray(Integer[]::new);
-        int first = max("ims_audit_programme");
-        jdbc.update("""
-                INSERT INTO ims_audit_programme (external_id, code, jalali_year, audit_type, title, owner_unit_id,
-                                                 coordinator_user_id, status, confidentiality, created_by_user_id, created_at,
-                                                 search_key)
-                SELECT gen_random_uuid()::text, 'AP-' || g, 1400 + g % 6, 'INTERNAL', 'برنامه ممیزی ' || g,
-                       (?::int[])[1 + g % ?], ?, 'DRAFT', 'ORDINARY', ?, now(), 'AP-' || g || E'\\nبرنامهممیزی' || g
-                FROM generate_series(?, ?) g""", ids, ids.length, by, by, first + 1, first + count);
     }
 
     /** Rows are numbered after those there: a test may make two worlds, and another test's rows stay apart. */

@@ -1,7 +1,7 @@
 # Who may do what: access, end to end
 
 How this application decides whether a request may do something - for the administrators who set it up and for
-whoever changes the code. Everything here is true of 2.17.0; the code it names is the authority, and a change to
+whoever changes the code. Everything here is true of the present code; the code it names is the authority, and a change to
 how access works changes this page with it.
 
 * [The two questions](#the-two-questions)
@@ -9,6 +9,7 @@ how access works changes this page with it.
 * [The first question: permissions](#the-first-question-permissions)
 * [The second question: folder access](#the-second-question-folder-access)
 * [Folder classes and class grants](#folder-classes-and-class-grants)
+* [One file or folder given to somebody](#one-file-or-folder-given-to-somebody)
 * [What each operation needs](#what-each-operation-needs)
 * [API keys](#api-keys)
 * [Outside folder access: public files and share links](#outside-folder-access-public-files-and-share-links)
@@ -38,7 +39,7 @@ A few further gates sit beside these two and narrow, never widen:
 | **Upload policy** | which kinds of file and what size a role, or an API key, may upload | `UploadPolicyService`, the role and key pages, `/settings/upload` |
 | **Quota** | how many bytes may be stored below a folder | `FolderQuotaService`, a folder's `quota_bytes` |
 | **A folder's class** | whether a folder takes files directly, and which subfolders may be made in it (roadmap Phase 14) | `FolderClassRules`, `FolderService.acceptsFiles` |
-| **An API key's own capabilities** | whether the key may create folders, delete files, delete folders | the key's page |
+| **An API key's own capabilities** | an S3 key: may create folders, delete files, delete folders; a v1 key: may give people access (13.25) | the key's page |
 | **File check-out lock** (roadmap 13.4) | blocks conflicting writes, moves, metadata edits, and deletes while another user holds an active check-out (409); downloads stay open; auto-expires after timeout | `FileLockService`, `file_info.checked_out_*` |
 | **Administrator only** | changing an administrator's account; ending an administrator's session; unlocking an administrator's sign-in | `UserService.requireAdministratorFor` and the like |
 
@@ -48,9 +49,9 @@ A few further gates sit beside these two and narrow, never widen:
 
 | Who | Signs in with | Permissions from | Folder access from |
 |---|---|---|---|
-| **A person** | the sign-in form (local password or Active Directory) | their roles | their own grants, their roles' folder grants, their roles' class grants |
+| **A person** | the sign-in form (local password or Active Directory) | their roles | their own grants, their roles' folder grants, their roles' class grants, and what was given to them, their roles or their unit |
 | **An administrator** (holds the role `ADMIN`) | the same | `ADMIN` holds every permission, and the `ADMIN` authority passes every `@PreAuthorize` | **none needed**: unrestricted - no grant is read |
-| **An API key** (`fmk_…` Bearer for v1/v2, or an S3 key) | its secret | its own (the v1 file authorities, `API_KEY`) | **the key's own folder grants only** - never its creator's, never a class grant, never the administrator bypass |
+| **An API key** (`fmk_…` Bearer for v1/v2, or an S3 key) | its secret | its own (the v1 file authorities, `API_KEY`) | **the key's own folder grants only** - never its creator's, never a class grant, never what was given to a person, never the administrator bypass |
 | **Nobody** (not signed in) | - | - | only the public files page (if the setting allows) and a share link's own revision |
 
 A request made with an API key **runs as the key's creator** for the record - `action_history`, the file history,
@@ -99,6 +100,7 @@ A request made with an API key **runs as the key's creator** for the record - `a
 | **A person's own grant** | `user_folder` | (the personal folder: made with it) | one folder and everything below it |
 | **A role's folder grant** | `role_folder` | the role page, tab "دسترسی پوشه‌ها" | one folder and everything below it, for every holder of the role |
 | **A role's class grant** (2.17.0) | `role_class_grant` | the role page → "دسترسی بر اساس طبقهٔ پوشه" | every folder of a class - and everything below each - optionally only within a scope folder |
+| **A folder given to somebody** (13.25) | `access_share` | the folder's «دسترسی‌ها», or API v1 | one folder and everything below it, `READ` only, for a person, a role or a unit, until its end if it has one |
 | **An API key's grant** | `api_key_folder` | the key's page | one folder and everything below it, for that key |
 
 ### The verbs
@@ -119,8 +121,8 @@ A request made with an API key **runs as the key's creator** for the record - `a
    Contract/98-001/Documents`). The folders above it appear in the explorer so the person can walk down - by name
    only: each shows just the children that lead to a grant, never its files or its other branches. These are
    "signposts" (`FolderAccess.isOnPathTo`, `visible`).
-4. **A file is reached through the folder it is in.** Moving a file into a folder changes who reaches it; a file
-   has no grant of its own.
+4. **A file is reached through the folder it is in.** Moving a file into a folder changes who reaches it. One thing
+   beside that opens a single file to somebody: [giving it to them](#one-file-or-folder-given-to-somebody).
 5. **Write is asked where the change lands**: on the folder a file is uploaded to, on both folders of a move.
 
 ---
@@ -202,6 +204,45 @@ union.
 
 ---
 
+## One file or folder given to somebody
+
+Roadmap 13.25. A letter arrives for a few people, wherever it is filed; an auditor is to read one folder until the end of the
+month. **A share** (`access_share`) gives one file, or one folder with everything below it, to **a person, a role or a unit of the
+organisation** - the unit's own people, or with those of the units below it - for good or until a time.
+
+**Given and taken back** in the dialog «دسترسی‌ها» of the file's page and of the explorer (`GIVE_ACCESS`), or over
+[API v1](api-v1.md#access-given-to-people) (`API_GIVE_ACCESS`), by whoever may **write** there. Not `USER`'s permission by default.
+
+**The rules**
+
+1. **It only adds, and only reading.** Whoever reads the folder reads the file still. The recipient opens it, sees its versions,
+   previews and downloads it - no new version, no change, no check-out, no move, no delete, no giving it on.
+2. **It appears where it really is**, on the web, in the tree and on the network drive: the folders above it by name only, and in a
+   folder the reader does not read, the files given to them alone. The names of those folders are seen - and, as for every folder on the way, how many things each holds - which is the price of it.
+   «به اشتراک گذاشته با من» (`/files/shared-with-me`) lists what was given to a person, newest first.
+3. **Membership and the end are asked at every reading.** Who joins the role or the unit later is in, who leaves is out, and a share
+   whose time has passed opens nothing from that moment, by the database's clock; no job closes it.
+4. **It belongs to the file, not to a revision or a place**: later versions are included, a moved file keeps it, a file in the
+   recycle bin is open to nobody and has it again when restored, and a purge removes it.
+5. **A folder given is a `READ` grant** like a role's - everything that asks `READ` on a folder is answered by it, a share link too. A
+   *file* given answers only what names it: the file's page, its versions, preview and download, its metadata in search, the
+   lists, the searches and the drive's reading. Everything else that asks `READ` - a share link, the retention rules, the
+   IMS, a webhook - asks the folder, and stays closed.
+6. **Never an API key's.** A key runs as its creator, and what was given to its creator is not the key's.
+7. **Not in the folders the IMS keeps**, which decides itself who reads a controlled document; not the root, nor `Profiles`.
+8. **While folder access is not enforced it changes nothing**, and the dialog says so.
+
+Given again to the same recipient, a share is changed, not doubled: its end, its note, the units below. Everybody a new one reaches
+gets a notification. Giving and taking back are in the file's history and in the action history, with the API key when it was one.
+
+**Who has access** is the same dialog's other half: one row for each thing that gives it - an administrator's role, a folder grant
+and on which folder, a class grant, a share, a key - with how many enabled people it comes down to and the first twenty names;
+and that a file is public, or has live share links. It is for whoever may write there (`WHO_HAS_ACCESS`, `USER`'s) and for a holder of
+`ACCESS_REPORT_PAGE` anywhere; each look is in the action history. The [access report](#checking-what-someone-reaches--access-report-roadmap-137)
+reads the same statements (`AccessGrantReader`), so the two cannot disagree.
+
+---
+
 ## What each operation needs
 
 "Permission" is the first question; "folder" the second. ADMIN passes both everywhere.
@@ -209,10 +250,13 @@ union.
 | Operation | Permission | Folder access |
 |---|---|---|
 | See the explorer, the tree, a folder's contents | `FILE_EXPLORER_PAGE` / `FILE_TREE_PAGE` / `REST_GET_FOLDER_CONTENT` | `READ` on the folder - or signposts only above a grant |
-| A file's page | `FILE_INFO_PAGE` | `READ` on the file's folder |
-| Download a revision | `DOWNLOAD_FILE` (web), `API_DOWNLOAD_FILE` (v1) | `READ` on the file's folder |
-| The file list, its search | `GET_ALL_FILE_INFO_PAGE` | filtered to readable folders in the query |
-| Search in contents, advanced search | `SEARCH_FILE_CONTENTS` / `API_SEARCH_FILE_CONTENTS` | readable folders, in the query |
+| A file's page | `FILE_INFO_PAGE` | `READ` on the file's folder, or the file given to them |
+| Download a revision | `DOWNLOAD_FILE` (web), `API_DOWNLOAD_FILE` (v1) | `READ` on the file's folder, or the file given to them (never to a key) |
+| Give access to a file or a folder, take it back (13.25) | `GIVE_ACCESS`, `API_GIVE_ACCESS` | `WRITE` on the file's folder, or on the folder |
+| See who has access (13.25) | `WHO_HAS_ACCESS`, `API_GET_ACCESS` | `WRITE` there - or anywhere with `ACCESS_REPORT_PAGE` |
+| What was shared with me (13.25) | `SHARED_WITH_ME_PAGE` | - (one's own) |
+| The file list, its search | `GET_ALL_FILE_INFO_PAGE` | filtered in the query to readable folders and the files given to the reader |
+| Search in contents, advanced search | `SEARCH_FILE_CONTENTS` / `API_SEARCH_FILE_CONTENTS` | readable folders and the files given to the reader, in the query |
 | Reports | `REPORTS_PAGE` | counted over readable folders only |
 | File history, downloads log | `FILE_HISTORY_PAGE`, `FILE_DOWNLOADS_PAGE` | rows of readable folders |
 | Upload a new file | `SAVE_NEW_FILE` / `API_SAVE_NEW_FILE` | `WRITE` on the folder; the folder must take files (not the root, not `Profiles`, not a container class); upload policy; quota |
@@ -239,7 +283,7 @@ union.
 | Force-unlock another user's checked-out file (roadmap 13.4) | `FORCE_UNLOCK_FILE` (`FILE_LOCK_ADMIN`, `ADMIN` by default) | `WRITE` on the file's folder |
 | Run an on-demand SHA-256 storage integrity check (roadmap 13.2) | `RUN_INTEGRITY_CHECK` (`SETTINGS_ADMIN`) | - (whole storage) |
 | Mount folders as a network drive over WebDAV (`/dav/**`, roadmap 13.19, [docs/webdav.md](webdav.md)) | `WEBDAV_ACCESS` (`WEBDAV`, `ADMIN` by default; NOT in `USER`) | Each operation checks the same endpoint permission (`DOWNLOAD_FILE`, `SAVE_NEW_FILE`, `SAVE_NEW_FILE_DETAILS`, `REST_CREATE_FOLDER`, `REST_DELETE_FILE_INFO`, `REST_DELETE_FOLDER`, `REST_DELETE_FOLDER_TREE`, `CHECK_OUT_FILE`, …) and the user's folder/class grants (`READ` or `WRITE`) |
-| Integrated Management System (`/ims/**`, [docs/ims.md](ims.md)) | `USER` receives `IMS_CORE`. `IMS_MANAGER` adds audit, CAPA, document control and coordination. `IMS_ADMIN` covers sensitive IMS settings. | Enforces three layers: endpoint permission, `org_unit` role grants + participation + confidentiality (`ImsScopeService`), and DMS folder grants on linked documents (`DOC-LINK` redaction) |
+| Integrated Management System (`/ims/**`, [docs/ims.md](ims.md)) | `USER` receives `IMS_CORE`. `IMS_MANAGER` adds document control and coordination. `IMS_ADMIN` covers sensitive IMS settings. | Enforces three layers: endpoint permission, `org_unit` role grants + participation + confidentiality (`ImsScopeService`), and DMS folder grants on linked documents (`DOC-LINK` redaction) |
 | Change one's own local password (roadmap 13.14) | any signed-in local user (`isAuthenticated()`, `/account/change-password`) | - (own account only; AD-only accounts excluded) |
 
 ---
@@ -247,10 +291,11 @@ union.
 ## API keys
 
 * A key is made on **کلیدهای API** for one integration, with **its own folder grants** - `READ` or `WRITE` per folder -
-  and its own capabilities: may create folders, may delete files, may delete folders. Kind `V1` (Bearer, the v1/v2
+  and its own capabilities: an S3 key may create folders, delete files, delete folders; a v1 key may give people access to
+  what it may write to (off unless it is ticked). Kind `V1` (Bearer, the v1/v2
   routes) or `S3` (Signature V4, the S3 surface).
 * It reaches **exactly its grants**: not its creator's roles, not ADMIN's bypass even if its creator is an
-  administrator, **never a class grant**, and regardless of the folder-access switch.
+  administrator, **never a class grant**, nothing given to a person, and regardless of the folder-access switch.
 * It may upload what **its own upload policy** allows, or the system-wide policy - never its creator's.
 * It can be renewed, revoked, reissued; a revoked key reaches nothing.
 
@@ -331,6 +376,8 @@ subscription is in the action history, without its secrets.
 * **Everything of one company** - a folder grant on the company's folder.
 * **Read-only auditors** - `READ` folder grants (or class grants), and permissions without the write ones.
 * **An integration** - an API key with folder grants on its bucket or folder, and only the capabilities it needs.
+* **One letter for three people and a unit** - open the file, «دسترسی‌ها», and give it to each; it stays filed where it belongs.
+* **A department's folder for an outside auditor, for a month** - give the folder to the auditor's account for 30 days.
 * **Someone must not see a subfolder of a folder they otherwise see** - there is no deny. Restructure so the subfolder
   is beside what they see rather than inside it, or give the part they see its own class and grant only that.
 
@@ -344,7 +391,7 @@ of ISO 27001 A.5.15–A.5.18 directly from the live authorization tables and giv
 
 1. **Who may reach this folder?** (`tab=folder`) — every person and API key reaching the chosen folder (`ADMIN` bypass,
    direct user grant, role folder grant on the folder or an ancestor, role class grant matching `class_path` within
-   scope, and API key folder grants), with effective verb (`READ`/`WRITE`) and exact reasons. Tested by
+   scope, folders given to a person, a role or a unit, and API key folder grants), with effective verb (`READ`/`WRITE`) and exact reasons. Tested by
    `AccessReportTest` to agree with `FolderAccessService.accessFor(userId)`.
 2. **What may this person reach, and do?** (`tab=user`) — roles, functional permissions with their source roles, all
    direct/role/class grants with covered folder counts, and last sign-in timestamp.
@@ -377,13 +424,19 @@ download cap, and roles/keys unreviewed within the review window.
 * **`FolderAccessService.accessFor(principalId)`** resolves a request's access once, into a `FolderAccess`: unrestricted
   (ADMIN, or enforcement off for a person), or the reduced, sorted paths it may read and write. Two statements: the
   person's own grants, then their roles' folder grants and what their class grants cover - the folders of the class
-  within the scope, and the scope itself when it lies under one (`FolderRepository.findGrantsThroughRoles`). An API
+  within the scope, and the scope itself when it lies under one and the folders given to them, with the folders of the files given to them
+  (`FolderRepository.findGrantsThroughRolesAndShares`). An API
   key: `accessForApiKey`, its own grants only. Asked for one folder or file - `canRead`, `canWrite`, `visible`,
   `visibleChildIdsUnder` - each a lookup in a sorted set.
 * **`GrantedFolderPath`** is the same in SQL: one row per (person or key, grant) - a folder grant's folder path, or a
   class grant's scope path (`/` for everywhere) with its `class_key` (`/9/`). Every list, search, report and listing
   asks "is this folder under one of the reader's rows?" against it - never the readable folders as a list of ids
   (issue 114).
+* **`AccessShareSql.REACHING`** (13.25) is who a live share reaches - a person, the holders of a role, the people of a unit - and the
+  only place that says it: `GrantedFolderPath` takes the folders from it, `OpenedFile` and `ReadScopeSql.withFiles` the files, the
+  notifications and «به اشتراک گذاشته با من» the people.
+* **`FolderAccess.openedIn`** - the folders of the files given to a reader. They are on the way (`visible`, `isOnPathTo`), and never
+  readable (`canRead`): a folder's listing then holds the reader's own files only (`FileInfoRepository.findOpenedInFolder`).
 * **`folder.class_path`** - the ids of the classes of the folder and every folder above it (`/3/9/`). A class grant
   covers a folder whose path is under the grant's and whose class path holds its key. Written when the folder is made,
   then **only by SQL** (`rewriteClassPaths`, from the database's values) on a move or a change of class; repaired at
@@ -415,13 +468,19 @@ download cap, and roles/keys unreviewed within the review window.
 4. **A change to how a grant covers a folder** changes `GrantedFolderPath`, `ReadScopeSql`, the JPQL predicate and
    `FolderAccess` together - and `FolderClassAccessTest`'s random trees, which compare the Java answer, the SQL answer
    and an oracle written from the definitions, must still agree. Measure it with `-Pscale`: estimates decide plans.
-5. **Keys stay out of class grants**: a key's rows in `GrantedFolderPath` are its folder grants alone
+5. **Opening a file is not reading its folder** (13.25). `requireReadAccess` asks the folder and is **not** widened. An operation that a
+   file given to somebody should answer calls `requireOpenAccess` - today the file's page, its revisions, preview and download, and the
+   drive's `GET` - and a new *list or search of files* uses `ReadScopeSql.withFiles` with `readableFile`, or in JPQL the
+   `...ReadableOrOpened` queries, and only when `FolderReadScope.files()`: everybody else's statement stays what it was. A new kind of
+   recipient changes `AccessShareSql.REACHING` and `AccessGrantReader`. `AccessShareTest` compares, over random trees, what opens, what is
+   listed, what the SQL says and what "who has access" and the access report say, with an oracle.
+6. **Keys stay out of class grants**, and of shares: a key's rows in `GrantedFolderPath` are its folder grants alone
    (`FolderClassAccessTest.keysHaveNoClassGrants`).
-6. **Nothing in the recycle bin** (2.18.0): a new list for an unrestricted reader leaves out `path LIKE '/0/%'` (or is
+7. **Nothing in the recycle bin** (2.18.0): a new list for an unrestricted reader leaves out `path LIKE '/0/%'` (or is
    bounded by a path in the tree); a new way to read a file or folder by id calls `requireOutsideBin` or goes through
    `requireReadAccess` / `requireWriteAccess`, which do; a new grant source leaves out folders in the bin. A new way
    to delete goes to the bin (`Trash`), never removes - only `TrashPurge` does. `TrashExclusionTest` asks it of every
    kind of grant.
-7. **Retention and legal hold** (13.5): a new way to delete, move, reclass or restore a file or a folder asks
+8. **Retention and legal hold** (13.5): a new way to delete, move, reclass or restore a file or a folder asks
    `RetentionProtection` before it writes - `Trash`, `TrashPurge`, `TrashRestore`, `FileService.moveFile`, `FolderService.move`
    and `FolderClassAssignment` do. `RetentionTest` asks it of each way; `RetentionScaleTest` measures it.

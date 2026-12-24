@@ -92,6 +92,10 @@ public class ApiKey extends AuditableEntity {
     @Column(name = "may_delete_folders", nullable = false)
     private boolean mayDeleteFolders;
 
+    /** May a V1 key give people access to the files and folders it may write to, and see who was given (roadmap 13.25). */
+    @Column(name = "may_give_access", nullable = false)
+    private boolean mayGiveAccess;
+
     /**
      * The key issued in this one's place once it was revoked (roadmap 9.11) - never this key brought
      * back, a new one with a new secret. Null until then, and at most one.

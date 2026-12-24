@@ -94,6 +94,16 @@
         }
     };
 
+    /** "۱۴۰۵/۰۶/۳۱ ۱۱:۳۰" for an ISO instant: the same moment as a page of the server's shows it. */
+    window.appJalaliDateTime = function (value) {
+        var read = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2})$/.exec(window.appDateTime(value));
+        if (!read) {
+            return value ? String(value) : "";
+        }
+        var day = toJalaliDate(Number(read[1]), Number(read[2]), Number(read[3]));
+        return formatJalaliDisplay(day.jy, day.jm, day.jd) + " " + toPersianDigits(read[4]);
+    };
+
     /**
      * Copies text to the clipboard; resolves true when it did. The Clipboard API where the page may
      * use it (https, localhost), and the older selection copy otherwise: the application is often
@@ -405,6 +415,200 @@
                     var panel = this;
                     setTimeout(function () { panel.copied = false; }, 2000);
                 }
+            }
+        };
+    };
+
+    /**
+     * Who has access to one file or folder, giving it to somebody and taking it back (roadmap 13.25): the dialog of
+     * fragments.html :: access-dialog, once on a page. A button anywhere opens it with the "access-open" event and
+     * {kind: "files" | "folders", id}. What the dialog may do is the server's answer: `mayGive` says the person may
+     * write there, the page's script whether they hold the permission.
+     */
+    window.accessPanel = function () {
+        var config = ACCESS;    // the fragment's own script says it
+        function headers() {
+            var csrf = window.appCsrf();
+            var sent = { "Accept": "application/json", "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" };
+            if (csrf.header) {
+                sent[csrf.header] = csrf.token;
+            }
+            return sent;
+        }
+        function fill(text, values) {
+            return values.reduce(function (filled, value, i) { return filled.replace("{" + i + "}", value); }, text);
+        }
+        return {
+            target: null,       // {kind, id}
+            answer: null,       // WhoHasAccessService.Answer
+            loading: false,
+            busy: false,
+            error: "",
+            done: "",
+            typed: "",
+            found: [],
+            searched: false,
+            chosen: null,       // {kind, key, title}
+            subUnits: false,
+            days: "",
+            note: "",
+
+            start: function (target) {
+                this.target = target;
+                this.answer = null;
+                this.done = "";
+                this.reset();
+                this.$refs.dialog.showModal();
+                this.load();
+            },
+            close: function () {
+                this.$refs.dialog.close();
+            },
+            reset: function () {
+                this.typed = "";
+                this.found = [];
+                this.searched = false;
+                this.chosen = null;
+                this.subUnits = false;
+                this.days = "";
+                this.note = "";
+                this.error = "";
+            },
+            url: function (share) {
+                return config.url + this.target.kind + "/" + encodeURIComponent(this.target.id) + (share ? "/" + encodeURIComponent(share) : "");
+            },
+            /** Fetches, and answers the response - or null once the person has been told why not. */
+            ask: async function (url, options) {
+                try {
+                    var response = await fetch(url, Object.assign({ headers: headers() }, options || {}));
+                    if (response.status === 401) {
+                        window.appSessionExpired();
+                        return null;
+                    }
+                    if (response.ok) {
+                        return response;
+                    }
+                    var problem = null;
+                    try { problem = await response.json(); } catch (ignored) { }
+                    this.error = response.status === 403 ? config.copy.refused : (problem && problem.detail) || config.copy.failed;
+                } catch (e) {
+                    this.error = config.copy.failed;
+                }
+                return null;
+            },
+            load: async function () {
+                this.loading = true;
+                var response = await this.ask(this.url());
+                if (response) {
+                    this.answer = await response.json();
+                }
+                this.loading = false;
+            },
+
+            gives: function () {
+                return !!(config.mayGive && this.answer && this.answer.mayGive);
+            },
+            search: async function () {
+                var typed = this.typed.trim();
+                if (!typed) {
+                    this.found = [];
+                    this.searched = false;
+                    return;
+                }
+                var response = await this.ask(config.url + "recipients?q=" + encodeURIComponent(typed));
+                // A slower answer to what was typed before must not replace the newer one.
+                if (response && this.typed.trim() === typed) {
+                    this.found = await response.json();
+                    this.searched = true;
+                }
+            },
+            choose: function (recipient) {
+                this.chosen = recipient;
+                this.typed = "";
+                this.found = [];
+                this.searched = false;
+                this.error = "";
+            },
+            give: async function () {
+                if (!this.chosen || this.busy) {
+                    this.error = this.chosen ? "" : config.copy.choose;
+                    return;
+                }
+                this.busy = true;
+                this.error = "";
+                this.done = "";
+                var title = this.chosen.title;
+                var response = await this.ask(this.url(), { method: "POST", body: JSON.stringify({
+                    recipientType: this.chosen.kind, recipient: this.chosen.key, includeSubUnits: this.subUnits,
+                    days: this.days === "" ? null : Number(this.days), note: this.note.trim() || null }) });
+                if (response) {
+                    this.reset();
+                    this.done = fill(config.copy.given, [title]);
+                    await this.load();
+                }
+                this.busy = false;
+            },
+            takeBack: async function (share) {
+                if (this.busy || !window.confirm(fill(config.copy.confirm, [share.recipientTitle]))) {
+                    return;
+                }
+                this.busy = true;
+                this.error = "";
+                this.done = "";
+                if (await this.ask(this.url(share.id), { method: "DELETE" })) {
+                    this.done = fill(config.copy.takenBack, [share.recipientTitle]);
+                    await this.load();
+                }
+                this.busy = false;
+            },
+
+            heading: function () {
+                return this.answer ? fill(this.answer.file ? config.copy.ofFile : config.copy.ofFolder, [this.answer.title]) : config.copy.loading;
+            },
+            links: function () {
+                return this.answer ? fill(config.copy.links, [this.answer.shareLinks.toLocaleString("fa-IR")]) : "";
+            },
+            kind: function (kind) {
+                return config.copy.kinds[kind] || kind;
+            },
+            icon: function (kind) {
+                return { PERSON: "bi-person", ROLE: "bi-people", UNIT: "bi-diagram-3", API_KEY: "bi-key" }[kind] || "bi-person";
+            },
+            people: function (row) {
+                if (row.kind === "PERSON" || row.kind === "API_KEY") {
+                    return "";
+                }
+                var names = (row.names || []).join("، ");
+                var count = fill(config.copy.people, [Number(row.people).toLocaleString("fa-IR")]);
+                return names ? count + ": " + names + (row.people > row.names.length ? " …" : "") : count;
+            },
+            until: function (expiresAt, ended) {
+                return !expiresAt ? config.copy.noEnd : fill(ended ? config.copy.ended : config.copy.until, [window.appJalaliDateTime(expiresAt)]);
+            },
+            by: function (share) {
+                return fill(config.copy.by, [share.givenByKey ? share.givenBy + " (" + share.givenByKey + ")" : share.givenBy,
+                    window.appJalaliDateTime(share.givenAt)]);
+            },
+            /** What gives it: the source, the class, and on which folder. */
+            why: function (row) {
+                var parts = [config.copy.sources[row.source] || row.source];
+                if (row.classTitle) {
+                    parts.push(fill(config.copy.ofClass, [row.classTitle]));
+                }
+                if (row.source !== "ADMINISTRATOR") {
+                    parts.push(row.here ? (this.answer.file ? config.copy.fileFolder : config.copy.here)
+                        : row.folderTitle ? fill(config.copy.above, [row.folderTitle]) : config.copy.everywhere);
+                }
+                if (row.expiresAt) {
+                    parts.push(this.until(row.expiresAt, false));
+                }
+                if (!row.usable) {
+                    parts.push(config.copy.unusable);
+                }
+                return parts.join(" · ");
+            },
+            verb: function (row) {
+                return row.permission === "WRITE" ? config.copy.write : config.copy.read;
             }
         };
     };
@@ -1240,7 +1444,7 @@
     /* Alpine's CSP build knows no global names: a component is one it was told of. */
     document.addEventListener("alpine:init", function () {
         ["folderChooser", "shareLinkPanel", "searchFolderChooser", "metadataEditor", "jalaliDatePicker",
-            "copyButton", "driveAddress"].forEach(function (name) {
+            "copyButton", "driveAddress", "accessPanel"].forEach(function (name) {
             window.Alpine.data(name, window[name]);
         });
     });

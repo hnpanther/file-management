@@ -2518,11 +2518,14 @@ answer: one query per page. A file another revision still uses is not labelled. 
 [Issue 26](#26-persian-ui-strings-hardcoded-in-java--s3) moved them to `messages.properties`; later work wrote new ones: about 280
 lines, most in `AccessReportService`, `UserExcelService`, `ImsControlledDocumentService` and `ImsExcelExportService`.
 Some are refusals, some are text stored with a record (a notification's title, an event), which need a decision of their own.
+The reasons of the report's "who may reach this folder" moved to `messages.properties` on 2026-12-24 (13.25), and the texts of audits and
+corrective action went with them (8.25); the rest stands.
 
 ### 136. The access report offers the first 500 folders — **S3**
 
 `AccessReportService.listFolderOptions` stops at 500 rows and does not say so; past that a folder cannot be chosen from
-the list. The `folderChooser` component, which the folder webhooks page uses now, reads one level at a time.
+the list. The `folderChooser` component, which the folder webhooks page uses now, reads one level at a time. Since 13.25 "who has access"
+is asked of any folder from the explorer, so nobody is without an answer; the report's own list still stops.
 
 ### 137. A draft whose author has left can be corrected by nobody — **S3**
 
@@ -2631,3 +2634,14 @@ each try writes a stack trace to the log. It also counts as a failed request for
 **Fixed** (2026-12-24), as the owner chose: `409 FileCheckedOut`, a code of this server's own, in both places, and the same for a
 multipart completion, whose parts are kept for another try. `AccessDenied` would have said that the key may not write there, which is
 not so. `S3ApiTest.aCheckedOutFile`.
+
+## Found while checking the access dialog by hand (2026-12-24)
+
+### 150. A request without a parameter it needs answers 500 — **S3**
+
+`GET /resource/folders/search` without `query` answers `500 Unexpected` and writes a stack trace: `GlobalExceptionHandler` knows a
+parameter of the wrong type (`MethodArgumentTypeMismatchException`, a `400`) but not one that is missing
+(`MissingServletRequestParameterException`), so it falls to the last handler - on every page, `/resource/**` and v1. No page of the
+application sends such a request. A client's mistake reads as a failure of the server, and counts as one for the error-rate alert (13.8).
+
+Fix: answer it as the wrong type is, `400 InvalidParameter` with the parameter's name.

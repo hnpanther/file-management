@@ -268,6 +268,163 @@
 </div>
 
 <!--
+  Who has access to one file or folder, and giving it to somebody (roadmap 13.25). Once on a page, at its end; a button
+  opens it: @click="$dispatch('access-open', { kind: 'files', id: ... })". The component is accessPanel in app.js.
+-->
+<div th:fragment="access-dialog" x-data="accessPanel()" @access-open.window="start($event.detail)">
+    <script th:inline="javascript" th:nonce="${cspNonce}">
+        var ACCESS = {
+            url: /*[[@{/resource/access/}]]*/ "/resource/access/",
+            mayGive: /*[[${#authorization.expression('hasAuthority(''GIVE_ACCESS'') || hasAuthority(''ADMIN'')')}]]*/ false,
+            copy: {
+                failed: /*[[#{access.failed}]]*/ "", refused: /*[[#{access.refused}]]*/ "", loading: /*[[#{access.loading}]]*/ "",
+                choose: /*[[#{access.choose}]]*/ "", given: /*[[#{access.given}]]*/ "", confirm: /*[[#{access.confirmTakeBack}]]*/ "",
+                takenBack: /*[[#{access.takenBack}]]*/ "", ofFile: /*[[#{access.ofFile}]]*/ "", ofFolder: /*[[#{access.ofFolder}]]*/ "",
+                links: /*[[#{access.links}]]*/ "", people: /*[[#{access.people}]]*/ "", noEnd: /*[[#{access.noEnd}]]*/ "",
+                until: /*[[#{access.until}]]*/ "", ended: /*[[#{access.ended}]]*/ "", by: /*[[#{access.by}]]*/ "",
+                ofClass: /*[[#{access.ofClass}]]*/ "", fileFolder: /*[[#{access.where.fileFolder}]]*/ "", here: /*[[#{access.where.here}]]*/ "",
+                above: /*[[#{access.where.above}]]*/ "", everywhere: /*[[#{access.where.everywhere}]]*/ "",
+                unusable: /*[[#{access.unusable}]]*/ "", read: /*[[#{access.read}]]*/ "", write: /*[[#{access.write}]]*/ "",
+                kinds: {
+                    PERSON: /*[[#{access.kind.PERSON}]]*/ "", ROLE: /*[[#{access.kind.ROLE}]]*/ "",
+                    UNIT: /*[[#{access.kind.UNIT}]]*/ "", API_KEY: /*[[#{access.kind.API_KEY}]]*/ ""
+                },
+                sources: {
+                    ADMINISTRATOR: /*[[#{access.source.ADMINISTRATOR}]]*/ "", FOLDER_GRANT: /*[[#{access.source.FOLDER_GRANT}]]*/ "",
+                    CLASS_GRANT: /*[[#{access.source.CLASS_GRANT}]]*/ "", API_KEY: /*[[#{access.source.API_KEY}]]*/ "",
+                    FOLDER_SHARE: /*[[#{access.source.FOLDER_SHARE}]]*/ "", FILE_SHARE: /*[[#{access.source.FILE_SHARE}]]*/ ""
+                }
+            }
+        };
+    </script>
+    <dialog x-ref="dialog" class="access-dialog" aria-labelledby="access-dialog-title">
+        <div class="access-dialog-head">
+            <h2 id="access-dialog-title" x-text="heading()"></h2>
+            <button type="button" class="explorer-row-action" @click="close()" th:title="#{access.close}" th:aria-label="#{access.close}">
+                <i class="bi bi-x-lg" aria-hidden="true"></i>
+            </button>
+        </div>
+        <div class="access-dialog-body">
+            <p class="alert alert-warning" role="alert" x-show="error" x-text="error"></p>
+            <p class="alert alert-success" role="status" x-show="done" x-text="done"></p>
+            <template x-if="answer">
+                <div class="access-dialog-content">
+                    <p class="alert alert-info" x-show="!answer.enforced" th:text="#{access.notEnforced}"></p>
+                    <p class="alert alert-warning" x-show="answer.publicFile" th:text="#{access.public}"></p>
+                    <p class="alert alert-warning" x-show="answer.shareLinks > 0" x-text="links()"></p>
+
+                    <form class="access-give" x-show="gives()" @submit.prevent="give()" id="access-give">
+                        <h3 th:text="#{access.give}">دادن دسترسی خواندن</h3>
+                        <div x-show="!chosen">
+                            <label for="access-recipient" class="sr-only" th:text="#{access.recipient}"></label>
+                            <input type="search" id="access-recipient" class="form-control" autocomplete="off" maxlength="100"
+                                   th:placeholder="#{access.recipient}" x-model="typed" @input.debounce.250ms="search()"
+                                   @keydown.enter.prevent="search()">
+                            <ul class="access-found" x-show="found.length > 0">
+                                <template x-for="recipient in found" :key="recipient.kind + ':' + recipient.key">
+                                    <li>
+                                        <button type="button" @click="choose(recipient)">
+                                            <i class="bi" :class="icon(recipient.kind)" aria-hidden="true"></i>
+                                            <span x-text="recipient.title"></span>
+                                            <bdi class="technical text-ink-400" x-show="recipient.title !== recipient.key" x-text="recipient.key"></bdi>
+                                            <span class="badge ms-auto" x-text="kind(recipient.kind)"></span>
+                                        </button>
+                                    </li>
+                                </template>
+                            </ul>
+                            <p class="field-hint" x-show="searched && found.length === 0" th:text="#{access.noneFound}"></p>
+                        </div>
+                        <template x-if="chosen">
+                            <div class="access-chosen">
+                                <i class="bi" :class="icon(chosen.kind)" aria-hidden="true"></i>
+                                <strong x-text="chosen.title"></strong>
+                                <span class="badge" x-text="kind(chosen.kind)"></span>
+                                <button type="button" class="btn btn-sm btn-outline-secondary ms-auto" @click="chosen = null"
+                                        th:text="#{access.change}">تغییر</button>
+                            </div>
+                        </template>
+                        <template x-if="chosen && chosen.kind === 'UNIT'">
+                            <label class="flex items-center gap-2 text-sm">
+                                <input type="checkbox" class="form-check-input" x-model="subUnits">
+                                <span th:text="#{access.subUnits}"></span>
+                            </label>
+                        </template>
+                        <div class="access-give-more" x-show="chosen">
+                            <div>
+                                <label for="access-days" class="form-label" th:text="#{access.duration}"></label>
+                                <select id="access-days" class="form-control" x-model="days">
+                                    <option value="" th:text="#{access.noEnd}"></option>
+                                    <option value="1" th:text="#{access.days(1)}"></option>
+                                    <option value="7" th:text="#{access.days(7)}"></option>
+                                    <option value="30" th:text="#{access.days(30)}"></option>
+                                    <option value="90" th:text="#{access.days(90)}"></option>
+                                    <option value="365" th:text="#{access.days(365)}"></option>
+                                </select>
+                            </div>
+                            <div class="grow">
+                                <label for="access-note" class="form-label" th:text="#{access.note}"></label>
+                                <input id="access-note" type="text" class="form-control" maxlength="500" x-model="note" autocomplete="off">
+                            </div>
+                            <button type="submit" class="btn btn-primary" :disabled="busy" th:text="#{access.giveButton}">دادن دسترسی</button>
+                        </div>
+                        <p class="field-hint" th:text="#{access.giveHint}"></p>
+                    </form>
+
+                    <section>
+                        <h3 x-show="answer.file" th:text="#{access.givenFile}">داده‌شده روی همین فایل</h3>
+                        <h3 x-show="!answer.file" th:text="#{access.givenFolder}">داده‌شده روی همین پوشه</h3>
+                        <p class="field-hint" x-show="answer.shares.length === 0" th:text="#{access.noneGiven}"></p>
+                        <ul class="access-rows" id="access-shares">
+                            <template x-for="row in answer.shares" :key="row.share.id">
+                                <li :class="row.share.ended ? 'is-ended' : ''">
+                                    <i class="bi" :class="icon(row.share.recipientType)" aria-hidden="true"></i>
+                                    <div class="min-w-0 grow">
+                                        <p>
+                                            <strong x-text="row.share.recipientTitle"></strong>
+                                            <bdi class="technical text-ink-400" x-show="row.share.recipientTitle !== row.share.recipient" x-text="row.share.recipient"></bdi>
+                                            <span class="badge" x-text="kind(row.share.recipientType)"></span>
+                                            <span class="badge" x-show="row.share.includeSubUnits" th:text="#{access.withSubUnits}"></span>
+                                        </p>
+                                        <p class="access-row-detail" x-text="until(row.share.expiresAt, row.share.ended) + ' · ' + by(row.share)"></p>
+                                        <p class="access-row-detail" x-show="row.share.note" x-text="row.share.note"></p>
+                                        <p class="access-row-detail" x-show="row.share.recipientType !== 'PERSON' && !row.share.ended"
+                                           x-text="people({ kind: row.share.recipientType, people: row.people, names: row.names })"></p>
+                                    </div>
+                                    <button type="button" class="btn btn-sm btn-danger-outline" x-show="gives()" :disabled="busy"
+                                            @click="takeBack(row.share)" th:text="#{access.takeBack}">پس گرفتن</button>
+                                </li>
+                            </template>
+                        </ul>
+                    </section>
+
+                    <section>
+                        <h3 th:text="#{access.otherWays}">دسترسی از راه‌های دیگر</h3>
+                        <ul class="access-rows" id="access-grants">
+                            <template x-for="(row, i) in answer.grants" :key="i">
+                                <li :class="row.usable ? '' : 'is-ended'">
+                                    <i class="bi" :class="icon(row.holderType)" aria-hidden="true"></i>
+                                    <div class="min-w-0 grow">
+                                        <p>
+                                            <strong x-text="row.holderTitle"></strong>
+                                            <bdi class="technical text-ink-400" x-show="row.holderTitle !== row.holder" x-text="row.holder"></bdi>
+                                            <span class="badge" x-text="kind(row.holderType)"></span>
+                                            <span class="badge" :class="row.permission === 'WRITE' ? 'badge-warning' : 'badge-secondary'" x-text="verb(row)"></span>
+                                        </p>
+                                        <p class="access-row-detail" x-text="why(row)"></p>
+                                        <p class="access-row-detail" x-show="row.holderType === 'ROLE' || row.holderType === 'UNIT'"
+                                           x-text="people({ kind: row.holderType, people: row.people, names: row.names })"></p>
+                                    </div>
+                                </li>
+                            </template>
+                        </ul>
+                    </section>
+                </div>
+            </template>
+        </div>
+    </dialog>
+</div>
+
+<!--
   The rules table. One row per catalogued kind: a checkbox that allows it, and its limit in whole
   megabytes. On the role page the whole table follows a mode radio and is disabled while the
   role is governed by the system-wide policy: every page that shows the table opens an Alpine scope
@@ -437,33 +594,6 @@
     <button type="submit" class="btn btn-outline-secondary btn-sm" th:text="#{ims.ui.search}"></button>
     <a th:if="${!#strings.isEmpty(q)}" th:href="${actionUrl}" class="btn btn-sm btn-outline-secondary" th:text="#{ims.ui.clear}"></a>
 </form>
-
-<!-- Deadline extensions this person may answer (the inbox, a CAPA case) -->
-<section th:fragment="ims-extension-requests(requests, returnTo)" th:if="${!#lists.isEmpty(requests)}"
-         id="extension-requests" class="card mb-5">
-    <div class="card-body">
-        <div class="ims-section-head"><h2 th:text="#{ims.extension.heading}"></h2></div>
-        <ul class="ims-rows">
-            <li th:each="e : ${requests}" class="flex flex-wrap items-start justify-between gap-3">
-                <div class="min-w-0">
-                    <strong class="font-medium text-ink-900" th:text="${e.task().title()}"></strong>
-                    <p class="mt-1 text-xs text-ink-500">
-                        <span th:text="${e.requestedByName()}"></span> ·
-                        <span th:text="#{ims.extension.currentDue}"></span>: <span class="ims-date" dir="ltr" th:text="${e.task().currentDueAt() != null ? @jalali.format(e.task().currentDueAt()) : '—'}"></span> ·
-                        <span th:text="#{ims.extension.requestedDue}"></span>: <strong class="ims-date" dir="ltr" th:text="${@jalali.format(e.requestedDueAt())}"></strong>
-                    </p>
-                    <p class="mt-1 text-sm text-ink-700" th:text="${e.reason()}"></p>
-                </div>
-                <form th:action="@{/ims/tasks/{t}/extensions/{e}/decide(t=${e.task().externalId()},e=${e.id()})}" method="post" class="ims-actions">
-                    <input type="hidden" name="returnTo" th:value="${returnTo}">
-                    <input type="text" name="note" maxlength="1000" class="form-control sm:w-52" th:placeholder="#{ims.extension.note}" th:aria-label="#{ims.extension.note}">
-                    <button type="submit" name="approved" value="true" class="btn btn-sm btn-primary" th:text="#{ims.extension.approve}"></button>
-                    <button type="submit" name="approved" value="false" class="btn btn-sm btn-danger-outline" th:text="#{ims.extension.reject}"></button>
-                </form>
-            </li>
-        </ul>
-    </div>
-</section>
 
 <!-- Reusable pagination bar for IMS lists; a list with filters gives its own as the model's pageQuery -->
 <nav th:fragment="ims-pagination(baseUrl, q, pageSlice)" th:if="${pageSlice != null and pageSlice.totalItems() > 0}"

@@ -1,7 +1,5 @@
 package com.hnp.filemanagement.ims.lists;
 
-import com.hnp.filemanagement.ims.audit.domain.ImsAuditService;
-import com.hnp.filemanagement.ims.capa.domain.ImsCapaService;
 import com.hnp.filemanagement.ims.document.domain.ImsDocumentListService;
 import com.hnp.filemanagement.ims.document.domain.ImsDocumentListService.Filter;
 import com.hnp.filemanagement.ims.document.domain.ImsDocumentOrder;
@@ -33,14 +31,12 @@ class ImsListScaleTest extends DatabaseSupport {
 
     @Autowired private ImsListData data;
     @Autowired private ImsDocumentListService documents;
-    @Autowired private ImsCapaService capa;
-    @Autowired private ImsAuditService audits;
     @Autowired private EntityManager entityManager;
 
     @Test
     @DisplayName("Every list and the dashboard's figures answer within bounds over tens of thousands of records")
     void atScale() {
-        var world = data.create(50_000, 20_000, 500);
+        var world = data.create(50_000);
         for (int reader : new int[]{world.admin(), world.unitReader()}) {
             System.out.println("READER " + (reader == world.admin() ? "administrator" : "of six units"));
             Filter search = new Filter("کمپرسور 77", null, null, null);
@@ -50,11 +46,7 @@ class ImsListScaleTest extends DatabaseSupport {
             time("documents by title", () -> documents.page(reader, Filter.NONE, ImsDocumentOrder.TITLE, 1, 15).slice().totalItems());
             time("approved page", () -> documents.approvedPage(reader, Filter.NONE, ImsDocumentOrder.NEWEST, 1, 15).totalItems());
             time("approved search", () -> documents.approvedPage(reader, new Filter("کمپرسور", null, null, null), ImsDocumentOrder.NEWEST, 1, 15).totalItems());
-            time("capa page", () -> capa.page(reader, ImsCapaService.Filter.NONE, 1, 15).slice().totalItems());
-            time("capa overdue", () -> capa.page(reader, new ImsCapaService.Filter(null, ImsCapaService.View.OVERDUE, null), 1, 15).slice().totalItems());
-            time("programmes page", () -> audits.programmes(reader, null, 1, 15).totalItems());
-            time("dashboard figures", () -> documents.counts(reader, Filter.NONE).all() + audits.countProgrammes(reader)
-                    + capa.page(reader, ImsCapaService.Filter.NONE, 1, 5).slice().totalItems());
+            time("dashboard figures", () -> documents.counts(reader, Filter.NONE).all());
         }
     }
 

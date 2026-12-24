@@ -69,5 +69,9 @@ public enum FileEvent {
     /** An authorized operator broke an active check-out lock (roadmap 13.4). */
     FILE_FORCE_UNLOCKED,
     /** A check-out lock expired automatically after its configured timeout (roadmap 13.4). */
-    FILE_LOCK_EXPIRED
+    FILE_LOCK_EXPIRED,
+    /** Access to this one file was given to a person, a role or a unit, or its end was changed; the detail is whom (roadmap 13.25). */
+    ACCESS_GIVEN,
+    /** Access given to this one file was taken back; the detail is from whom. */
+    ACCESS_TAKEN_BACK
 }

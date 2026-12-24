@@ -175,7 +175,7 @@
                 </li>
             </ul>
 
-            <section sec:authorize="hasAuthority('GET_ALL_FILE_INFO_PAGE') || hasAuthority('CREATE_FILE_PAGE') || hasAuthority('FILE_TREE_PAGE') || hasAuthority('SHARE_LINKS_PAGE') || hasAuthority('TRASH_PAGE') || hasAuthority('FILE_HISTORY_PAGE') || hasAuthority('FILE_DOWNLOADS_PAGE') || hasAuthority('SEARCH_FILE_CONTENTS') || hasAuthority('REPORTS_PAGE') || hasAuthority('ADMIN')"
+            <section sec:authorize="hasAuthority('GET_ALL_FILE_INFO_PAGE') || hasAuthority('CREATE_FILE_PAGE') || hasAuthority('FILE_TREE_PAGE') || hasAuthority('SHARED_WITH_ME_PAGE') || hasAuthority('SHARE_LINKS_PAGE') || hasAuthority('TRASH_PAGE') || hasAuthority('FILE_HISTORY_PAGE') || hasAuthority('FILE_DOWNLOADS_PAGE') || hasAuthority('SEARCH_FILE_CONTENTS') || hasAuthority('REPORTS_PAGE') || hasAuthority('ADMIN')"
                      class="flex flex-col gap-0.5">
                 <h3 class="app-nav-heading" th:text="#{nav.section.files}">مدیریت فایل‌ها</h3>
                 <a sec:authorize="hasAuthority('GET_ALL_FILE_INFO_PAGE') || hasAuthority('ADMIN')"
@@ -198,6 +198,11 @@
                    th:href="@{/files/create}" class="app-nav-link">
                     <i class="bi bi-cloud-arrow-up app-nav-icon" aria-hidden="true"></i>
                     <span th:text="#{nav.files.upload}">بارگذاری فایل جدید</span>
+                </a>
+                <a sec:authorize="hasAuthority('SHARED_WITH_ME_PAGE') || hasAuthority('ADMIN')"
+                   th:href="@{/files/shared-with-me}" class="app-nav-link">
+                    <i class="bi bi-person-check app-nav-icon" aria-hidden="true"></i>
+                    <span th:text="#{nav.files.sharedWithMe}">به اشتراک گذاشته با من</span>
                 </a>
                 <a sec:authorize="hasAuthority('SHARE_LINKS_PAGE') || hasAuthority('ADMIN')"
                    th:href="@{/files/share-links}" class="app-nav-link">
@@ -227,7 +232,7 @@
             </section>
 
             <section th:if="${@imsNav.enabled()}"
-                     sec:authorize="hasAuthority('IMS_DASHBOARD_PAGE') || hasAuthority('IMS_INBOX_PAGE') || hasAuthority('IMS_APPROVED_DOCS_PAGE') || hasAuthority('IMS_DOCUMENT_SUBMIT_DRAFT') || hasAuthority('IMS_AUDIT_PAGE') || hasAuthority('IMS_CAPA_PAGE') || hasAuthority('IMS_DOCUMENT_PAGE') || hasAuthority('IMS_COORDINATE') || hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')"
+                     sec:authorize="hasAuthority('IMS_DASHBOARD_PAGE') || hasAuthority('IMS_INBOX_PAGE') || hasAuthority('IMS_APPROVED_DOCS_PAGE') || hasAuthority('IMS_DOCUMENT_SUBMIT_DRAFT') || hasAuthority('IMS_DOCUMENT_PAGE') || hasAuthority('IMS_COORDINATE') || hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')"
                      id="nav-section-ims"
                      x-data="{ imsOpen: true }"
                      class="flex flex-col gap-0.5 border-t border-ink-100 pt-3">
@@ -262,30 +267,10 @@
                         <i class="bi bi-file-earmark-word app-nav-icon" aria-hidden="true"></i>
                         <span th:text="#{nav.ims.templates}">فرم‌ساز و قالب‌های Word</span>
                     </a>
-                    <a sec:authorize="hasAuthority('IMS_AUDIT_PAGE') || hasAuthority('ADMIN')"
-                       th:href="@{/ims/audits}" class="app-nav-link">
-                        <i class="bi bi-clipboard2-check app-nav-icon" aria-hidden="true"></i>
-                        <span th:text="#{nav.ims.audits}">ممیزی داخلی و خارجی</span>
-                    </a>
-                    <a sec:authorize="hasAuthority('IMS_CAPA_PAGE') || hasAuthority('ADMIN')"
-                       th:href="@{/ims/capa}" class="app-nav-link">
-                        <i class="bi bi-wrench-adjustable-circle app-nav-icon" aria-hidden="true"></i>
-                        <span th:text="#{nav.ims.capa}">اقدامات اصلاحی و بهبود (CAPA)</span>
-                    </a>
                     <a sec:authorize="hasAuthority('IMS_COORDINATE') || hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')"
                        th:href="@{/ims/settings/org-units}" class="app-nav-link">
                         <i class="bi bi-building app-nav-icon" aria-hidden="true"></i>
                         <span th:text="#{nav.ims.settings.orgUnits}">واحدهای سازمانی</span>
-                    </a>
-                    <a sec:authorize="hasAuthority('IMS_COORDINATE') || hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')"
-                       th:href="@{/ims/settings/standards}" class="app-nav-link">
-                        <i class="bi bi-award app-nav-icon" aria-hidden="true"></i>
-                        <span th:text="#{nav.ims.settings.standards}">استانداردها و بندها</span>
-                    </a>
-                    <a sec:authorize="hasAuthority('IMS_COORDINATE') || hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')"
-                       th:href="@{/ims/settings/lookups}" class="app-nav-link">
-                        <i class="bi bi-calendar3 app-nav-icon" aria-hidden="true"></i>
-                        <span th:text="#{nav.ims.settings.lookups}">داده‌های پایه و تقویم</span>
                     </a>
                 </div>
             </section>

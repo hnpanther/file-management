@@ -5,22 +5,11 @@ package com.hnp.filemanagement.notification.domain;
  */
 public enum NotificationKind {
     TASK_ASSIGNED,
-    TASK_SUBMITTED,
-    TASK_VERIFIED,
-    TASK_RETURNED,
-    TASK_DELEGATED,
-    TASK_EXTENSION_REQUESTED,
-    TASK_EXTENSION_DECIDED,
-    AUDIT_SUBMITTED,
-    AUDIT_APPROVED,
-    FINDING_SUBMITTED,
-    FINDING_APPROVED,
-    FINDING_RETURNED,
-    CAPA_ASSIGNED,
-    CAPA_STATUS_CHANGED,
     DOCUMENT_REVIEW_REQUESTED,
     DOCUMENT_RETURNED,
     DOCUMENT_APPROVED,
     DOCUMENT_PUBLISHED,
+    /** A file or a folder was given to the reader, themselves or through a role or their unit (roadmap 13.25). */
+    ACCESS_GIVEN,
     SYSTEM
 }

@@ -171,8 +171,8 @@ public class WebDavService {
             if (depth >= 1) {
                 int remaining = properties.maxListing();
                 remaining = addVisibleChildFolders(out, folder, segments, access, remaining);
-                if (remaining > 0 && access.canRead(folder.getPath())) {
-                    remaining = addVisibleFolderFiles(out, folder, segments, principalId, remaining);
+                if (remaining > 0) {
+                    remaining = addVisibleFolderFiles(out, folder, segments, access, principalId, remaining);
                 }
                 // Show caller's own active scratch/temp files in this folder (never visible to others).
                 for (WebDavScratchStore.ScratchEntry se : visibleScratch(user, access, folder)) {
@@ -740,9 +740,13 @@ public class WebDavService {
     }
 
     private int addVisibleFolderFiles(List<WebDavXml.ResourceProp> out, Folder folder,
-                                      List<String> folderSegments, int principalId, int limit) {
-        List<FileInfo> files = fileInfoRepository.findByFolderId(folder.getId(),
-                PageRequest.of(0, limit, Sort.by("fileName", "id"))).getContent();
+                                      List<String> folderSegments, FolderAccess access, int principalId, int limit) {
+        PageRequest first = PageRequest.of(0, limit, Sort.by("fileName", "id"));
+        List<FileInfo> files = access.canRead(folder.getPath())
+                ? fileInfoRepository.findByFolderId(folder.getId(), first).getContent()
+                : access.holdsOpenedFiles(folder.getPath())
+                        ? fileInfoRepository.findOpenedInFolder(folder.getId(), principalId, "", first).getContent()
+                        : List.of();
         if (files.isEmpty()) {
             return limit;
         }
@@ -829,10 +833,14 @@ public class WebDavService {
             if (!last) {
                 return null;
             }
-            if (!access.canRead(current.getPath())) {
+            boolean readable = access.canRead(current.getPath());
+            if (!readable && !access.holdsOpenedFiles(current.getPath())) {
                 return null;
             }
-            Optional<FileInfo> fi = findFileByExactFileName(current.getId(), seg);
+            // In a folder the reader may only walk into, a file is there only when it was given to them (roadmap 13.25):
+            // the others are answered as names nobody has.
+            Optional<FileInfo> fi = findFileByExactFileName(current.getId(), seg)
+                    .filter(file -> readable || folderAccessService.allowsOpening(access, file, user.getId()));
             if (fi.isEmpty()) {
                 if (!canUseScratch(user, access, current)) return null;
                 Folder parent = current;

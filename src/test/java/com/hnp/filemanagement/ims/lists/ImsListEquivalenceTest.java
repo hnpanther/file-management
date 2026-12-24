@@ -3,10 +3,6 @@ package com.hnp.filemanagement.ims.lists;
 import com.hnp.filemanagement.identity.domain.FixedRole;
 import com.hnp.filemanagement.identity.domain.PermissionEnum;
 import com.hnp.filemanagement.identity.persistence.RoleRepository;
-import com.hnp.filemanagement.ims.audit.domain.ImsAuditProgramme;
-import com.hnp.filemanagement.ims.audit.domain.ImsAuditService;
-import com.hnp.filemanagement.ims.capa.domain.ImsActionCase;
-import com.hnp.filemanagement.ims.capa.domain.ImsCapaService;
 import com.hnp.filemanagement.ims.core.domain.ImsConfidentiality;
 import com.hnp.filemanagement.ims.core.domain.ImsScopeService;
 import com.hnp.filemanagement.ims.core.domain.OrgUnitService;
@@ -63,8 +59,6 @@ class ImsListEquivalenceTest extends DatabaseSupport {
 
     @Autowired private ImsListData data;
     @Autowired private ImsDocumentListService documents;
-    @Autowired private ImsCapaService capa;
-    @Autowired private ImsAuditService audits;
     @Autowired private ImsScopeService scope;
     @Autowired private OrgUnitService units;
     @Autowired private ImsIdentityPort identity;
@@ -174,90 +168,6 @@ class ImsListEquivalenceTest extends DatabaseSupport {
     }
 
     @Test
-    @DisplayName("CAPA cases: scope, views, search and pages are those of the rules")
-    void cases() {
-        LocalDate today = LocalDate.now(clock);
-        List<ImsActionCase> all = new ArrayList<>();
-        for (int i = 0; i < 200; i++) {
-            ImsActionCase c = new ImsActionCase();
-            c.setExternalId(UUID.randomUUID().toString());
-            c.setCode("CAPA-" + i + "-" + TestData.nextSequence());
-            c.setTitle(any(List.of("نشتی كمپرسور", "گزارش ۱", "پمپ")) + " " + i);
-            c.setCaseType(any(List.of("NONCONFORMITY", "IMPROVEMENT")));
-            c.setProblemStatement("شرح");
-            c.setStatus(any(List.of("DRAFT", "IN_PROGRESS", "CLOSED", "NO_ACTION_REQUIRED", "REOPENED")));
-            c.setDueDate(random.nextInt(4) == 0 ? null : today.plusDays(random.nextInt(5) - 2));
-            c.setOwnerUnitId(random.nextInt(10) == 0 ? null : any(unitIds));
-            c.setConfidentiality(level());
-            c.setOwnerUserId(any(people));
-            c.setCreatedByUserId(any(people));
-            c.setCreatedAt(moment());
-            entityManager.persist(c);
-            all.add(c);
-        }
-        List<String> searches = new ArrayList<>(SEARCHES);
-        people.stream().limit(4).map(id -> identity.requireUser(id).username()).forEach(searches::add);
-        Map<Integer, ImsIdentityPort.UserSummary> users = identity.findUsersById(people);
-        Comparator<ImsActionCase> newest =
-                Comparator.comparing(ImsActionCase::getCreatedAt).thenComparing(ImsActionCase::getId).reversed();
-        for (int reader : people) {
-            for (int i = 0; i < 5; i++) {
-                String q = any(searches);
-                Integer unit = random.nextInt(4) == 0 ? any(unitIds) : null;
-                List<ImsActionCase> visible = all.stream()
-                        .filter(c -> unit == null || unit.equals(c.getOwnerUnitId()))
-                        .filter(c -> found(q, c.getCode(), c.getTitle(), unitName(c.getOwnerUnitId()), c.getCaseType(),
-                                c.getStatus(), users.get(c.getOwnerUserId()).displayLabel()))
-                        .filter(c -> canRead(reader, c.getOwnerUnitId(), c.getConfidentiality(),
-                                c.getOwnerUserId() == reader || c.getCreatedByUserId() == reader)).toList();
-                for (ImsCapaService.View view : ImsCapaService.View.values()) {
-                    assertPages(ids(visible.stream().filter(c -> in(view, c, today)).toList(), newest, ImsActionCase::getId),
-                            page -> capa.page(reader, new ImsCapaService.Filter(q, view, unit), page, 29).slice(),
-                            ImsCapaService.ActionCaseDTO::id);
-                }
-                assertThat(capa.listVisible(reader, new ImsCapaService.Filter(q, ImsCapaService.View.ALL, unit)))
-                        .allSatisfy(c -> assertThat(c.overdue()).isEqualTo(in(ImsCapaService.View.OVERDUE,
-                                entityManager.find(ImsActionCase.class, c.id()), today))).hasSameSizeAs(visible);
-            }
-        }
-    }
-
-    @Test
-    @DisplayName("Audit programmes: scope, search and pages are those of the rules")
-    void programmes() {
-        List<ImsAuditProgramme> all = new ArrayList<>();
-        for (int i = 0; i < 120; i++) {
-            ImsAuditProgramme p = new ImsAuditProgramme();
-            p.setExternalId(UUID.randomUUID().toString());
-            p.setCode("AP-" + i + "-" + TestData.nextSequence());
-            p.setTitle(any(List.of("ممیزی كمپرسور", "ممیزی داخلی ۱")) + " " + i);
-            p.setJalaliYear(1400 + random.nextInt(5));
-            p.setAuditType(any(List.of("INTERNAL", "EXTERNAL")));
-            p.setStatus(any(List.of("DRAFT", "APPROVED", "COMPLETED")));
-            p.setOwnerUnitId(random.nextInt(10) == 0 ? null : any(unitIds));
-            p.setConfidentiality(level());
-            p.setCoordinatorUserId(any(people));
-            p.setCreatedByUserId(any(people));
-            p.setCreatedAt(moment());
-            entityManager.persist(p);
-            all.add(p);
-        }
-        Comparator<ImsAuditProgramme> latest =
-                Comparator.comparing(ImsAuditProgramme::getJalaliYear).thenComparing(ImsAuditProgramme::getId).reversed();
-        for (int reader : people) {
-            for (int i = 0; i < 6; i++) {
-                String q = any(SEARCHES);
-                List<ImsAuditProgramme> visible = all.stream()
-                        .filter(p -> found(q, p.getCode(), p.getTitle(), p.getAuditType(), p.getStatus(), unitName(p.getOwnerUnitId())))
-                        .filter(p -> canRead(reader, p.getOwnerUnitId(), p.getConfidentiality(),
-                                p.getCoordinatorUserId() == reader || p.getCreatedByUserId() == reader)).toList();
-                assertPages(ids(visible, latest, ImsAuditProgramme::getId), page -> audits.programmes(reader, q, page, 29),
-                        ImsAuditService.ProgrammeDTO::id);
-            }
-        }
-    }
-
-    @Test
     @DisplayName("Titles come in the order of the Persian alphabet, a page past the end is the last, and a page has a bound")
     void orderAndBounds() {
         for (String title : List.of("گیره", "کمپرسور", "پمپ", "بازرسی", "ژنراتور", "زنجیر", "چرخ", "جرثقیل", "لوله", "یاتاقان")) {
@@ -285,11 +195,11 @@ class ImsListEquivalenceTest extends DatabaseSupport {
     @Test
     @DisplayName("A page of each list, and the dashboard's figures, ask as many statements for three hundred records as for two thousand")
     void statementsDoNotGrow() {
-        var small = data.create(300, 300, 300);
+        var small = data.create(300);
         long before = statements(small.unitReader());
-        var large = data.create(2000, 2000, 2000);
+        var large = data.create(2000);
         assertThat(statements(large.unitReader())).isEqualTo(before);
-        System.out.println("statements of the five lists together: " + before);
+        System.out.println("statements of the lists together: " + before);
     }
 
     private long statements(int reader) {
@@ -302,8 +212,6 @@ class ImsListEquivalenceTest extends DatabaseSupport {
             assertThat(documents.page(reader, new ImsDocumentListService.Filter("دستور", null, null, null), ImsDocumentOrder.NEWEST, 1, 5)
                     .slice().items()).hasSize(5);
             assertThat(documents.approvedPage(reader, ImsDocumentListService.Filter.NONE, ImsDocumentOrder.TITLE, 1, 5).items()).hasSize(5);
-            assertThat(capa.page(reader, new ImsCapaService.Filter("CAPA", ImsCapaService.View.ALL, null), 1, 5).slice().items()).hasSize(5);
-            assertThat(audits.programmes(reader, null, 1, 5).items()).hasSize(5);
             documents.counts(reader, ImsDocumentListService.Filter.NONE);
             return statistics.getPrepareStatementCount();
         } finally {
@@ -331,16 +239,6 @@ class ImsListEquivalenceTest extends DatabaseSupport {
     private static boolean found(String q, String... fields) {
         String term = SearchKey.forSearch(q);
         return term.isEmpty() || Stream.of(fields).anyMatch(field -> SearchKey.forSearch(field).contains(term));
-    }
-
-    private static boolean in(ImsCapaService.View view, ImsActionCase c, LocalDate today) {
-        boolean closed = List.of("CLOSED", "NO_ACTION_REQUIRED").contains(c.getStatus());
-        return switch (view) {
-            case ALL -> true;
-            case OPEN -> !closed;
-            case OVERDUE -> !closed && c.getDueDate() != null && today.isAfter(c.getDueDate());
-            case CLOSED -> closed;
-        };
     }
 
     private ImsDocumentRevision revision(ImsControlledDocument d) {

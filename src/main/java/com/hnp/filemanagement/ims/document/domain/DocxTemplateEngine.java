@@ -61,7 +61,7 @@ import java.util.zip.ZipInputStream;
  *   <li>Supports scalar placeholders ({@code {{field_key}}}) and repeating table rows
  *       ({@code {{#group_key}} ... {{col_key}} ... {{/group_key}}}) by cloning {@link CTRow}
  *       with full border/width/shading fidelity.</li>
- *   <li>Generates clean RTL Persian {@code .docx} starter templates and frozen audit reports.</li>
+ *   <li>Generates clean RTL Persian {@code .docx} starter templates.</li>
  *   <li>Hardened against path-traversal archives, ZIP bombs (bounded entries/bytes plus POI's
  *       {@link ZipSecureFile}), duplicate OOXML entries (CVE-2025-31672), and XXE.</li>
  * </ul>
@@ -164,8 +164,8 @@ public class DocxTemplateEngine {
     }
 
     /**
-     * Builds a clean, valid, RTL Persian {@code .docx} document using Apache POI (used for
-     * starter Word templates with {@code {{placeholders}}} and for frozen Audit Report exports).
+     * Builds a clean, valid, RTL Persian {@code .docx} document using Apache POI (the
+     * starter Word templates with {@code {{placeholders}}}).
      */
     public byte[] createSimpleRtlDocx(String title, String subtitle,
                                       Map<String, String> keyValues,

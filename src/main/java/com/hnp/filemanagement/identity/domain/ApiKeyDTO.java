@@ -66,6 +66,9 @@ public class ApiKeyDTO {
     private boolean mayDeleteFiles;
     private boolean mayDeleteFolders;
 
+    /** A V1 key's: giving people access where it may write (roadmap 13.25); never set on an S3 key. */
+    private boolean mayGiveAccess;
+
     /**
      * What the key may upload (roadmap 12.7): {@code GLOBAL} to follow the system-wide policy, {@code OWN}
      * for one of its own made of {@code uploadAllowed} and {@code uploadMax} - as a role's. Null when the

@@ -197,6 +197,22 @@ class LargeTreeTest extends DatabaseSupport {
         assertThat(measure("explorer search", 10, () -> folderContentService.search("deep-report", null, 0, 25, reader.getId())).hits())
                 .extracting(hit -> hit.file().id()).contains(fileId);
         measure("history", 4, () -> fileHistoryService.search(FileHistoryQuery.everything(), 0, 50, reader.getId()));
+
+        // The file given by itself to somebody who reads no folder (13.25): the same statements, and that file alone.
+        User given = userRepository.save(TestData.user());
+        entityManager.flush();
+        jdbc.update("""
+                INSERT INTO access_share (external_id, file_info_id, user_id, created_by, created_at)
+                VALUES (gen_random_uuid()::text, ?, ?, ?, now())""", fileId, given.getId(), admin.getId());
+        assertThat(measure("file list, one file given", 7, () -> fileService.getPageFileInfo(20, 0, "", given.getId())).getContent())
+                .extracting(dto -> dto.getId()).containsExactly(fileId);
+        FolderContentDTO way = measure("explorer, the wide level on the way to a file given", 9,
+                () -> folderContentService.contentOf(wide.getId(), 0, 100, given.getId()));
+        assertThat(way.folders()).extracting(FolderContentDTO.FolderEntry::id).containsExactly(deepId);
+        FolderContentDTO inside = measure("explorer, the folder of a file given", 12,
+                () -> folderContentService.contentOf(deepId, 0, 100, given.getId()));
+        assertThat(inside.folders()).as("P-015000 holds no folder it could show").isEmpty();
+        assertThat(inside.files()).extracting(FolderContentDTO.FileEntry::id).containsExactly(fileId);
         measure("downloads", 4, () -> fileDownloadService.search(FileDownloadQuery.everything(), 0, 50, reader.getId()));
         measure("share links", 4, () -> shareLinkService.listAll(reader.getId(), 0, 50));
 

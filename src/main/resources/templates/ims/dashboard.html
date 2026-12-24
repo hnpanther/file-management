@@ -17,9 +17,6 @@
             <a sec:authorize="hasAuthority('IMS_DOCUMENT_MANAGE') || hasAuthority('IMS_DOCUMENT_SUBMIT_DRAFT') || hasAuthority('ADMIN')"
                th:href="@{/ims/documents(open='new')}" class="btn btn-outline-secondary btn-sm">
                 <i class="bi bi-plus-lg" aria-hidden="true"></i>[[#{ims.ui.document.new}]]</a>
-            <a sec:authorize="hasAuthority('IMS_CAPA_MANAGE') || hasAuthority('ADMIN')"
-               th:href="@{/ims/capa(open='new')}" class="btn btn-outline-secondary btn-sm">
-                <i class="bi bi-plus-lg" aria-hidden="true"></i>[[#{ims.ui.capa.new}]]</a>
         </div>
     </header>
     <th:block th:replace="~{ims/parts.html :: flash}"></th:block>
@@ -35,62 +32,41 @@
             <i class="bi bi-pencil-square" aria-hidden="true"></i>
             <div><strong th:text="${documents.draft()}"></strong><span>[[#{ims.ui.dashboard.draft}]]</span></div>
         </a>
-        <a sec:authorize="hasAuthority('IMS_CAPA_PAGE') || hasAuthority('ADMIN')"
-           th:href="${cases.counts().overdue() > 0} ? @{/ims/capa(view='overdue')} : @{/ims/capa(view='open')}" class="ims-stat">
-            <i class="bi bi-wrench-adjustable-circle" aria-hidden="true"></i>
-            <div>
-                <strong th:text="${cases.counts().open()}"></strong>
-                <span>[[#{ims.ui.dashboard.open}]]
-                    <b th:if="${cases.counts().overdue() > 0}" class="text-red-700">[[#{ims.ui.dashboard.late(${cases.counts().overdue()})}]]</b></span>
-            </div>
+        <a sec:authorize="hasAuthority('IMS_INBOX_PAGE') || hasAuthority('ADMIN')" th:href="@{/ims/inbox}" class="ims-stat">
+            <i class="bi bi-inbox" aria-hidden="true"></i>
+            <div><strong th:text="${approvals.size() + documentTasks.size()}"></strong><span>[[#{ims.ui.dashboard.waiting}]]</span></div>
         </a>
-        <a sec:authorize="hasAuthority('IMS_AUDIT_PAGE') || hasAuthority('ADMIN')" th:href="@{/ims/audits}" class="ims-stat">
-            <i class="bi bi-clipboard2-check" aria-hidden="true"></i>
-            <div><strong th:text="${programmeCount}"></strong><span>[[#{ims.ui.dashboard.audits}]]</span></div>
+        <a sec:authorize="hasAuthority('IMS_APPROVED_DOCS_PAGE') || hasAuthority('IMS_DOCUMENT_PAGE') || hasAuthority('ADMIN')" th:href="@{/ims/approved-documents}" class="ims-stat">
+            <i class="bi bi-patch-check" aria-hidden="true"></i>
+            <div><strong class="!text-base">[[#{nav.ims.approvedDocuments}]]</strong><span>[[#{ims.ui.dashboard.approved}]]</span></div>
         </a>
     </div>
 
-    <div class="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <section class="card">
-            <div class="card-body">
-                <div class="ims-section-head">
-                    <h2>[[#{ims.ui.dashboard.mine}]]</h2>
-                    <a sec:authorize="hasAuthority('IMS_INBOX_PAGE') || hasAuthority('ADMIN')" th:href="@{/ims/inbox}" class="btn btn-sm btn-primary">[[#{ims.ui.dashboard.inbox}]]</a>
-                </div>
-                <th:block th:if="${#lists.isEmpty(myOpenTasks)}"><div th:replace="~{ims/parts.html :: empty('bi-check2-circle', #{ims.ui.dashboard.nothing})}"></div></th:block>
-                <ul th:unless="${#lists.isEmpty(myOpenTasks)}" class="ims-rows">
-                    <li th:each="t : ${myOpenTasks}" class="flex items-center justify-between gap-3">
-                        <div class="min-w-0">
-                            <a th:href="${t.subjectType() == 'CONTROLLED_DOCUMENT'} ? @{/ims/inbox} : @{/ims/inbox(task=${t.externalId()})}"
-                               class="block font-medium text-ink-900 hover:text-brand-700" th:text="${t.title()}"></a>
-                            <span th:if="${t.currentDueAt() != null}" class="ims-date" th:classappend="${t.overdue()} ? 'is-late'">[[#{ims.ui.due}]]:
-                                <span dir="ltr" th:text="${@jalali.format(t.currentDueAt())}"></span></span>
-                        </div>
-                        <span th:replace="~{ims/parts.html :: state('taskState', ${t.status().name()})}"></span>
-                    </li>
-                </ul>
+    <section class="card">
+        <div class="card-body">
+            <div class="ims-section-head">
+                <h2>[[#{ims.ui.dashboard.mine}]]</h2>
+                <a sec:authorize="hasAuthority('IMS_INBOX_PAGE') || hasAuthority('ADMIN')" th:href="@{/ims/inbox}" class="btn btn-sm btn-primary">[[#{ims.ui.dashboard.inbox}]]</a>
             </div>
-        </section>
-
-        <section sec:authorize="hasAuthority('IMS_CAPA_PAGE') || hasAuthority('ADMIN')" class="card">
-            <div class="card-body">
-                <div class="ims-section-head">
-                    <h2>[[#{ims.ui.dashboard.recent}]]</h2>
-                    <a th:href="@{/ims/capa}" class="btn btn-sm btn-outline-secondary">[[#{ims.ui.all}]]</a>
-                </div>
-                <th:block th:if="${#lists.isEmpty(cases.slice().items())}"><div th:replace="~{ims/parts.html :: empty('bi-folder2-open', #{ims.ui.capa.none})}"></div></th:block>
-                <ul th:unless="${#lists.isEmpty(cases.slice().items())}" class="ims-rows">
-                    <li th:each="c : ${cases.slice().items()}" class="flex items-center justify-between gap-3">
-                        <div class="min-w-0">
-                            <a th:href="@{/ims/capa/{id}(id=${c.externalId()})}" class="block font-medium text-ink-900 hover:text-brand-700" th:text="${c.title()}"></a>
-                            <span class="ims-code" th:text="${c.code()}"></span>
-                        </div>
-                        <span th:replace="~{ims/parts.html :: state('capaState', ${c.status()})}"></span>
-                    </li>
-                </ul>
-            </div>
-        </section>
-    </div>
+            <th:block th:if="${#lists.isEmpty(approvals) and #lists.isEmpty(documentTasks)}"><div th:replace="~{ims/parts.html :: empty('bi-check2-circle', #{ims.ui.dashboard.nothing})}"></div></th:block>
+            <ul th:unless="${#lists.isEmpty(approvals) and #lists.isEmpty(documentTasks)}" class="ims-rows">
+                <li th:each="a : ${approvals}" class="flex items-center justify-between gap-3">
+                    <div class="min-w-0">
+                        <a th:href="@{/ims/documents/{id}(id=${a.documentExternalId()})}" class="block font-medium text-ink-900 hover:text-brand-700" th:text="${a.documentTitle()}"></a>
+                        <span class="ims-code" th:text="${a.documentCode() + ' · ' + a.revisionLabel()}"></span>
+                    </div>
+                    <span class="badge badge-progress">[[#{ims.ui.inbox.approvals}]]</span>
+                </li>
+                <li th:each="t : ${documentTasks}" class="flex items-center justify-between gap-3">
+                    <div class="min-w-0">
+                        <a th:href="@{/ims/documents/{id}(id=${t.documentExternalId()})}" class="block font-medium text-ink-900 hover:text-brand-700" th:text="${t.documentTitle()}"></a>
+                        <span class="ims-code" th:text="${t.documentCode()}"></span>
+                    </div>
+                    <span class="text-sm text-ink-600" th:text="${t.title()}"></span>
+                </li>
+            </ul>
+        </div>
+    </section>
 </main>
 <th:block th:replace="~{fragments.html :: scripts}"></th:block>
 </body>

@@ -1,12 +1,13 @@
 # Integrated Management System (IMS) Module
 
-The **Integrated Management System (IMS)** module provides a standards-aligned, 100% self-hosted quality, audit, CAPA, controlled document, and form-automation workspace inside the `file-management` platform, covering:
+The **Integrated Management System (IMS)** module numbers the organisation's controlled documents and takes each one
+through its approval, inside the `file-management` platform and wholly self-hosted. That is all it does since 2026-12-24
+(roadmap 8.25): audits, findings, corrective actions (CAPA), the standards with their clauses, the lookups, the holidays
+and the tasks that stood by themselves were taken out before the module was ever in production. It covers:
 
 * **ISO 9001:2015 §7.5** — Controlled Document Register, Revision Lifecycle, Multi-Stage Approval Workflow (`SEQUENTIAL` / `PARALLEL`, per-stage `ALL` / `ANY`), Admin-Managed Electronic Signatures with Apache POI `.docx` Stamping, Dedicated Approved Document Library, and Legacy Pre-Coded Document Import.
-* **ISO 19011:2018** — Internal & External Audit Programmes, Audit Sessions, Findings (`MAJ`, `MIN`, `OFI`, `PO`, `REFERENCE`), Direct Evidence File Uploads, and Frozen Revisioned Audit Reports.
-* **ISO 9001:2015 §10.2** — CAPA (Corrective Action & Improvement) Cases, Root Cause Analysis, Task Assignment with Deadline Extensions & Delegation, Verifier Independence (`SEC-06`), and Effectiveness Evaluation.
 * **Versioned Form Builder & Word (`.docx`) Template Automation** — Author reusable forms + `.docx` templates containing `{{field_key}}` placeholders that generate controlled Word files directly into DMS.
-* **Unified Work Task Inbox & Personal Notification Webhooks** — Real-time top-bar Task Inbox badge (`کارتابل وظایف`), Notification Bell, and per-user asynchronous signed HTTP POST notification webhooks.
+* **The Inbox & Personal Notification Webhooks** — what waits for this person in the approval of documents, with a top-bar badge (`کارتابل وظایف`), Notification Bell, and per-user asynchronous signed HTTP POST notification webhooks.
 
 All IMS code lives under `com.hnp.filemanagement.ims` behind strict Hexagonal Architecture ports so the module can be extracted into a standalone microservice later without rewriting business logic.
 
@@ -26,9 +27,7 @@ com.hnp.filemanagement.ims
 │   ├── HostIdentityAdapter           # Bridges to UserRepository & RoleRepository
 │   ├── HostAuditAdapter              # Bridges to ActionHistoryService
 │   └── ImsTrashPurgeGuard            # Blocks Recycle Bin purge of any file linked to IMS or signed copy
-├── core/                             # OrgUnits (supervisors/members), Scope, Standards, Calendar, Numbering, Events
-├── audit/                            # ISO 19011 Programmes, Sessions, Findings, Evidence Uploads, Reports
-├── capa/                             # ISO 9001 §10.2 CAPA Cases, Root Causes, Tasks, Effectiveness
+├── core/                             # OrgUnits (supervisors/members), Scope, Numbering, Events, the inbox
 └── document/                         # Controlled Documents, Multi-Stage Approvals, Signatures, Word Templates
 ```
 
@@ -41,7 +40,7 @@ Architectural boundaries are enforced automatically on every build by:
 
 ## 2. Database Schema (Flyway Migrations)
 
-* `V3.26__Ims_foundation.sql` — Core IMS tables (`org_unit`, `ims_role_unit_grant`, `ims_standard`, `ims_standard_edition`, `ims_clause`, `ims_lookup`, `ims_holiday`, `ims_code_sequence`, `ims_record_event`, `ims_document_link`, `notification`, `work_task`, `work_task_extension`, `work_task_delegation`, audit/CAPA/controlled-document/form-template tables).
+* `V3.26__Ims_foundation.sql` — Core IMS tables (`org_unit`, `ims_role_unit_grant`, `ims_code_sequence`, `ims_record_event`, `notification`, `work_task`, the controlled-document and form-template tables - and those `V3.39` drops).
 * `V3.28__Ims_document_approvals_and_signatures.sql` — Multi-approver steps (`ims_document_approval_step`), `ims_user_signature`, signed `.docx` references (`signed_file_info_id`, `signed_file_details_id`), and `review_cycle`.
 * `V3.29__Ims_enhancements.sql`:
   * `file_info.search_hidden` (`BOOLEAN NOT NULL DEFAULT FALSE`) — hides `DRAFT` / `IN_REVIEW` IMS files from DMS search & full-text content search until published `EFFECTIVE`.
@@ -49,7 +48,8 @@ Architectural boundaries are enforced automatically on every build by:
   * `ims_document_revision.approval_mode` (`SEQUENTIAL` | `PARALLEL`).
   * `ims_document_approval_step.stage_number` (`INT >= 1`), `stage_rule` (`ALL` | `ANY`), and `WAITING` / `SKIPPED` lifecycle states.
   * `user_notification_preference` — personal notification webhook configuration (`webhook_enabled`, `webhook_url`, `webhook_secret`).
-* `V3.34__Ims_list_search_keys.sql` — `search_key` (code and title, folded) with a trigram index on `ims_controlled_document`, `ims_action_case` and `ims_audit_programme`; it fills the rows that exist.
+* `V3.34__Ims_list_search_keys.sql` — `search_key` (code and title, folded) with a trigram index on `ims_controlled_document`; it fills the rows that exist.
+* `V3.39__Ims_keeps_the_document_cycle_only.sql` — drops the tables of audits, CAPA, standards, lookups, holidays, evidence links and standalone tasks, with their permissions, notifications and history (roadmap 8.25). A file that was evidence stays, an ordinary file.
 
 ---
 
@@ -61,25 +61,20 @@ IMS enforces **two-tier authorization**:
 
 | Group | Permissions | Default in `USER` role? | Purpose |
 |---|---|---|---|
-| `IMS_CORE` | `IMS_DASHBOARD_PAGE`, `IMS_INBOX_PAGE`, `IMS_TASK_ACTION`, `IMS_APPROVED_DOCS_PAGE`, `IMS_DOCUMENT_SUBMIT_DRAFT` | **Yes** (reconciled automatically on startup) | Every signed-in employee can open their Task Inbox (`/ims/inbox`), view & download their unit's Approved IMS Documents (`/ims/approved-documents`), view in-workflow documents of their own unit, and submit new drafts for coding. |
-| `IMS_AUDIT` | `IMS_AUDIT_PAGE`, `IMS_AUDIT_MANAGE`, `IMS_AUDIT_APPROVE`, `IMS_FINDING_MANAGE`, `IMS_FINDING_APPROVE`, `IMS_READ_CONFIDENTIAL`, `IMS_READ_HIGHLY_CONFIDENTIAL` | No | Internal/external auditors and audit programme coordinators. |
-| `IMS_CAPA` | `IMS_CAPA_PAGE`, `IMS_CAPA_MANAGE`, `IMS_CAPA_VERIFY`, `IMS_CAPA_EFFECTIVENESS` | No | CAPA coordinators and independent verifiers. |
-| `IMS_DOCUMENT_CONTROL` | `IMS_DOCUMENT_PAGE`, `IMS_DOCUMENT_MANAGE`, `IMS_DOCUMENT_PUBLISH`, `IMS_FORM_TEMPLATE_MANAGE`, `IMS_FORM_SUBMIT` | No | IMS document controllers and form template authors. |
-| `IMS_ADMIN` | `IMS_SETTINGS_MANAGE` | No | Manage assignments, supervisors, grants, unit status and holidays. |
-| `IMS_COORDINATION` | `IMS_COORDINATE` | No | Cross-unit scope and creation of IMS master data. Confidentiality clearance is still checked. |
+| `IMS_CORE` | `IMS_DASHBOARD_PAGE`, `IMS_INBOX_PAGE`, `IMS_APPROVED_DOCS_PAGE`, `IMS_DOCUMENT_SUBMIT_DRAFT` | **Yes** (reconciled automatically on startup) | Every signed-in employee can open their Task Inbox (`/ims/inbox`), view & download their unit's Approved IMS Documents (`/ims/approved-documents`), view in-workflow documents of their own unit, and submit new drafts for coding. |
+| `IMS_DOCUMENT_CONTROL` | `IMS_DOCUMENT_PAGE`, `IMS_DOCUMENT_MANAGE`, `IMS_DOCUMENT_PUBLISH`, `IMS_READ_CONFIDENTIAL`, `IMS_READ_HIGHLY_CONFIDENTIAL`, `IMS_FORM_TEMPLATE_MANAGE`, `IMS_FORM_SUBMIT` | No | IMS document controllers and form template authors. |
+| `IMS_ADMIN` | `IMS_SETTINGS_MANAGE` | No | Manage assignments, supervisors, grants and unit status. |
+| `IMS_COORDINATION` | `IMS_COORDINATE` | No | Cross-unit scope and creation of units. Confidentiality clearance is still checked. |
 
-The fixed **IMS_MANAGER** role combines core, audit, CAPA, document control and coordination.
-It can register units, standards, editions, clauses, lookups and holidays. It cannot change
-memberships or role grants, delete holidays, administer signatures, edit another author's draft
+The fixed **IMS_MANAGER** role combines core, document control and coordination.
+It can register units. It cannot change memberships or role grants, administer signatures, edit another author's draft
 or decide a review assigned to someone else. A normal author submits a draft with automatic
 numbering. Coordinators may override numbering. Form submissions are visible to the submitter
 and coordinators. Assigning the role gives no host application settings or raw DMS access.
 
 The server resolves upload destinations under the configured IMS root for every write.
 Templates use `Word Templates`, generated submissions use `Forms`, documents use their unit
-hierarchy and audit evidence and reports use `Audits` and `Audit-Reports` below the audited
-unit. The old report-folder property and form folder overrides are ignored. A failed hierarchy
-creation aborts the write. Existing stored files are left in place.
+hierarchy. A failed hierarchy creation aborts the write. Existing stored files are left in place.
 
 > **Admin-Only Signatures:** Uploading or deleting user signature images (`POST /ims/signatures/upload`, `POST /ims/signatures/{userId}/delete`) is strictly restricted to `ADMIN` (`@PreAuthorize("hasAuthority('ADMIN')")` plus service-layer `identityPort.isAdmin(principalId)`). Regular users cannot forge or replace their own or others' signature images.
 
@@ -91,17 +86,13 @@ creation aborts the write. Existing stored files are left in place.
    * All `EFFECTIVE` (approved) controlled documents owned by their unit (via `/ims/approved-documents` and `/ims/documents/{externalId}`).
    * All `DRAFT` / `IN_REVIEW` controlled documents owned by their unit (so unit members can follow in-flight documents).
    * Any document they created/submitted for coding or are assigned as an approver on.
-4. **Role-to-Unit Grants:** Cross-unit roles (e.g., QA Managers or Internal Auditors) receive `READ` or `WRITE` grants on a parent unit with `include_below = true` on `/ims/settings/org-units`.
+4. **Role-to-Unit Grants:** Cross-unit roles (e.g., QA Managers) receive `READ` or `WRITE` grants on a parent unit with `include_below = true` on `/ims/settings/org-units`.
 5. **Controlled Document Downloads vs. General DMS Links:**
    * Controlled documents stored under the configured IMS Root Folder are streamed via `GET /ims/documents/{ext}/revisions/{rev}/download` (with `?signed=true` for signed Word copies) after verifying `ImsScopeService.requireRead(...)`, and every download is logged by `DownloadRecorder`.
-   * Arbitrary DMS files linked via `ImsDocumentLinkService` outside the IMS Root Folder strictly obey DMS folder access (`DOC-LINK` redaction rule).
-6. **An endpoint permission is not a unit.** Every audit, finding, CAPA and task operation, read or write, asks
-   `ImsScopeService` about the record itself, by id as in the lists. Approving an audit programme takes
-   `IMS_AUDIT_APPROVE`; a CAPA's effectiveness is assessed only once its work is done.
-7. **Tasks.** The person a task binds can ask for a later deadline and not grant it: an extension applies at once only
-   from an administrator, or from a holder of `IMS_CAPA_VERIFY` who is not its assignee and is its verifier or has
-   `WRITE` on its unit. A delegate is bound like the assignee. Those same people answer a request, never their own.
-   A task that names no verifier is verified under the same unit rule.
+6. **An endpoint permission is not a unit.** Every operation on a document, read or write, asks `ImsScopeService`
+   about the document itself, by id as in the lists.
+7. **Not given one by one.** A file in the folders the IMS keeps cannot be opened to a person, a role or a unit as other
+   files can (roadmap 13.25): who reads a controlled document is decided here.
 8. **Signature images** are shown to their owner and to an administrator only.
 9. **The lists ask the database.** The scope above is also a condition of every list's statement
    (`ImsListQuery.readableBy`), so a page reads its own rows only. The rule therefore stands in two places,
@@ -113,11 +104,11 @@ creation aborts the write. Existing stored files are left in place.
 
 ## 4. Dedicated IMS Root Folder & Hierarchical Unit Storage
 
-Before creating controlled documents or uploading audit evidence, an administrator must configure the dedicated top-level IMS folder in **General Settings (`/settings/general`)**:
+Before controlled documents can be created, an administrator must configure the dedicated top-level IMS folder in **General Settings (`/settings/general`)**:
 
 * Create or select a top-level folder under `Home` (e.g., `Home / IMS`).
 * The selected IMS root folder is protected from deletion (`DependencyResourceException`) while configured.
-* If no IMS root folder is configured, attempting to create a controlled document or upload audit evidence fails with a clear error asking the user to contact the system administrator (`ims.error.imsRootFolderNotConfigured`).
+* If no IMS root folder is configured, attempting to create a controlled document fails with a clear error asking the user to contact the system administrator (`ims.error.imsRootFolderNotConfigured`).
 * **IMS-Managed Storage Without DMS Explorer Folder Grants:**
   * Files stored under the configured IMS Root Folder are managed through dedicated IMS-authorized storage operations
     (`FileService.createNewFileManaged` / `createNewFileDetailsManaged` / `deleteCompleteFileByIdManaged` and
@@ -128,7 +119,6 @@ Before creating controlled documents or uploading audit evidence, an administrat
   * Whenever an organizational unit is created (e.g., `Operations` → child `Maintenance`), IMS automatically creates the matching nested DMS folder path:
     `Home / IMS / Operations / Maintenance`
   * Controlled document files for that unit are stored automatically inside `Home / IMS / Operations / Maintenance` (no manual DMS folder selection required!).
-  * Audit evidence files and audit reports for that unit are stored automatically inside `Home / IMS / Operations / Maintenance / Audits` and `.../Audit-Reports`.
 
 ### Hiding Draft IMS Files from DMS Search
 
@@ -139,7 +129,7 @@ Before creating controlled documents or uploading audit evidence, an administrat
   (`ImsObsoleteRevisions`, issue 134) - with the module switched off as well.
 * The lists of documents and the approved library come newest first (by registration, and by the date in force); the order
   can be chosen, and the pager and the Excel file keep it with the other filters.
-* **Draft File Replacement:** While a revision is in `DRAFT`, only the revision author can update the title, change summary, and/or upload a replacement file (a coordinator may hand the draft to another author, below). A replacement creates a new file. Only a hidden single-revision file matching the managed folder and generated draft name can move to the Recycle Bin. The adapter checks remaining IMS links, including audit evidence and forms. A linked file keeps its own search visibility. An initial revision link requires its parent file ID and read access.
+* **Draft File Replacement:** While a revision is in `DRAFT`, only the revision author can update the title, change summary, and/or upload a replacement file (a coordinator may hand the draft to another author, below). A replacement creates a new file. Only a hidden single-revision file matching the managed folder and generated draft name can move to the Recycle Bin. The adapter checks remaining IMS links. A linked file keeps its own search visibility. An initial revision link requires its parent file ID and read access.
 
 ---
 
@@ -183,14 +173,7 @@ DRAFT ──▶ PENDING_IMS_CHECK ──▶ IN_REVIEW (Stage 1 ──▶ Stage 2
 * **Nobody waits unheard.** With no active IMS manager (or no publisher), the administrators are notified of the draft (or
   of the approved revision). When an awaited approver's account is disabled, or a stage reaches one who already is, the
   managers are notified, once each: replace them, or the review stands still. When an administrator decides in an
-  approver's place, the approver's task and notification close. The verifier named for a CAPA action must hold
-  `IMS_CAPA_VERIFY` - nobody else could verify it; with none named, whoever gave the work is told that it is done.
-  An action that names nobody to do it goes to the case's owner.
-* **A deadline extension is asked for and answered.** The request is listed in the inbox of everybody who may answer it
-  and on its CAPA case. The named verifier is notified; if they may no longer verify, everybody who oversees the task;
-  if there is nobody, the administrators. Approving moves the current deadline and never the original one, a rejection
-  needs a reason, and the asker is notified of either. One request waits at a time: a later one, a deadline the overseer
-  moves themself, or the task being verified settles it as `SUPERSEDED`.
+  approver's place, the approver's task and notification close.
 * **A draft whose author has left is handed over.** Only its author corrects a draft, so a holder of
   `IMS_DOCUMENT_MANAGE` or `IMS_DOCUMENT_PUBLISH` (or an administrator) gives it to another on the document's page, with a
   reason. The new author must have an active account, `IMS_DOCUMENT_SUBMIT_DRAFT` or `IMS_DOCUMENT_MANAGE`, and access to
@@ -200,8 +183,8 @@ DRAFT ──▶ PENDING_IMS_CHECK ──▶ IN_REVIEW (Stage 1 ──▶ Stage 2
   starts the next revision and hands that draft over.
 * The approver needs only the inbox page to decide, and the author of a draft only `IMS_DOCUMENT_SUBMIT_DRAFT` to open it.
 * The configured IMS root and all descendants are read-only through the ordinary DMS, including for administrators. Use the IMS upload and revision workflows. Moving or deleting an ancestor of the protected tree is also blocked.
-* Approved document filters list the member’s unit and units covered by role grants. Registration and audit programme pickers use membership and write grants. The confidentiality check still applies. The document manager’s register is separate from the approved library.
-* An assigned approver can open the assigned revision from the inbox without a unit grant. Reassignment, skipping or returning to draft ends this exception. The inbox shows up to 100 personal review, return, handoff and publication actions. Links require current access. Standalone task submissions and verifications have a separate history.
+* Approved document filters list the member’s unit and units covered by role grants. The registration picker uses membership and write grants. The confidentiality check still applies. The document manager’s register is separate from the approved library.
+* An assigned approver can open the assigned revision from the inbox without a unit grant. Reassignment, skipping or returning to draft ends this exception. The inbox shows up to 100 personal review, return, handoff and publication actions. Links require current access.
 * Pooled review and publication exclude administrators, including dual-role administrators. Explicitly assigned reviewers and authors still get their own work. V3.32 retires ineligible open pooled tasks and links to skipped, removed and replaced reviews. User role changes retire obsolete pooled assignments and expire existing sessions after commit.
 * A decision in an ANY stage retires peer requests and notifications in the same transaction. Returning a document for correction preserves the last route as editable defaults on resubmission, including skipped peers and later stages. Changing the draft upload replaces its private file at version one and retains the revision label. Shared sources remain protected.
 * Opening a record marks its linked notifications read for the viewer. The document shows the current task holders. Only the author with an open correction task sees the return banner. The event history retains the reason.
@@ -211,14 +194,12 @@ DRAFT ──▶ PENDING_IMS_CHECK ──▶ IN_REVIEW (Stage 1 ──▶ Stage 2
 
 ### The pages
 
-What a page of the module is made of, and the rules it follows, is in [ui.md](ui.md#the-pages-of-the-ims). Two answers it
-gives come from the services, so that a page never offers what the server refuses: `ImsNextStep` (where a CAPA case, an
-audit programme or a session may go from here, and whether a reason is asked) and `ImsProgress` (the stages of its way).
-Evidence is attached by searching a file by name (`GET /ims/capa/files`, the files the viewer may read), not by its number.
+What a page of the module is made of, and the rules it follows, is in [ui.md](ui.md#the-pages-of-the-ims). The stages of a
+document's way come from the service (`ImsProgress`), so that a page never offers what the server refuses.
 
 ### Excel (`.xlsx`) Export Across All Lists & Bulk User Excel Import
 
-* Every IMS list (`/ims/documents`, `/ims/approved-documents`, `/ims/audits`, `/ims/capa`, `/ims/templates`, `/ims/inbox`, `/ims/settings/org-units`, `/ims/settings/standards`, `/ims/settings/lookups`) and core DMS list (`/users`, `/roles`, `/files/file-info`, `/files/history`, `/files/downloads`) provides a direct RTL `.xlsx` export (`/export.xlsx`) respecting the viewer's permissions, folder/unit scope, and active search filters.
+* Every IMS list (`/ims/documents`, `/ims/approved-documents`, `/ims/templates`, `/ims/inbox`, `/ims/settings/org-units`) and core DMS list (`/users`, `/roles`, `/files/file-info`, `/files/history`, `/files/downloads`) provides a direct RTL `.xlsx` export (`/export.xlsx`) respecting the viewer's permissions, folder/unit scope, and active search filters.
 * Administrators (`SAVE_NEW_USER` / `ADMIN`) can download a ready-to-use Excel template (`GET /users/import/template.xlsx`) and bulk-import users (`POST /users/import`) with: personnel code, first name, last name, phone number, national code, username, password (optional for Active Directory-only users), authentication type (`0`/Both, `1`/Local, `2`/Active Directory), active/inactive status, personal profile folder creation (`Yes`/`No`), and optional email — with Persian digit normalization and per-row error reporting.
 
 ### Approval Modes & Per-Stage Rules
@@ -327,18 +308,7 @@ When migrating an organization's existing approved binders (already coded and si
 
 ---
 
-### Example D: Direct Audit Evidence Upload & Frozen Audit Report (ISO 19011)
-
-1. Open **IMS → Audits (`/ims/audits`)**, create an Internal Audit Programme (`AUD-1405-001`), and add a session for `MNT — Maintenance`.
-2. Inside the Audit Session detail page (`/ims/audits/sessions/{ext}`):
-   * Record Findings (`MAJ`, `MIN`, `OFI`, `PO`, `REFERENCE`) linked to ISO standard clauses.
-   * In the **Direct Evidence Upload** card, choose any local file (checklist PDF, photo, log export) and submit — no pre-upload into DMS needed! The file is automatically stored in `Home / IMS / Operations / Maintenance / Audits` and linked to the session.
-   * Click **Issue Frozen Report Revision** — generates a revisioned Word (`.docx`) audit report stored automatically in `Home / IMS / Operations / Maintenance / Audit-Reports`.
-   * For approved `MAJ` / `MIN` / `OFI` findings, click **Open CAPA Case** to create a linked ISO 9001 §10.2 CAPA case automatically.
-
----
-
-### Example E: Personal Notification Webhooks
+### Example D: Personal Notification Webhooks
 
 Any authenticated user can receive real-time push notifications to an internal bot, chat bridge (e.g., Mattermost, Rocket.Chat, Bale, Matrix, n8n), or ERP endpoint:
 
@@ -374,13 +344,12 @@ Any authenticated user can receive real-time push notifications to an internal b
 ## 7. Automated Test Coverage
 
 * `ImsModuleBoundaryTest` — hexagonal module boundary guard.
-* `ImsFoundationAndSecurityTest` — org units, materialized paths, unit-scoped role grants, confidentiality tiers, DOC-LINK redaction, Jalali calendar, numbering, Recycle Bin purge guard.
-* `ImsAuditAndCapaLifecycleTest` — ISO 19011 audit programmes/sessions/findings/frozen reports & ISO 9001 §10.2 CAPA lifecycle + verifier independence (`SEC-06`).
+* `ImsFoundationAndSecurityTest` — org units, materialized paths, unit-scoped role grants, confidentiality tiers, numbering, Recycle Bin purge guard.
 * `ImsDocumentAndWordTemplateTest` — controlled document revisioning, single-`EFFECTIVE` enforcement, Word `.docx` form template placeholder extraction & generation.
 * `ImsDocumentApprovalAndRootFolderTest` — dedicated IMS root folder protection, multi-approver return/replace/remove, admin-only signatures, Apache POI `.docx` signature stamping.
 * `ImsV329EnhancementsTest` — mandatory IMS root folder error, hierarchical org-unit DMS folders, unit supervisors & member listings, next-code preview, hidden draft DMS search & draft file replacement, multi-stage `SEQUENTIAL` (`ANY` → `SKIPPED` → `WAITING` → `PENDING` → `ALL`) workflow, zero duplicate notifications, top-bar open-task counter, legacy pre-coded upload, Approved IMS Library, default `USER` unit-member visibility & downloads, personnel-code user search, direct audit evidence uploads, and signed personal notification webhook delivery.
 * `ImsWorkflowFixesTest` — regular author uploads/replaces drafts under IMS root with `folder-access.enabled=true` and zero DMS folder grants, strict `DRAFT` stage-setup lock, multi-IMS-manager pooled inbox (`DOCUMENT_IMS_CHECK` / `DOCUMENT_FINALIZE` / `DOCUMENT_DRAFT_REVISION`) and notifications, multi-approver stages (`ANY` then `ALL`), and org-unit member & supervisor removal.
-* `ImsScopeAndLifecycleTest` — audits, CAPA cases and tasks closed to another unit by id, approval and effectiveness rules, what an obsolete document withdraws, who a signed copy names, the title of a document in force, repeating-group checks, signature images.
-* `ImsPagesTest` — every page as a person uses it: a document, a CAPA case, an audit and a form from first form to last state, what a reader without rights is not offered, and that a document's page asks no more statements with ten revisions than with two.
+* `ImsScopeAndLifecycleTest` — a document closed to another unit by id, what an obsolete document withdraws, who a signed copy names, the title of a document in force, repeating-group checks, signature images.
+* `ImsPagesTest` — every page as a person uses it: a document and a form from first form to last state, what a reader without rights is not offered, and that a document's page asks no more statements with ten revisions than with two.
 * `ims/lists` — the lists' scope, filters, search and order against the rule in Java (`ImsListEquivalenceTest`), the folded keys `V3.34` writes against `SearchKey` (`ImsSearchKeyMigrationTest`), and their time at size (`ImsListScaleTest`, tagged `scale`).
 * `ImsWebAndNavigationTest` — navigation visibility, RBAC enforcement, and page rendering.

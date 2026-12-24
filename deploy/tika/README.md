@@ -5,10 +5,8 @@ The text extraction and OCR of roadmap **Phase 11** (searching the contents of f
 reading images and scanned pages with Tesseract, in **Persian and English**. `compose.yaml` says what
 each container is for; this file is how to build it, run it and try it, and what trying it found.
 
-**The application does not call it yet.** This is here to try Tika on real files before step 11.1
-wires it in. Nothing in the application changes by running it; the application's `tika-core`
-(type detection, `pom.xml`) stays 3.x until 11.1 - it will talk to this server over HTTP, so the two
-versions are independent.
+The application's worker calls it over HTTP (`filemanagement.content-search.tika.*`); its own `tika-core`
+(type detection, `pom.xml`) is a version of its own.
 
 **Verified on 2026-10-04** with this exact file, on Docker Desktop (Windows), Tika 4.1.0
 (`apache/tika:4.1.0-1-full`, Ubuntu 26.04, Tesseract 5.5, Java 25): both containers healthy;
@@ -171,16 +169,39 @@ Two measures, since a scan has no text to compare with:
 * Recommended for 11.4, to confirm on a larger set of scans: **`tessdata_best`'s `fas` with
   `fas+eng`**, baked into the image at a pinned checksum rather than mounted.
 
-## A better Persian model
+## The Persian model
 
-Ubuntu's `tesseract-ocr-fas` is Tesseract's standard model. `tessdata_best` has a larger one that
-reads Persian more accurately, more slowly. To try it:
+`TIKA_FAS_MODEL` in `.env` names the model `tika-ocr` reads Persian with:
 
-1. Download `fas.traineddata` from github.com/tesseract-ocr/tessdata_best into
-   `deploy/tika/tessdata/` (ignored by git) - 3,325,955 bytes, SHA-256
-   `99e420969b5ddd2cb135b416316a7ed417c59c4faf9e0d28941348f6448114df` as measured above.
-2. In `compose.yaml`, uncomment the `tessdata` line under `tika-ocr`'s `volumes`.
-3. `docker compose up -d tika-ocr`, and send the same files again.
+| `TIKA_FAS_MODEL` | Model | What it needs |
+|---|---|---|
+| `standard` (the default) | Ubuntu's `tesseract-ocr-fas`, 431 KB | nothing: it is in the image |
+| `best` | `tessdata_best`'s, 3.3 MB: 3-4 points more real words on real scans, about 30% more time, no better on clean pages (measured above) | the file `tessdata/best/fas.traineddata` |
+| any other name | a model of your own, or a later one | the file `tessdata/<name>/fas.traineddata` |
+
+```bash
+mkdir -p tessdata/best
+curl -fL -o tessdata/best/fas.traineddata https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/4.1.0/fas.traineddata
+chmod 644 tessdata/best/fas.traineddata
+# .env:  TIKA_FAS_MODEL=best
+docker compose up -d tika-ocr
+docker compose logs tika-ocr | grep "Persian model"      # which one it runs with, and its SHA-256
+```
+
+`tessdata/` is ignored by git. A host that used the commented line of the earlier `compose.yaml` moves its
+`tessdata/fas.traineddata` to `tessdata/best/` and sets the variable; with neither it is on `standard`.
+
+**A model is checked before Tika starts** (`start-ocr.sh`): with an empty or broken `fas.traineddata` Tika starts all the same, answers
+`200` and reads Persian as Latin noise. So `tika-ocr` does not start - and its log says why - when the file is missing or
+unreadable, is not the published one (`models.sha256` names those that are; a line is added for a new one), or cannot be
+loaded by Tesseract alone. The health check holds the file to the checksum it started with: one replaced underneath turns
+the container `unhealthy` until it is started again.
+
+A change touches what is read from then on. What was read before stays as it is, and can be read again from
+`/settings/content-extraction`. Only Tesseract's own models can be chosen here; other engines are programs of their own (roadmap 11.8).
+
+Tried on 2026-12-24 through Tika, one drawn page of 144 Persian and English words, blurred and noisy: `standard` 133 right, `best` 126 - the two are
+equal on clean pages, as measured above, and `best` misread two numbers there. **Try both on your own scans before choosing.**
 
 ## Security
 
@@ -203,6 +224,7 @@ reads Persian more accurately, more slowly. To try it:
 | `docker compose build` stops at `grep -qx fas` | `tesseract-ocr-fas` did not install - look at the apt step's output above it |
 | `Couldn't find 'server' element` | the config lost its `"server"` section - Tika 4.1 needs it, even nearly empty |
 | `Unrecognized field` / an unknown key at start | Tika 4's config rejects unknown keys - a 3.x setting, or a typo; the message names it |
+| `tika-ocr` restarts over and over, its log says `NOT STARTED` | the Persian model: the line says which file is missing, wrong or broken ("The Persian model") |
 | a container restarts, its log mentions a read-only file system | something writes outside `/tmp`: remove `read_only: true` from `compose.yaml` to try, and note what it was |
 | `429` under load | every fork busy: raise `pipes.numClients` in `config/*.json` together with the container's CPUs (`numClients x 2 + 2 <= cores`) |
 | an answer is empty for a scan sent to 9998 | as it should be: the text lane does no OCR - send it to 9999 |

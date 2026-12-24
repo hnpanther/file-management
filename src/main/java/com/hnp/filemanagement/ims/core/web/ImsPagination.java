@@ -5,8 +5,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 /**
- * A page of an IMS list, the same for every controller and template. The records - documents, CAPA cases, audit
- * programmes - are paged by the database ({@code ImsListQuery}); {@link #slice} is for short lists read whole.
+ * A page of an IMS list, the same for every controller and template. The documents are
+ * paged by the database ({@code ImsListQuery}); {@link #slice} is for short lists read whole.
  */
 public final class ImsPagination {
 
@@ -39,7 +39,7 @@ public final class ImsPagination {
         }
     }
 
-    /** A page cut from a list that is in memory anyway: a person's tasks, the units, the clauses. */
+    /** A page cut from a list that is in memory anyway: the units. */
     public static <T> PageSlice<T> slice(List<T> all, int requestedPage, int requestedSize) {
         PageSlice<T> slice = PageSlice.of(requestedPage, requestedSize, all.size());
         int from = (slice.page() - 1) * slice.size();

@@ -160,6 +160,14 @@
                         <i class="bi bi-card-list" aria-hidden="true"></i>
                         <span class="hidden md:inline" th:text="#{metadata.folder.title}">متادیتای پوشه</span>
                     </a>
+                    <!-- Roadmap 13.25: who has access to this folder, and giving it. The server says no to whoever may not write here. -->
+                    <button type="button" class="btn btn-secondary btn-sm" x-cloak id="folder-access"
+                            x-show="folder && seesAccess() && folder.kind !== 'ROOT'"
+                            sec:authorize="hasAuthority('WHO_HAS_ACCESS') || hasAuthority('ACCESS_REPORT_PAGE') || hasAuthority('ADMIN')"
+                            @click="$dispatch('access-open', { kind: 'folders', id: folder.id })">
+                        <i class="bi bi-shield-check" aria-hidden="true"></i>
+                        <span class="hidden md:inline" th:text="#{access.button}">دسترسی‌ها</span>
+                    </button>
                     <!-- Roadmap 12.8: the search, kept to this folder and those below it. -->
                     <a class="btn btn-secondary btn-sm" x-cloak id="folder-search-link"
                        th:if="${@contentSearchService.enabled()}"
@@ -332,7 +340,9 @@
                             text-xs text-amber-800"
                      x-show="!error && searchResults === null && !readable && !isEmpty()" x-cloak>
                     <i class="bi bi-shield-lock" aria-hidden="true"></i>
-                    <span th:text="#{explorer.passThrough}">این پوشه فقط مسیر عبور است.</span>
+                    <span x-show="files.length === 0" th:text="#{explorer.passThrough}">این پوشه فقط مسیر عبور است.</span>
+                    <!-- Files given one by one (13.25): they are all of this folder that is shown. -->
+                    <span x-show="files.length > 0" th:text="#{explorer.givenFilesOnly}">فقط فایل‌های داده‌شده به شما.</span>
                 </div>
 
                 <!-- an error, a refusal, or an expired session -->
@@ -705,6 +715,12 @@
                             <i class="bi bi-file-earmark-text" aria-hidden="true"></i>
                             <span th:text="#{explorer.details.openFile}">صفحهٔ فایل و همهٔ نسخه‌ها</span>
                         </a>
+                        <button type="button" class="btn btn-secondary btn-sm mt-2 w-full" x-show="seesAccess()" x-cloak id="file-access"
+                                sec:authorize="hasAuthority('WHO_HAS_ACCESS') || hasAuthority('ACCESS_REPORT_PAGE') || hasAuthority('ADMIN')"
+                                @click="$dispatch('access-open', { kind: 'files', id: selectedFile.id })">
+                            <i class="bi bi-shield-check" aria-hidden="true"></i>
+                            <span th:text="#{access.button}">دسترسی‌ها</span>
+                        </button>
                         <button type="button" class="btn btn-secondary btn-sm mt-2 w-full" x-show="writable" x-cloak
                                 @click="openMoveFile(selectedFile)"
                                 sec:authorize="hasAuthority('REST_MOVE_FILE_INFO') || hasAuthority('ADMIN')">
@@ -732,6 +748,7 @@
     </div>
 </div>
 
+<div th:replace="~{fragments.html :: access-dialog}"></div>
 <th:block th:replace="~{fragments.html :: scripts}"></th:block>
 
 <script th:inline="javascript" th:nonce="${cspNonce}">
@@ -776,6 +793,8 @@
         noFolderClass:     [[#{folderClass.folder.none}]]
     };
 
+    // Whoever holds the access report asks about any folder; anybody else about the ones they may write to (roadmap 13.25).
+    const READS_ACCESS_REPORT = /*[[${#authorization.expression('hasAuthority(''ACCESS_REPORT_PAGE'') || hasAuthority(''ADMIN'')')}]]*/ false;
     const INITIAL_FOLDER_ID = /*[[${initialFolderId}]]*/ null;
     // ?file=: open the folder that file is in, at the page that lists it, with the file selected.
     const INITIAL_FILE_ID = /*[[${initialFileId}]]*/ null;
@@ -1290,6 +1309,9 @@
             },
 
             /** Everything the folder holds directly, every page - what the delete buttons are chosen by. */
+            seesAccess() {
+                return this.writable || READS_ACCESS_REPORT;
+            },
             totalHeld() {
                 return (this.folderPage ? this.folderPage.totalElements : this.folders.length)
                     + (this.page ? this.page.totalElements : this.files.length);

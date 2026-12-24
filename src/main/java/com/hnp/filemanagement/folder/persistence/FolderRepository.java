@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.folder.persistence;
 
+import com.hnp.filemanagement.folder.domain.AccessShareSql;
 import com.hnp.filemanagement.folder.domain.Folder;
 import com.hnp.filemanagement.folder.domain.FolderKind;
 import org.springframework.data.domain.Page;
@@ -424,6 +425,10 @@ public interface FolderRepository extends JpaRepository<Folder, Integer> {
      * held, whatever it covers: the statements of a reader without one stay as they were ({@code FolderReadScope}).
      * One statement, as before class grants: a request resolves its access in two. Nothing in the recycle bin
      * (roadmap 13.1): a deleted folder keeps its grants for a restore, and they cover nothing meanwhile.
+     *
+     * <p>In the same statement, what was given beside the grants (roadmap 13.25, {@code AccessShareSql}): each folder
+     * ({@code SHARED_FOLDER}, read only), and the folder of each single file ({@code OPENED_FILE}) - once each, however
+     * many files in it were given.
      */
     @Query(nativeQuery = true, value = """
             SELECT f.path AS path, rf.permission AS permission, 'FOLDER' AS kind
@@ -450,8 +455,19 @@ public interface FolderRepository extends JpaRepository<Folder, Integer> {
             JOIN role_class_grant g ON g.role_id = ur.role_id
             JOIN folder s ON s.id = g.scope_folder_id
             WHERE ur.user_id = :userId AND s.class_path LIKE '%/' || g.class_id || '/%' AND s.path NOT LIKE '/0/%'
+            UNION ALL
+            SELECT DISTINCT f.path, 'READ', CASE WHEN s.folder_id IS NULL THEN 'OPENED_FILE' ELSE 'SHARED_FOLDER' END
+            FROM (""" + AccessShareSql.REACHING + """
+            ) s
+            LEFT JOIN file_info fi ON fi.id = s.file_info_id
+            JOIN folder f ON f.id = COALESCE(s.folder_id, fi.folder_id)
+            WHERE s.user_id = :userId AND f.path NOT LIKE '/0/%'
             """)
-    List<RoleGrantedPath> findGrantsThroughRoles(@Param("userId") int userId);
+    List<RoleGrantedPath> findGrantsThroughRolesAndShares(@Param("userId") int userId);
+
+    /** Whether this file was given to this person by itself - to them, a role or a unit of theirs (roadmap 13.25). */
+    @Query("SELECT COUNT(o) > 0 FROM OpenedFile o WHERE o.userId = :userId AND o.fileId = :fileId")
+    boolean isOpenedTo(@Param("fileId") int fileId, @Param("userId") int userId);
 
     /** The folders granted to one API key, with what each one allows (roadmap 9.2). */
     @Query("""

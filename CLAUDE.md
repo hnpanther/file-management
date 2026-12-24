@@ -127,6 +127,13 @@ follow it. This file adds only the points worth repeating for an AI assistant wo
   `requireOutsideBin` (a 404), a new grant source leaves out folders in the bin, and the root is found by
   `kind = 'ROOT'`, never by `parent_id IS NULL` (the bin has no parent either). A new way to delete calls `Trash`; a
   new way to move a folder calls `TrashEntryRepository.followOrigins`. `TrashExclusionTest` holds it.
+* **One file or folder may be given to a person, a role or a unit** (13.25, package `access`, table `access_share`), for reading, until its end.
+  A folder given is a row of `GrantedFolderPath`; **a file given is a check of its own**: `requireOpenAccess` where a reading is meant (page,
+  versions, download, the drive's `GET`), and `requireReadAccess` is **not** widened - a share link, a lock, retention, the IMS ask it. A new list
+  or search of files uses `ReadScopeSql.withFiles` / `readableFile`, or the `...ReadableOrOpened` queries, and only when
+  `FolderReadScope.files()`: everybody else's statement stays as it was. In JPQL the two ways in are a `UNION` of ids, never an `OR`
+  (`AccessShareScaleTest`: eight seconds). Who a share reaches is said once, `AccessShareSql.REACHING`; who
+  has access, once, `AccessGrantReader`. Never an API key's; a key gives only with its own switch (`may_give_access`). `AccessShareTest`.
 * **An S3 handler takes only the query parameters it understands** (`S3Controller.asksWhatIsNotServed`,
   issue 116): a sub-resource it ignored ran as the plain operation - `DELETE …?tagging` deleted the
   file. A new S3 operation names its parameters there; anything else stays a 501.

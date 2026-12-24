@@ -50,7 +50,7 @@
                 <div class="form-group border-t border-ink-100 pt-4 mt-4">
                     <label for="imsRootFolderId" class="control-label" th:text="#{generalSettings.imsFolder.title}">پوشهٔ اختصاصی ماژول IMS (در ریشهٔ Home)</label>
                     <p class="mb-2 text-xs text-ink-500" th:text="#{generalSettings.imsFolder.hint}">
-                        مانند پوشهٔ Profiles، می‌توانید یک پوشه در ریشهٔ Home را به ماژول IMS اختصاص دهید تا گزارش‌های ممیزی، اسناد کنترل‌شدهٔ امضاشده و فرم‌های تولیدشده به‌طور خودکار در زیرپوشه‌های آن ذخیره شوند و از حذف تصادفی محافظت گردد.
+                        مانند پوشهٔ Profiles، می‌توانید یک پوشه در ریشهٔ Home را به ماژول IMS اختصاص دهید تا اسناد کنترل‌شدهٔ امضاشده و فرم‌های تولیدشده به‌طور خودکار در زیرپوشه‌های آن ذخیره شوند و از حذف تصادفی محافظت گردد.
                     </p>
                     <select id="imsRootFolderId" name="imsRootFolderId" class="form-control max-w-md"
                             th:attr="disabled=${#authorization.expression('hasAuthority(''SAVE_GENERAL_SETTINGS'') || hasAuthority(''ADMIN'')')} ? null : 'disabled'">

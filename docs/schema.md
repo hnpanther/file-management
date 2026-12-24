@@ -112,7 +112,7 @@ written by Hibernate in the JVM's zone; `created_by` / `updated_by` are foreign 
 the magic-number columns described in [arch.md](arch.md#magic-number-columns).
 
 <!-- generated from information_schema by SchemaDocumentationTest: do not edit below this line -->
-_As of migration `V3.38`. Types and defaults are PostgreSQL's own; every table is in the `public` schema of a `UTF8` database with ICU's root collation ([deployment.md](deployment.md#creating-the-database-and-its-account))._
+_As of migration `V3.41`. Types and defaults are PostgreSQL's own; every table is in the `public` schema of a `UTF8` database with ICU's root collation ([deployment.md](deployment.md#creating-the-database-and-its-account))._
 
 ### `access_review`
 
@@ -129,6 +129,45 @@ _As of migration `V3.38`. Types and defaults are PostgreSQL's own; every table i
 * **foreign key** `fk_access_review_reviewer` `reviewed_by` → `app_user` (`id`)
 * **index** `fk_access_review_reviewer` (`reviewed_by`)
 * **index** `ix_access_review_subject` (`subject_kind`, `subject_id`, `reviewed_at`)
+
+### `access_share`
+
+| Column | Type | Null | Default | Notes |
+|---|---|---|---|---|
+| `id` | `integer` | no |  | identity |
+| `external_id` | `varchar(36)` | no |  |  |
+| `file_info_id` | `integer` | yes |  |  |
+| `folder_id` | `integer` | yes |  |  |
+| `user_id` | `integer` | yes |  |  |
+| `role_id` | `integer` | yes |  |  |
+| `org_unit_id` | `integer` | yes |  |  |
+| `include_sub_units` | `boolean` | no | `false` |  |
+| `expires_at` | `timestamptz(0)` | yes |  |  |
+| `note` | `varchar(500)` | yes |  |  |
+| `created_by` | `integer` | no |  |  |
+| `created_by_api_key_id` | `integer` | yes |  |  |
+| `created_at` | `timestamptz(0)` | no |  |  |
+| `updated_at` | `timestamptz(0)` | yes |  |  |
+
+* **primary key** `id`
+* **unique** `uq_access_share_external_id` (`external_id`)
+* **unique** `uq_access_share_role_file` (`role_id`, `file_info_id`, only where `(file_info_id IS NOT NULL)`)
+* **unique** `uq_access_share_role_folder` (`role_id`, `folder_id`, only where `(folder_id IS NOT NULL)`)
+* **unique** `uq_access_share_unit_file` (`org_unit_id`, `file_info_id`, only where `(file_info_id IS NOT NULL)`)
+* **unique** `uq_access_share_unit_folder` (`org_unit_id`, `folder_id`, only where `(folder_id IS NOT NULL)`)
+* **unique** `uq_access_share_user_file` (`user_id`, `file_info_id`, only where `(file_info_id IS NOT NULL)`)
+* **unique** `uq_access_share_user_folder` (`user_id`, `folder_id`, only where `(folder_id IS NOT NULL)`)
+* **foreign key** `fk_access_share_api_key` `created_by_api_key_id` → `api_key` (`id`)
+* **foreign key** `fk_access_share_created_by` `created_by` → `app_user` (`id`)
+* **foreign key** `fk_access_share_file` `file_info_id` → `file_info` (`id`), on delete cascade
+* **foreign key** `fk_access_share_folder` `folder_id` → `folder` (`id`), on delete cascade
+* **foreign key** `fk_access_share_role` `role_id` → `role` (`id`), on delete cascade
+* **foreign key** `fk_access_share_unit` `org_unit_id` → `org_unit` (`id`), on delete cascade
+* **foreign key** `fk_access_share_user` `user_id` → `app_user` (`id`), on delete cascade
+* **index** `fk_access_share_api_key` (`created_by_api_key_id`)
+* **index** `fk_access_share_created_by` (`created_by`)
+* **index** `fk_access_share_file` (`file_info_id`)
+* **index** `fk_access_share_folder` (`folder_id`)
 
 ### `action_history`
 
@@ -177,6 +216,7 @@ _As of migration `V3.38`. Types and defaults are PostgreSQL's own; every table i
 | `may_delete_files` | `boolean` | no | `false` |  |
 | `may_delete_folders` | `boolean` | no | `false` |  |
 | `replaced_by_id` | `integer` | yes |  |  |
+| `may_give_access` | `boolean` | no | `false` |  |
 
 * **primary key** `id`
 * **unique** `uq_api_key_key_id` (`key_id`)
@@ -711,207 +751,6 @@ _As of migration `V3.38`. Types and defaults are PostgreSQL's own; every table i
 * **index** `ix_folder_webhook_rule_actor_unit` (`actor_unit_id`, only where `(actor_unit_id IS NOT NULL)`)
 * **index** `ix_fwr_enabled` (`enabled`)
 
-### `ims_action_case`
-
-| Column | Type | Null | Default | Notes |
-|---|---|---|---|---|
-| `id` | `integer` | no |  | identity |
-| `external_id` | `varchar(36)` | no |  |  |
-| `code` | `varchar(64)` | no |  |  |
-| `case_type` | `varchar(32)` | no |  |  |
-| `severity` | `varchar(16)` | no | `NONE` |  |
-| `priority` | `varchar(16)` | no | `MEDIUM` |  |
-| `title` | `varchar(250)` | no |  |  |
-| `problem_statement` | `varchar(4000)` | no |  |  |
-| `immediate_correction` | `varchar(2000)` | yes |  |  |
-| `owner_unit_id` | `integer` | yes |  |  |
-| `owner_user_id` | `integer` | no |  |  |
-| `review_decision` | `varchar(32)` | yes |  |  |
-| `review_note` | `varchar(1000)` | yes |  |  |
-| `moc_required` | `boolean` | no | `false` |  |
-| `effectiveness_criteria` | `varchar(2000)` | yes |  |  |
-| `due_date` | `date` | yes |  |  |
-| `status` | `varchar(32)` | no |  |  |
-| `confidentiality` | `varchar(32)` | no | `ORDINARY` |  |
-| `closed_at` | `timestamptz(0)` | yes |  |  |
-| `closed_by_user_id` | `integer` | yes |  |  |
-| `version` | `integer` | no | `0` |  |
-| `created_by_user_id` | `integer` | no |  |  |
-| `created_at` | `timestamptz(0)` | no |  |  |
-| `updated_at` | `timestamptz(0)` | yes |  |  |
-| `search_key` | `text` | no |  |  |
-
-* **primary key** `id`
-* **unique** `uq_ims_ac_code_upper` (`upper(code)`)
-* **unique** `uq_ims_ac_external_id` (`external_id`)
-* **foreign key** `fk_ims_ac_closed_by` `closed_by_user_id` → `app_user` (`id`)
-* **foreign key** `fk_ims_ac_created_by` `created_by_user_id` → `app_user` (`id`)
-* **foreign key** `fk_ims_ac_owner` `owner_user_id` → `app_user` (`id`)
-* **foreign key** `fk_ims_ac_unit` `owner_unit_id` → `org_unit` (`id`)
-* **index** `fk_ims_ac_closed_by` (`closed_by_user_id`)
-* **index** `fk_ims_ac_created_by` (`created_by_user_id`)
-* **index** `ix_ims_ac_created` (`created_at`, `id`)
-* **index** `ix_ims_ac_owner` (`owner_user_id`)
-* **index** `ix_ims_ac_search_key_trgm` (`search_key`, trigram GIN for `LIKE '%term%'` (`gin_trgm_ops`))
-* **index** `ix_ims_ac_status_due` (`status`, `due_date`)
-* **index** `ix_ims_ac_unit` (`owner_unit_id`)
-
-### `ims_action_case_source`
-
-| Column | Type | Null | Default | Notes |
-|---|---|---|---|---|
-| `id` | `integer` | no |  | identity |
-| `action_case_id` | `integer` | no |  |  |
-| `source_type` | `varchar(32)` | no |  |  |
-| `source_id` | `integer` | no |  |  |
-| `created_at` | `timestamptz(0)` | no |  |  |
-
-* **primary key** `id`
-* **unique** `uq_ims_acs_source` (`source_type`, `source_id`)
-* **foreign key** `fk_ims_acs_case` `action_case_id` → `ims_action_case` (`id`), on delete cascade
-* **index** `ix_ims_acs_case` (`action_case_id`)
-
-### `ims_audit_programme`
-
-| Column | Type | Null | Default | Notes |
-|---|---|---|---|---|
-| `id` | `integer` | no |  | identity |
-| `external_id` | `varchar(36)` | no |  |  |
-| `code` | `varchar(64)` | no |  |  |
-| `jalali_year` | `integer` | no |  |  |
-| `audit_type` | `varchar(20)` | no |  |  |
-| `title` | `varchar(250)` | no |  |  |
-| `scope` | `varchar(2000)` | yes |  |  |
-| `objectives` | `varchar(2000)` | yes |  |  |
-| `owner_unit_id` | `integer` | yes |  |  |
-| `coordinator_user_id` | `integer` | no |  |  |
-| `status` | `varchar(32)` | no |  |  |
-| `confidentiality` | `varchar(32)` | no | `ORDINARY` |  |
-| `planned_start_date` | `date` | yes |  |  |
-| `planned_end_date` | `date` | yes |  |  |
-| `approved_by_user_id` | `integer` | yes |  |  |
-| `approved_at` | `timestamptz(0)` | yes |  |  |
-| `version` | `integer` | no | `0` |  |
-| `created_by_user_id` | `integer` | no |  |  |
-| `created_at` | `timestamptz(0)` | no |  |  |
-| `updated_at` | `timestamptz(0)` | yes |  |  |
-| `search_key` | `text` | no |  |  |
-
-* **primary key** `id`
-* **unique** `uq_ims_ap_code_upper` (`upper(code)`)
-* **unique** `uq_ims_ap_external_id` (`external_id`)
-* **foreign key** `fk_ims_ap_approved_by` `approved_by_user_id` → `app_user` (`id`)
-* **foreign key** `fk_ims_ap_coordinator` `coordinator_user_id` → `app_user` (`id`)
-* **foreign key** `fk_ims_ap_created_by` `created_by_user_id` → `app_user` (`id`)
-* **foreign key** `fk_ims_ap_unit` `owner_unit_id` → `org_unit` (`id`)
-* **index** `fk_ims_ap_approved_by` (`approved_by_user_id`)
-* **index** `fk_ims_ap_coordinator` (`coordinator_user_id`)
-* **index** `fk_ims_ap_created_by` (`created_by_user_id`)
-* **index** `ix_ims_ap_search_key_trgm` (`search_key`, trigram GIN for `LIKE '%term%'` (`gin_trgm_ops`))
-* **index** `ix_ims_ap_unit` (`owner_unit_id`)
-* **index** `ix_ims_ap_year_status` (`jalali_year`, `status`)
-
-### `ims_audit_report_revision`
-
-| Column | Type | Null | Default | Notes |
-|---|---|---|---|---|
-| `id` | `integer` | no |  | identity |
-| `external_id` | `varchar(36)` | no |  |  |
-| `session_id` | `integer` | no |  |  |
-| `revision_number` | `integer` | no |  |  |
-| `form_code` | `varchar(64)` | no |  |  |
-| `snapshot_json` | `jsonb` | no |  |  |
-| `file_info_id` | `integer` | yes |  |  |
-| `file_details_id` | `integer` | yes |  |  |
-| `reason` | `varchar(500)` | yes |  |  |
-| `issued_by_user_id` | `integer` | no |  |  |
-| `issued_at` | `timestamptz(0)` | no |  |  |
-
-* **primary key** `id`
-* **unique** `uq_ims_arr_external_id` (`external_id`)
-* **unique** `uq_ims_arr_session_rev` (`session_id`, `revision_number`)
-* **foreign key** `fk_ims_arr_file_details` `file_details_id` → `file_details` (`id`)
-* **foreign key** `fk_ims_arr_file_info` `file_info_id` → `file_info` (`id`)
-* **foreign key** `fk_ims_arr_issued_by` `issued_by_user_id` → `app_user` (`id`)
-* **foreign key** `fk_ims_arr_session` `session_id` → `ims_audit_session` (`id`)
-* **index** `fk_ims_arr_file_details` (`file_details_id`)
-* **index** `fk_ims_arr_file_info` (`file_info_id`)
-* **index** `fk_ims_arr_issued_by` (`issued_by_user_id`)
-* **index** `ix_ims_arr_session` (`session_id`)
-
-### `ims_audit_session`
-
-| Column | Type | Null | Default | Notes |
-|---|---|---|---|---|
-| `id` | `integer` | no |  | identity |
-| `external_id` | `varchar(36)` | no |  |  |
-| `programme_id` | `integer` | no |  |  |
-| `code` | `varchar(64)` | no |  |  |
-| `title` | `varchar(250)` | no |  |  |
-| `audited_unit_id` | `integer` | yes |  |  |
-| `lead_auditor_user_id` | `integer` | no |  |  |
-| `standard_edition_id` | `integer` | yes |  |  |
-| `status` | `varchar(32)` | no |  |  |
-| `confidentiality` | `varchar(32)` | no | `ORDINARY` |  |
-| `planned_date` | `date` | yes |  |  |
-| `actual_date` | `date` | yes |  |  |
-| `summary` | `varchar(2000)` | yes |  |  |
-| `version` | `integer` | no | `0` |  |
-| `created_by_user_id` | `integer` | no |  |  |
-| `created_at` | `timestamptz(0)` | no |  |  |
-| `updated_at` | `timestamptz(0)` | yes |  |  |
-
-* **primary key** `id`
-* **unique** `uq_ims_as_code_upper` (`upper(code)`)
-* **unique** `uq_ims_as_external_id` (`external_id`)
-* **foreign key** `fk_ims_as_created_by` `created_by_user_id` → `app_user` (`id`)
-* **foreign key** `fk_ims_as_edition` `standard_edition_id` → `ims_standard_edition` (`id`)
-* **foreign key** `fk_ims_as_lead` `lead_auditor_user_id` → `app_user` (`id`)
-* **foreign key** `fk_ims_as_programme` `programme_id` → `ims_audit_programme` (`id`)
-* **foreign key** `fk_ims_as_unit` `audited_unit_id` → `org_unit` (`id`)
-* **index** `fk_ims_as_created_by` (`created_by_user_id`)
-* **index** `fk_ims_as_edition` (`standard_edition_id`)
-* **index** `fk_ims_as_lead` (`lead_auditor_user_id`)
-* **index** `ix_ims_as_programme` (`programme_id`)
-* **index** `ix_ims_as_unit` (`audited_unit_id`)
-
-### `ims_auditor_assignment`
-
-| Column | Type | Null | Default | Notes |
-|---|---|---|---|---|
-| `id` | `integer` | no |  | identity |
-| `session_id` | `integer` | no |  |  |
-| `user_id` | `integer` | yes |  |  |
-| `external_auditor_name` | `varchar(200)` | yes |  |  |
-| `role` | `varchar(20)` | no |  |  |
-| `created_at` | `timestamptz(0)` | no |  |  |
-
-* **primary key** `id`
-* **foreign key** `fk_ims_aa_session` `session_id` → `ims_audit_session` (`id`), on delete cascade
-* **foreign key** `fk_ims_aa_user` `user_id` → `app_user` (`id`)
-* **index** `ix_ims_aa_session` (`session_id`)
-* **index** `ix_ims_aa_user` (`user_id`, only where `(user_id IS NOT NULL)`)
-
-### `ims_clause`
-
-| Column | Type | Null | Default | Notes |
-|---|---|---|---|---|
-| `id` | `integer` | no |  | identity |
-| `edition_id` | `integer` | no |  |  |
-| `parent_id` | `integer` | yes |  |  |
-| `code` | `varchar(64)` | no |  |  |
-| `title` | `varchar(250)` | no |  |  |
-| `description` | `varchar(1000)` | yes |  |  |
-| `active` | `boolean` | no | `true` |  |
-
-* **primary key** `id`
-* **unique** `uq_ims_clause_edition_code_upper` (`edition_id`, `upper(code)`)
-* **unique** `uq_ims_clause_edition_id` (`edition_id`, `id`)
-* **foreign key** `fk_ims_clause_edition` `edition_id` → `ims_standard_edition` (`id`)
-* **foreign key** `fk_ims_clause_parent` `parent_id` → `ims_clause` (`id`)
-* **index** `ix_ims_clause_edition` (`edition_id`)
-* **index** `ix_ims_clause_parent` (`parent_id`)
-
 ### `ims_controlled_document`
 
 | Column | Type | Null | Default | Notes |
@@ -988,32 +827,6 @@ _As of migration `V3.38`. Types and defaults are PostgreSQL's own; every table i
 * **index** `ix_ims_das_approver_status` (`approver_user_id`, `status`)
 * **index** `ix_ims_das_revision_cycle` (`revision_id`, `review_cycle`, `step_order`, `id`)
 
-### `ims_document_link`
-
-| Column | Type | Null | Default | Notes |
-|---|---|---|---|---|
-| `id` | `integer` | no |  | identity |
-| `external_id` | `varchar(36)` | no |  |  |
-| `subject_type` | `varchar(50)` | no |  |  |
-| `subject_id` | `integer` | no |  |  |
-| `file_info_id` | `integer` | yes |  |  |
-| `file_details_id` | `integer` | yes |  |  |
-| `purpose` | `varchar(32)` | no |  |  |
-| `raw_reference` | `varchar(300)` | yes |  |  |
-| `note` | `varchar(500)` | yes |  |  |
-| `created_by_user_id` | `integer` | no |  |  |
-| `created_at` | `timestamptz(0)` | no |  |  |
-
-* **primary key** `id`
-* **unique** `uq_ims_doc_link_external_id` (`external_id`)
-* **foreign key** `fk_ims_doc_link_created_by` `created_by_user_id` → `app_user` (`id`)
-* **foreign key** `fk_ims_doc_link_file_details` `file_details_id` → `file_details` (`id`)
-* **foreign key** `fk_ims_doc_link_file_info` `file_info_id` → `file_info` (`id`)
-* **index** `fk_ims_doc_link_created_by` (`created_by_user_id`)
-* **index** `ix_ims_doc_link_file_details` (`file_details_id`, only where `(file_details_id IS NOT NULL)`)
-* **index** `ix_ims_doc_link_file_info` (`file_info_id`, only where `(file_info_id IS NOT NULL)`)
-* **index** `ix_ims_doc_link_subject` (`subject_type`, `subject_id`)
-
 ### `ims_document_revision`
 
 | Column | Type | Null | Default | Notes |
@@ -1058,69 +871,6 @@ _As of migration `V3.38`. Types and defaults are PostgreSQL's own; every table i
 * **index** `ix_ims_dr_file_details` (`file_details_id`, only where `(file_details_id IS NOT NULL)`)
 * **index** `ix_ims_dr_signed_file_details` (`signed_file_details_id`, only where `(signed_file_details_id IS NOT NULL)`)
 * **index** `ix_ims_dr_signed_file_info` (`signed_file_info_id`, only where `(signed_file_info_id IS NOT NULL)`)
-
-### `ims_effectiveness_assessment`
-
-| Column | Type | Null | Default | Notes |
-|---|---|---|---|---|
-| `id` | `integer` | no |  | identity |
-| `action_case_id` | `integer` | no |  |  |
-| `round_number` | `integer` | no |  |  |
-| `due_date` | `date` | yes |  |  |
-| `criteria` | `varchar(2000)` | yes |  |  |
-| `decision` | `varchar(24)` | no |  |  |
-| `score_percent` | `integer` | yes |  |  |
-| `assessor_user_id` | `integer` | no |  |  |
-| `notes` | `varchar(2000)` | yes |  |  |
-| `assessed_at` | `timestamptz(0)` | yes |  |  |
-| `created_at` | `timestamptz(0)` | no |  |  |
-
-* **primary key** `id`
-* **unique** `uq_ims_ea_case_round` (`action_case_id`, `round_number`)
-* **foreign key** `fk_ims_ea_assessor` `assessor_user_id` → `app_user` (`id`)
-* **foreign key** `fk_ims_ea_case` `action_case_id` → `ims_action_case` (`id`), on delete cascade
-* **index** `fk_ims_ea_assessor` (`assessor_user_id`)
-* **index** `ix_ims_ea_case` (`action_case_id`)
-
-### `ims_finding`
-
-| Column | Type | Null | Default | Notes |
-|---|---|---|---|---|
-| `id` | `integer` | no |  | identity |
-| `external_id` | `varchar(36)` | no |  |  |
-| `session_id` | `integer` | no |  |  |
-| `code` | `varchar(64)` | no |  |  |
-| `finding_type` | `varchar(20)` | no |  |  |
-| `audited_unit_id` | `integer` | yes |  |  |
-| `edition_id` | `integer` | yes |  |  |
-| `clause_id` | `integer` | yes |  |  |
-| `title` | `varchar(250)` | no |  |  |
-| `description` | `varchar(4000)` | no |  |  |
-| `requirement_text` | `varchar(2000)` | yes |  |  |
-| `objective_evidence` | `varchar(2000)` | yes |  |  |
-| `status` | `varchar(32)` | no |  |  |
-| `confidentiality` | `varchar(32)` | no | `ORDINARY` |  |
-| `reviewer_user_id` | `integer` | yes |  |  |
-| `review_note` | `varchar(1000)` | yes |  |  |
-| `reviewed_at` | `timestamptz(0)` | yes |  |  |
-| `version` | `integer` | no | `0` |  |
-| `created_by_user_id` | `integer` | no |  |  |
-| `created_at` | `timestamptz(0)` | no |  |  |
-| `updated_at` | `timestamptz(0)` | yes |  |  |
-
-* **primary key** `id`
-* **unique** `uq_ims_finding_code_upper` (`upper(code)`)
-* **unique** `uq_ims_finding_external_id` (`external_id`)
-* **foreign key** `fk_ims_finding_created_by` `created_by_user_id` → `app_user` (`id`)
-* **foreign key** `fk_ims_finding_edition_clause` `edition_id`, `clause_id` → `ims_clause` (`edition_id`, `id`)
-* **foreign key** `fk_ims_finding_reviewer` `reviewer_user_id` → `app_user` (`id`)
-* **foreign key** `fk_ims_finding_session` `session_id` → `ims_audit_session` (`id`)
-* **foreign key** `fk_ims_finding_unit` `audited_unit_id` → `org_unit` (`id`)
-* **index** `fk_ims_finding_created_by` (`created_by_user_id`)
-* **index** `fk_ims_finding_reviewer` (`reviewer_user_id`)
-* **index** `ix_ims_finding_clause` (`edition_id`, `clause_id`)
-* **index** `ix_ims_finding_session` (`session_id`)
-* **index** `ix_ims_finding_unit` (`audited_unit_id`)
 
 ### `ims_form_submission`
 
@@ -1213,38 +963,6 @@ _As of migration `V3.38`. Types and defaults are PostgreSQL's own; every table i
 * **index** `ix_ims_ftv_docx_rev` (`docx_file_details_id`, only where `(docx_file_details_id IS NOT NULL)`)
 * **index** `ix_ims_ftv_template` (`template_id`)
 
-### `ims_holiday`
-
-| Column | Type | Null | Default | Notes |
-|---|---|---|---|---|
-| `id` | `integer` | no |  | identity |
-| `holiday_date` | `date` | no |  |  |
-| `title` | `varchar(200)` | no |  |  |
-| `created_by_user_id` | `integer` | no |  |  |
-| `created_at` | `timestamptz(0)` | no |  |  |
-
-* **primary key** `id`
-* **unique** `uq_ims_holiday_date` (`holiday_date`)
-* **foreign key** `fk_ims_holiday_created_by` `created_by_user_id` → `app_user` (`id`)
-* **index** `fk_ims_holiday_created_by` (`created_by_user_id`)
-
-### `ims_lookup`
-
-| Column | Type | Null | Default | Notes |
-|---|---|---|---|---|
-| `id` | `integer` | no |  | identity |
-| `category` | `varchar(64)` | no |  |  |
-| `stable_key` | `varchar(64)` | no |  |  |
-| `label_fa` | `varchar(200)` | no |  |  |
-| `label_en` | `varchar(200)` | yes |  |  |
-| `sort_order` | `integer` | no | `0` |  |
-| `active` | `boolean` | no | `true` |  |
-| `created_at` | `timestamptz(0)` | no |  |  |
-
-* **primary key** `id`
-* **unique** `uq_ims_lookup_cat_key_upper` (`upper(category)`, `upper(stable_key)`)
-* **index** `ix_ims_lookup_cat_active` (`category`, `active`, `sort_order`)
-
 ### `ims_number_sequence`
 
 | Column | Type | Null | Default | Notes |
@@ -1295,63 +1013,6 @@ _As of migration `V3.38`. Types and defaults are PostgreSQL's own; every table i
 * **index** `fk_ims_rug_created_by` (`created_by_user_id`)
 * **index** `ix_ims_rug_role` (`role_id`)
 * **index** `ix_ims_rug_unit` (`org_unit_id`)
-
-### `ims_root_cause`
-
-| Column | Type | Null | Default | Notes |
-|---|---|---|---|---|
-| `id` | `integer` | no |  | identity |
-| `action_case_id` | `integer` | no |  |  |
-| `method` | `varchar(64)` | no |  |  |
-| `analysis_text` | `varchar(4000)` | no |  |  |
-| `author_user_id` | `integer` | no |  |  |
-| `created_at` | `timestamptz(0)` | no |  |  |
-
-* **primary key** `id`
-* **foreign key** `fk_ims_rc_author` `author_user_id` → `app_user` (`id`)
-* **foreign key** `fk_ims_rc_case` `action_case_id` → `ims_action_case` (`id`), on delete cascade
-* **index** `fk_ims_rc_author` (`author_user_id`)
-* **index** `ix_ims_rc_case` (`action_case_id`)
-
-### `ims_standard`
-
-| Column | Type | Null | Default | Notes |
-|---|---|---|---|---|
-| `id` | `integer` | no |  | identity |
-| `external_id` | `varchar(36)` | no |  |  |
-| `code` | `varchar(64)` | no |  |  |
-| `title` | `varchar(200)` | no |  |  |
-| `description` | `varchar(1000)` | yes |  |  |
-| `active` | `boolean` | no | `true` |  |
-| `created_by_user_id` | `integer` | no |  |  |
-| `created_at` | `timestamptz(0)` | no |  |  |
-
-* **primary key** `id`
-* **unique** `uq_ims_standard_code_upper` (`upper(code)`)
-* **unique** `uq_ims_standard_external_id` (`external_id`)
-* **foreign key** `fk_ims_standard_created_by` `created_by_user_id` → `app_user` (`id`)
-* **index** `fk_ims_standard_created_by` (`created_by_user_id`)
-
-### `ims_standard_edition`
-
-| Column | Type | Null | Default | Notes |
-|---|---|---|---|---|
-| `id` | `integer` | no |  | identity |
-| `external_id` | `varchar(36)` | no |  |  |
-| `standard_id` | `integer` | no |  |  |
-| `edition_code` | `varchar(64)` | no |  |  |
-| `title` | `varchar(200)` | no |  |  |
-| `active` | `boolean` | no | `true` |  |
-| `created_by_user_id` | `integer` | no |  |  |
-| `created_at` | `timestamptz(0)` | no |  |  |
-
-* **primary key** `id`
-* **unique** `uq_ims_edition_external_id` (`external_id`)
-* **unique** `uq_ims_edition_std_code_upper` (`standard_id`, `upper(edition_code)`)
-* **foreign key** `fk_ims_edition_created_by` `created_by_user_id` → `app_user` (`id`)
-* **foreign key** `fk_ims_edition_standard` `standard_id` → `ims_standard` (`id`)
-* **index** `fk_ims_edition_created_by` (`created_by_user_id`)
-* **index** `ix_ims_edition_standard` (`standard_id`)
 
 ### `ims_user_signature`
 
@@ -2010,52 +1671,5 @@ _As of migration `V3.38`. Types and defaults are PostgreSQL's own; every table i
 * **index** `ix_work_task_subject` (`subject_type`, `subject_id`)
 * **index** `ix_work_task_unit` (`org_unit_id`)
 * **index** `ix_work_task_verifier` (`verifier_user_id`)
-
-### `work_task_delegation`
-
-| Column | Type | Null | Default | Notes |
-|---|---|---|---|---|
-| `id` | `integer` | no |  | identity |
-| `task_id` | `integer` | no |  |  |
-| `from_user_id` | `integer` | no |  |  |
-| `to_user_id` | `integer` | no |  |  |
-| `reason` | `varchar(1000)` | yes |  |  |
-| `active` | `boolean` | no | `true` |  |
-| `created_by_user_id` | `integer` | no |  |  |
-| `created_at` | `timestamptz(0)` | no |  |  |
-
-* **primary key** `id`
-* **foreign key** `fk_wtd_created_by` `created_by_user_id` → `app_user` (`id`)
-* **foreign key** `fk_wtd_from` `from_user_id` → `app_user` (`id`)
-* **foreign key** `fk_wtd_task` `task_id` → `work_task` (`id`), on delete cascade
-* **foreign key** `fk_wtd_to` `to_user_id` → `app_user` (`id`)
-* **index** `fk_wtd_created_by` (`created_by_user_id`)
-* **index** `fk_wtd_from` (`from_user_id`)
-* **index** `ix_wtd_task` (`task_id`)
-* **index** `ix_wtd_to_active` (`to_user_id`, `active`)
-
-### `work_task_extension`
-
-| Column | Type | Null | Default | Notes |
-|---|---|---|---|---|
-| `id` | `integer` | no |  | identity |
-| `task_id` | `integer` | no |  |  |
-| `previous_due_at` | `timestamptz(0)` | yes |  |  |
-| `requested_due_at` | `timestamptz(0)` | no |  |  |
-| `reason` | `varchar(1000)` | no |  |  |
-| `status` | `varchar(20)` | no |  |  |
-| `requested_by_user_id` | `integer` | no |  |  |
-| `decided_by_user_id` | `integer` | yes |  |  |
-| `decision_note` | `varchar(1000)` | yes |  |  |
-| `created_at` | `timestamptz(0)` | no |  |  |
-| `decided_at` | `timestamptz(0)` | yes |  |  |
-
-* **primary key** `id`
-* **foreign key** `fk_wte_decided_by` `decided_by_user_id` → `app_user` (`id`)
-* **foreign key** `fk_wte_requested_by` `requested_by_user_id` → `app_user` (`id`)
-* **foreign key** `fk_wte_task` `task_id` → `work_task` (`id`), on delete cascade
-* **index** `fk_wte_decided_by` (`decided_by_user_id`)
-* **index** `fk_wte_requested_by` (`requested_by_user_id`)
-* **index** `ix_wte_task` (`task_id`)
 
 <!-- end of generated section -->

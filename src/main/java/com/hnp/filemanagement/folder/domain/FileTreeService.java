@@ -77,7 +77,7 @@ public class FileTreeService {
     public TreeLevelDTO getRootLevel(int principalId, String filter, int page, int size) {
         FolderAccess access = folderAccessService.accessFor(principalId);
         // The root holds no files, and its folders are filtered like every other level's.
-        return folderLevel(access, folderService.root(), filter, page, size);
+        return folderLevel(access, folderService.root(), filter, page, size, principalId);
     }
 
     /** Every node one level holds, unpaged - {@link #getLevel} for callers that want the old shape. */
@@ -101,12 +101,12 @@ public class FileTreeService {
             // child folders, which are filtered - an ancestor of a grant must reveal only the
             // branch that leads to it. Files are contents, not a route to anywhere, so they are
             // listed only where the full check passes.
-            case FOLDER -> folderLevel(access, requireVisibleFolder(access, id), filter, page, size);
-            // A file is addressed by its own id and authorised through its own folder.
+            case FOLDER -> folderLevel(access, requireVisibleFolder(access, id), filter, page, size, principalId);
+            // A file is addressed by its own id and authorised through its own folder, or as one given by itself.
             case FILE -> {
                 FileInfo fileInfo = fileInfoRepository.findById(id)
                         .orElseThrow(() -> new InvalidDataException("file not found, id=" + id));
-                folderAccessService.requireReadAccess(access, fileInfo);
+                folderAccessService.requireOpenAccess(access, fileInfo, principalId);
                 yield TreeLevelDTO.whole(versionsOf(id));
             }
             case VERSION -> throw new InvalidDataException(
@@ -130,7 +130,7 @@ public class FileTreeService {
      * together. The folders' page is the level's page; the files fill what is left of it, from
      * wherever the folders ended.
      */
-    private TreeLevelDTO folderLevel(FolderAccess access, Folder folder, String filter, int page, int size) {
+    private TreeLevelDTO folderLevel(FolderAccess access, Folder folder, String filter, int page, int size, int principalId) {
         String trimmed = filter == null ? "" : filter.trim();
         String term = FolderLevelService.termOf(trimmed);
         Page<Folder> folders = folderLevelService.childrenOf(folder, access, trimmed, page, size);
@@ -139,9 +139,15 @@ public class FileTreeService {
 
         List<TreeNodeDTO> nodes = new ArrayList<>(folderNodes(folders.getContent()));
         long fileTotal = 0;
-        if (access.canRead(folder.getPath()) && FolderService.canHoldFiles(folder)) {
-            int room = pageSize - nodes.size();
-            long fileOffset = Math.max(0, offset - folders.getTotalElements());
+        int room = pageSize - nodes.size();
+        long fileOffset = Math.max(0, offset - folders.getTotalElements());
+        if (!access.canRead(folder.getPath()) && access.holdsOpenedFiles(folder.getPath())) {
+            // Only the files of it that were given to this person one by one (roadmap 13.25).
+            Page<FileInfo> files = fileInfoRepository.findOpenedInFolder(folder.getId(), principalId, term,
+                    new OffsetPageable(fileOffset, Math.max(1, room), BY_NAME));
+            files.getContent().stream().limit(room).map(this::toFileNode).forEach(nodes::add);
+            fileTotal = files.getTotalElements();
+        } else if (access.canRead(folder.getPath()) && FolderService.canHoldFiles(folder)) {
             if (room > 0) {
                 Page<FileInfo> files = term.isEmpty()
                         ? fileInfoRepository.findByFolderId(folder.getId(), new OffsetPageable(fileOffset, room, BY_NAME))
@@ -186,8 +192,8 @@ public class FileTreeService {
         }
         List<FileInfo> hits = fileInfoRepository.searchForTree(id, key.isEmpty() ? SearchKey.MATCHES_NOTHING : SearchTerms.escapeLike(key), PageRequest.of(0, 20)).stream()
                 // Search reaches across the whole tree, so unlike opening a folder it can turn up
-                // something outside every grant. A hit is only offered if its folder is readable.
-                .filter(fileInfo -> folderAccessService.allowsRead(access, fileInfo))
+                // something outside every grant. A hit is only offered if its folder is readable, or it was given by itself.
+                .filter(fileInfo -> folderAccessService.allowsOpening(access, fileInfo, principalId))
                 .toList();
         Map<Integer, List<Folder>> ancestry = folderService.ancestryOf(
                 hits.stream().map(FileInfo::getFolder).toList());

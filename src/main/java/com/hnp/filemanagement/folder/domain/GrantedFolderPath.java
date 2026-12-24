@@ -46,21 +46,24 @@ import org.hibernate.annotations.Synchronize;
  * <p><b>Nothing in the recycle bin</b> ({@link Bin}, roadmap 13.1). A deleted folder keeps its grants - a restore brings
  * them back - so a grant whose folder, or whose class grant's scope, is in the bin is left out here; and a class grant
  * of no scope is scoped to the root's path rather than {@code /}, which would be a prefix of the bin's too.
+ *
+ * <p><b>A folder given to a person, a role or a unit</b> (roadmap 13.25, {@code access_share}) is one row more for each
+ * person it reaches, with a folder grant's shape - so every list, search and report that asks here follows by itself.
+ * One <em>file</em> given is not here but in {@link OpenedFile}: it covers no folder.
  */
 @Entity
 @Immutable
 @Getter
 @Subselect(GrantedFolderPath.SQL)
-@Synchronize({"user_folder", "role_folder", "user_role", "api_key_folder", "folder", "role_class_grant"})
+@Synchronize({"user_folder", "role_folder", "user_role", "api_key_folder", "folder", "role_class_grant", "access_share",
+        "org_unit", "app_user"})
 public class GrantedFolderPath {
 
     /**
-     * The view, as SQL - shared with the one list that asks it natively (the S3 surface's listing,
-     * {@code S3ListingRepository}), so the two can never disagree about who is granted what. Its
-     * columns: {@code id}, {@code user_id}, {@code api_key_id}, {@code path}, {@code class_key} (empty for a
-     * folder grant) and {@code class_id} (0 for a folder grant).
+     * The grants of folders and classes alone, without what was given folder by folder - for a statement whose reader
+     * holds none of those ({@link FolderReadScope#shares}): it stays the statement it was, estimates and all.
      */
-    public static final String SQL = """
+    public static final String GRANTS_SQL = """
         SELECT 'u' || uf.user_id || '-' || uf.folder_id AS id, uf.user_id AS user_id, 0 AS api_key_id, f.path AS path,
                CAST('' AS VARCHAR(20)) AS class_key, 0 AS class_id
         FROM user_folder uf JOIN folder f ON f.id = uf.folder_id
@@ -79,6 +82,20 @@ public class GrantedFolderPath {
                '/' || g.class_id || '/', g.class_id
         FROM user_role ur JOIN role_class_grant g ON g.role_id = ur.role_id LEFT JOIN folder s ON s.id = g.scope_folder_id
         WHERE s.id IS NULL OR s.path NOT LIKE '/0/%'
+        """;
+
+    /**
+     * The view, as SQL - shared with the one list that asks it natively (the S3 surface's listing,
+     * {@code S3ListingRepository}), so the two can never disagree about who is granted what. Its
+     * columns: {@code id}, {@code user_id}, {@code api_key_id}, {@code path}, {@code class_key} (empty for a
+     * folder grant) and {@code class_id} (0 for a folder grant).
+     */
+    public static final String SQL = GRANTS_SQL + """
+        UNION ALL
+        SELECT 's' || s.id || '-' || s.user_id, s.user_id, 0, f.path, '', 0
+        FROM (""" + AccessShareSql.REACHING + """
+        ) s JOIN folder f ON f.id = s.folder_id
+        WHERE s.folder_id IS NOT NULL AND f.path NOT LIKE '/0/%'
         """;
 
     @Id

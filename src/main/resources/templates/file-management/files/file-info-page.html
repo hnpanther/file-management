@@ -27,6 +27,11 @@
             </a>
         </div>
     </header>
+    <!-- Given by itself, out of a folder the reader does not read (roadmap 13.25). -->
+    <div th:if="${openedOnly}" class="alert alert-info" role="status" id="file-opened-only">
+        <i class="bi bi-person-check ms-1" aria-hidden="true"></i>
+        <span th:text="#{access.openedOnly}">این فایل جداگانه به شما داده شده است.</span>
+    </div>
     <div th:if="${metadataSaved != null}" class="alert alert-success" role="status" id="metadata-saved" th:text="${metadataSaved}"></div>
     <div th:if="${param.readingQueued}" class="alert alert-success" role="status" id="reading-queued"
          th:text="#{contentExtraction.retried}">دوباره در صف قرار گرفت.</div>
@@ -101,7 +106,7 @@
                 <div class="form-section" id="file-metadata">
                     <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
                         <h3 class="text-sm font-medium" th:text="#{metadata.title}">متادیتا</h3>
-                        <a th:if="${!lockedByOther}"
+                        <a th:if="${!lockedByOther and !openedOnly}"
                            sec:authorize="hasAuthority('EDIT_FILE_METADATA') || hasAuthority('ADMIN')"
                            th:href="@{/files/file-info/{id}/metadata(id=${file.getId()})}" id="edit-file-metadata"
                            class="btn btn-sm btn-outline-secondary" th:text="#{metadata.edit}">ویرایش متادیتا</a>
@@ -115,9 +120,9 @@
                 </div>
                 <div class="form-section">
                     <label class="block mb-2 text-sm font-medium" for="description" th:text="#{file.titleDescription}"></label>
-                    <input th:value="${file.getDescription()}" th:disabled="${lockedByOther}" class="form-control description" type="text" name="description" id="description">
+                    <input th:value="${file.getDescription()}" th:disabled="${lockedByOther or openedOnly}" class="form-control description" type="text" name="description" id="description">
                     <div class="flex flex-wrap gap-2 mt-3">
-                        <button sec:authorize="hasAuthority('REST_UPDATE_FILE_INFO_DESCRIPTION') || hasAuthority('ADMIN')" data-file-action="description" type="button" class="btn btn-primary"
+                        <button th:unless="${openedOnly}" sec:authorize="hasAuthority('REST_UPDATE_FILE_INFO_DESCRIPTION') || hasAuthority('ADMIN')" data-file-action="description" type="button" class="btn btn-primary"
                                 th:disabled="${lockedByOther}" th:title="${lockedByOther} ? #{file.lock.status.other(${lock.lockedByUsername()})} : null"
                                 th:text="#{file.saveDescription}"></button>
                     </div>
@@ -125,7 +130,7 @@
             </div>
         </section>
         <aside class="flex flex-col gap-4 min-w-0">
-            <section class="card" id="file-lock-card" th:if="${lock != null}">
+            <section class="card" id="file-lock-card" th:if="${lock != null and !openedOnly}">
                 <div class="card-body">
                     <div class="section-heading">
                         <i class="bi" th:classappend="${lock.locked()} ? 'bi-lock-fill text-amber-600' : 'bi-unlock'" aria-hidden="true"></i>
@@ -203,7 +208,7 @@
                     </div>
                     <div class="flex flex-wrap items-center gap-2 mb-3">
                         <span class="badge" th:classappend="${file.getState() == 0} ? 'badge-success' : ''" th:text="${file.getState() == 0} ? #{state.public} : #{state.private}"></span>
-                        <div sec:authorize="hasAuthority('REST_CHANGE_FILE_INFO_STATE') || hasAuthority('ADMIN')">
+                        <div th:unless="${openedOnly}" sec:authorize="hasAuthority('REST_CHANGE_FILE_INFO_STATE') || hasAuthority('ADMIN')">
                             <button data-file-action="state" data-state="0" th:if="${file.getState() == -1}" type="button" class="btn btn-secondary btn-sm"
                                     th:disabled="${lockedByOther}" th:title="${lockedByOther} ? #{file.lock.status.other(${lock.lockedByUsername()})} : null"
                                     th:text="#{file.makePublic}"></button>
@@ -221,11 +226,17 @@
                         <i class="bi bi-folder2-open" aria-hidden="true"></i>
                         <span th:text="#{file.showInExplorer}"></span>
                     </a>
-                    <a sec:authorize="hasAuthority('CREATE_FILE_PAGE') || hasAuthority('ADMIN')" th:href="@{/files/create}" class="btn btn-outline-secondary">
+                    <!-- Who has access to this file, and giving it (roadmap 13.25). -->
+                    <button th:if="${seesAccess}" type="button" class="btn btn-outline-secondary" id="file-access" x-data
+                            th:data-file="${file.getId()}" @click="$dispatch('access-open', { kind: 'files', id: $el.dataset.file })">
+                        <i class="bi bi-shield-check" aria-hidden="true"></i>
+                        <span th:text="#{access.button}">دسترسی‌ها</span>
+                    </button>
+                    <a th:unless="${openedOnly}" sec:authorize="hasAuthority('CREATE_FILE_PAGE') || hasAuthority('ADMIN')" th:href="@{/files/create}" class="btn btn-outline-secondary">
                         <i class="bi bi-plus-lg" aria-hidden="true"></i>
                         <span th:text="#{file.createNew}"></span>
                     </a>
-                    <div sec:authorize="hasAuthority('REST_DELETE_FILE_INFO') || hasAuthority('ADMIN')" class="border-t border-ink-100 pt-3">
+                    <div th:unless="${openedOnly}" sec:authorize="hasAuthority('REST_DELETE_FILE_INFO') || hasAuthority('ADMIN')" class="border-t border-ink-100 pt-3">
                         <button type="button" class="btn btn-danger-outline w-full" data-file-action="delete"
                                 th:disabled="${lockedByOther}" th:title="${lockedByOther} ? #{file.lock.status.other(${lock.lockedByUsername()})} : null">
                             <i class="bi bi-trash3" aria-hidden="true"></i>
@@ -246,7 +257,7 @@
                 </div>
                 <span class="badge ms-auto" id="revisions-total" th:text="${totalRevisions != null ? totalRevisions : file.getFileDetailsDTOS().size()}"></span>
             </div>
-            <div x-data="shareLinkPanel()" @share-link.window="start($event.detail.id, $event.detail.label)" sec:authorize="hasAuthority('CREATE_SHARE_LINK') || hasAuthority('ADMIN')">
+            <div x-data="shareLinkPanel()" th:unless="${openedOnly}" @share-link.window="start($event.detail.id, $event.detail.label)" sec:authorize="hasAuthority('CREATE_SHARE_LINK') || hasAuthority('ADMIN')">
                 <div th:replace="~{fragments.html :: share-link-panel}"></div>
             </div>
             <div th:if="${revisionsPage != null and revisionsPage.page() > 0 and currentRevision != null}"
@@ -419,6 +430,7 @@
                             <a sec:authorize="hasAuthority('DOWNLOAD_FILE') || hasAuthority('ADMIN')" th:if="${fd.isPreviewable()}"
                                 th:href="@{'/files/file-info/' + ${file.getId()} + '/file-details/' + ${fd.getId()} + '/download?inline=1'}" target="_blank" rel="noopener"
                                 class="btn btn-sm btn-outline-secondary" type="button" th:text="#{action.preview}">پیش‌نمایش</a>
+                            <th:block th:unless="${openedOnly}">
                             <button sec:authorize="hasAuthority('REST_DELETE_FILE_DETAILS') || hasAuthority('ADMIN')" data-file-action="delete-revision" th:data-file-details-id="${fd.getId()}" th:data-revisions="${totalRevisions != null ? totalRevisions : file.getFileDetailsDTOS().size()}"
                                 class="btn btn-sm btn-danger-outline" type="button"
                                 th:disabled="${lockedByOther}" th:title="${lockedByOther} ? #{file.lock.status.other(${lock.lockedByUsername()})} : null"
@@ -451,6 +463,7 @@
                                 th:attr="data-file-details-id=${fd.getId()},data-label=${fd.getFileName() + ' v' + fd.getVersion()}"
                                 data-file-action="share"
                                 th:text="#{shareLink.button.short}">لینک موقت</button>
+                            </th:block>
                         </div>
                     </div>
                 </article>
@@ -539,6 +552,7 @@
         </div>
     </section>
 </main>
+<div th:if="${seesAccess}" th:insert="~{fragments.html :: access-dialog}"></div>
 <th:block th:replace="~{fragments.html :: scripts}"></th:block>
 
 <script th:inline="javascript" th:nonce="${cspNonce}">

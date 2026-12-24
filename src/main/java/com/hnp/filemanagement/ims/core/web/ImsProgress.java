@@ -18,14 +18,7 @@ public class ImsProgress {
 
     private static final Map<String, List<List<String>>> STAGES = Map.of(
             "REVISION", List.of(List.of("DRAFT", "RETURNED"), List.of("PENDING_IMS_CHECK"), List.of("IN_REVIEW"),
-                    List.of("APPROVED"), List.of("EFFECTIVE", "SUPERSEDED", "OBSOLETE")),
-            "CAPA", List.of(List.of("DRAFT", "SUBMITTED"), List.of("UNDER_REVIEW", "DEFERRED"),
-                    List.of("ACTION_REQUIRED", "IN_PROGRESS", "REOPENED"), List.of("PENDING_VERIFICATION"),
-                    List.of("PENDING_EFFECTIVENESS"), List.of("CLOSED", "NO_ACTION_REQUIRED")),
-            "PROGRAMME", List.of(List.of("DRAFT"), List.of("SUBMITTED"), List.of("APPROVED"), List.of("IN_PROGRESS"),
-                    List.of("COMPLETED")),
-            "SESSION", List.of(List.of("PLANNED"), List.of("IN_PROGRESS"), List.of("REVIEW_PENDING"),
-                    List.of("REPORT_APPROVED"), List.of("COMPLETED")));
+                    List.of("APPROVED"), List.of("EFFECTIVE", "SUPERSEDED", "OBSOLETE")));
 
     /** The steps of a record in this state; none where its way was broken off (cancelled). */
     public List<Step> of(String kind, String status) {

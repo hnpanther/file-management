@@ -868,6 +868,21 @@ SELECT count(*) FROM file_content WHERE state = 'DONE' AND indexed = 0;
 `/settings/retention`. Four permissions - see, change the rules, change the holds, dispose - which only ADMIN holds at first
 ([access.md](access.md#retention-and-legal-hold)).
 
+**One file or folder given to somebody** (`V3.40`, an empty table; `V3.41`, a switch on API keys, off for each). Nobody's access changes at
+the upgrade. Two permissions reach every account with USER: to see who has access where one may write, and to see what was shared with
+oneself. **To give access is a permission of its own** (`GIVE_ACCESS`, the group «دادن دسترسی به یک فایل یا پوشه») which only ADMIN holds: give it
+to the roles that should. An integration that should do it gets the switch on its key's page. It works only where
+`FILEMANAGEMENT_FOLDER_ACCESS_ENABLED=true` - otherwise everybody reads everything as it is ([access.md](access.md#one-file-or-folder-given-to-somebody)).
+
+**The IMS keeps the documents and their approval only** (`V3.39`). The migration **drops** the tables of audits, findings, corrective actions,
+standards, lookups, holidays and standalone tasks, with their permissions and notifications. The module was never in production, so nothing is
+lost there; an installation that tried it on a test database loses those records (a file that was evidence stays).
+`FILEMANAGEMENT_IMS_REPORT_FOLDER_ID` does nothing any more: take it out if it is set.
+
+**Tika's scan container chooses the Persian model** (`deploy/tika`, by itself, not with the jar): `TIKA_FAS_MODEL` in its `.env`, `standard` or
+`best`, and a model file that is empty or not the known one stops the container instead of reading scans as Latin noise. The files move to
+`tessdata/standard/` and `tessdata/best/`; the steps are in [its README](../deploy/tika/README.md).
+
 **Monitoring** (`V3.38`) is on by itself: administrators get a notification when a disk has less than 15% free, the storage or Tika does
 not answer, or too many requests fail. **A disk that is already below 15% raises an alert in the first minute.** Two things are off until set
 ([monitoring.md](monitoring.md)):

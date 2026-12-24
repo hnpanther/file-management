@@ -450,7 +450,7 @@ public class ImsDocumentController {
     }
 
     // Whose decision it is, is the service's to check: the page that asks for it is enough to give it.
-    @PreAuthorize("hasAuthority('IMS_INBOX_PAGE') || hasAuthority('IMS_TASK_ACTION') || hasAuthority('IMS_DOCUMENT_PUBLISH') || hasAuthority('ADMIN')")
+    @PreAuthorize("hasAuthority('IMS_INBOX_PAGE') || hasAuthority('IMS_DOCUMENT_PUBLISH') || hasAuthority('ADMIN')")
     @PostMapping("/{externalId}/revisions/{revExternalId}/approvers/{stepExternalId}/decide")
     public String decideApproverStep(@PathVariable("externalId") String externalId,
                                      @PathVariable("revExternalId") String revExternalId,

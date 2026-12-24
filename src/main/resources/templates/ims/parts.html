@@ -7,7 +7,7 @@
     <div th:if="${imsError != null}" class="alert alert-warning" role="alert" th:text="${imsError}"></div>
 </th:block>
 
-<!-- A record's state in words: kind is the bundle's prefix (state, capaState, sessionState, ...) -->
+<!-- A record's state in words: kind is the bundle's prefix (state, templateState) -->
 <span th:fragment="state(kind, value)" class="badge" th:with="among=${'|' + value + '|'}"
       th:classappend="${#strings.contains('|ACTIVE|EFFECTIVE|APPROVED|CLOSED|COMPLETED|VERIFIED|REPORT_APPROVED|PUBLISHED|', among)} ? 'badge-success'
           : (${#strings.contains('|RETURNED|REOPENED|INEFFECTIVE|OBSOLETE|CANCELLED|REMOVED|', among)} ? 'badge-danger'
@@ -45,37 +45,6 @@
     <li th:each="step : ${@imsProgress.of(kind, status)}" class="ims-step" th:classappend="${'is-' + step.mark()}"
         th:attr="aria-current=${step.mark() == 'current' ? 'step' : null}" th:text="${#messages.msg(step.message())}"></li>
 </ol>
-
-<!-- What may be done with a record next: the way on as the main button, the others beside it, a reason asked where one is wanted -->
-<div th:fragment="next-steps(action, steps, kind, noteName)" th:if="${!#lists.isEmpty(steps)}" class="ims-next-actions">
-    <th:block th:each="s : ${steps}" th:with="label=${#messages.msg('ims.step.' + kind + '.' + s.to())}">
-        <form th:unless="${s.reason()}" th:action="${action}" method="post">
-            <input type="hidden" name="targetStatus" th:value="${s.to()}">
-            <button type="submit" class="btn btn-sm" th:classappend="${s.onward()} ? 'btn-primary' : 'btn-outline-secondary'" th:text="${label}"></button>
-        </form>
-        <details th:if="${s.reason()}" name="ims-ask" class="ims-ask">
-            <summary class="btn btn-sm btn-outline-secondary" th:text="${label}"></summary>
-            <form th:action="${action}" method="post">
-                <input type="hidden" name="targetStatus" th:value="${s.to()}">
-                <input type="text" th:name="${noteName}" required maxlength="1000" class="form-control" th:placeholder="#{ims.ui.reason}" th:aria-label="#{ims.ui.reason}">
-                <button type="submit" class="btn btn-sm btn-primary" th:text="${label}"></button>
-            </form>
-        </details>
-    </th:block>
-</div>
-
-<!-- A document linked to a record; one the reader may not see is said to be there and no more -->
-<div th:fragment="link(l)" class="flex flex-wrap items-center justify-between gap-2">
-    <div class="min-w-0">
-        <a th:if="${l.document() != null and l.document().accessible()}" th:href="@{/files/file-info/{id}(id=${l.document().fileInfoId()})}"
-           class="font-medium" th:text="${l.document().fileName() + ' (v' + l.document().version() + ')'}"></a>
-        <span th:if="${l.document() != null and !l.document().accessible() and l.document().inTrash()}" class="text-ink-500" th:text="#{ims.document.inTrash}"></span>
-        <span th:if="${l.document() != null and !l.document().accessible() and !l.document().inTrash() and l.document().fileInfoId() != null}" class="text-ink-500" th:text="#{ims.document.restricted}"></span>
-        <span th:if="${l.rawReference() != null}" th:text="${l.rawReference()}"></span>
-        <p th:if="${l.note() != null}" class="mt-1 text-xs text-ink-500" th:text="${l.note()}"></p>
-    </div>
-    <span class="badge" th:text="${#messages.msgOrNull('ims.purpose.' + l.purpose()) ?: l.purpose()}"></span>
-</div>
 
 <!-- What has happened to a record, folded away until it is wanted -->
 <details th:fragment="history(events, kind)" th:if="${!#lists.isEmpty(events)}" class="card ims-more mb-5">

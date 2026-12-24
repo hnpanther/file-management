@@ -14,7 +14,7 @@ import java.util.List;
  *
  * <p>Uses PostgreSQL {@code INSERT ... ON CONFLICT DO UPDATE SET last_value = last_value + 1 RETURNING}
  * inside the caller's transaction — never {@code MAX() + 1} — guaranteeing two concurrent requests
- * never issue the same document, audit, finding, or CAPA code.
+ * never issue the same document or form code.
  */
 @Service
 public class ImsNumberingService {

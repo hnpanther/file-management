@@ -62,7 +62,7 @@ class ImsDisabledToggleTest extends DatabaseSupport {
 
         mockMvc.perform(get("/ims").with(user(principal)).accept(MediaType.TEXT_HTML))
                 .andExpect(status().isNotFound());
-        mockMvc.perform(get("/ims/audits").with(user(principal)).accept(MediaType.TEXT_HTML))
+        mockMvc.perform(get("/ims/documents").with(user(principal)).accept(MediaType.TEXT_HTML))
                 .andExpect(status().isNotFound());
 
         // Host pages still work identically without the IMS sidebar section

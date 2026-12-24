@@ -2,16 +2,12 @@ package com.hnp.filemanagement.ims.core.domain;
 
 import com.hnp.filemanagement.ims.document.domain.ImsDocumentListService;
 import com.hnp.filemanagement.ims.document.domain.ImsDocumentOrder;
-import com.hnp.filemanagement.ims.audit.domain.ImsAuditService;
-import com.hnp.filemanagement.ims.capa.domain.ImsCapaService;
 import com.hnp.filemanagement.ims.core.web.ImsPagination;
 import com.hnp.filemanagement.ims.document.domain.ImsControlledDocumentService;
 import com.hnp.filemanagement.ims.document.domain.ImsFormTemplateService;
 import com.hnp.filemanagement.ims.port.ImsIdentityPort;
 import com.hnp.filemanagement.shared.util.ExcelWorkbookBuilder;
 import com.hnp.filemanagement.shared.util.JalaliDate;
-import com.hnp.filemanagement.task.domain.WorkTaskDTO;
-import com.hnp.filemanagement.task.domain.WorkTaskService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -30,36 +26,21 @@ public class ImsExcelExportService {
 
     private final ImsControlledDocumentService documentService;
     private final ImsDocumentListService documentLists;
-    private final ImsAuditService auditService;
-    private final ImsCapaService capaService;
     private final ImsFormTemplateService templateService;
     private final OrgUnitService orgUnitService;
-    private final ImsStandardService standardService;
-    private final ImsCalendarService calendarService;
-    private final WorkTaskService workTaskService;
     private final ImsIdentityPort identityPort;
     private final JalaliDate jalaliDate;
 
     public ImsExcelExportService(ImsControlledDocumentService documentService,
                                  ImsDocumentListService documentLists,
-                                 ImsAuditService auditService,
-                                 ImsCapaService capaService,
                                  ImsFormTemplateService templateService,
                                  OrgUnitService orgUnitService,
-                                 ImsStandardService standardService,
-                                 ImsCalendarService calendarService,
-                                 WorkTaskService workTaskService,
                                  ImsIdentityPort identityPort,
                                  JalaliDate jalaliDate) {
         this.documentService = documentService;
         this.documentLists = documentLists;
-        this.auditService = auditService;
-        this.capaService = capaService;
         this.templateService = templateService;
         this.orgUnitService = orgUnitService;
-        this.standardService = standardService;
-        this.calendarService = calendarService;
-        this.workTaskService = workTaskService;
         this.identityPort = identityPort;
         this.jalaliDate = jalaliDate;
     }
@@ -94,31 +75,6 @@ public class ImsExcelExportService {
         return ExcelWorkbookBuilder.singleSheet("اسناد مصوب IMS", headers, rows);
     }
 
-    public byte[] exportAuditProgrammes(int principalId, String q) {
-        List<ImsAuditService.ProgrammeDTO> items = auditService.listProgrammes(principalId, q);
-        List<String> headers = List.of("کد برنامه", "عنوان", "نوع ممیزی", "سال شمسی", "واحد متولی", "تعداد جلسات", "وضعیت");
-        List<List<String>> rows = items.stream().map(p -> List.of(
-                nvl(p.code()), nvl(p.title()),
-                "INTERNAL".equalsIgnoreCase(p.auditType()) ? "داخلی" : "خارجی",
-                String.valueOf(p.jalaliYear()),
-                p.ownerUnitName() != null ? p.ownerUnitName() : "کل سازمان",
-                String.valueOf(p.sessionCount()),
-                nvl(p.status())
-        )).toList();
-        return ExcelWorkbookBuilder.singleSheet("برنامه‌های ممیزی", headers, rows);
-    }
-
-    public byte[] exportCapaCases(int principalId, ImsCapaService.Filter filter) {
-        List<ImsCapaService.ActionCaseDTO> items = capaService.listVisible(principalId, filter);
-        List<String> headers = List.of("کد پرونده", "عنوان", "نوع", "شدت", "اولویت", "واحد مالک", "مسئول پیگیری", "مهلت", "معوق", "وضعیت");
-        List<List<String>> rows = items.stream().map(c -> List.of(
-                nvl(c.code()), nvl(c.title()), nvl(c.caseType()), nvl(c.severity()), nvl(c.priority()),
-                nvl(c.ownerUnitName()), nvl(c.ownerName()), fmtDate(c.dueDate()),
-                c.overdue() ? "بله" : "خیر", nvl(c.status())
-        )).toList();
-        return ExcelWorkbookBuilder.singleSheet("اقدامات اصلاحی CAPA", headers, rows);
-    }
-
     public byte[] exportFormTemplates(int principalId, String q) {
         List<ImsFormTemplateService.TemplateDTO> templates = templateService.listTemplates(principalId).stream()
                 .filter(t -> ImsPagination.matches(q, t.templateKey(), t.title(), t.documentType(), t.ownerUnitName()))
@@ -147,10 +103,10 @@ public class ImsExcelExportService {
         List<ImsControlledDocumentService.PendingApprovalDTO> approvals = documentService.listPendingApprovalsForUser(principalId).stream()
                 .filter(a -> ImsPagination.matches(q, a.documentCode(), a.documentTitle(), a.roleLabel(), a.revisionLabel()))
                 .toList();
-        List<WorkTaskDTO> tasks = workTaskService.listInbox(principalId).stream()
-                .filter(t -> !"DOCUMENT_APPROVAL".equals(t.kind()))
-                .filter(t -> ImsPagination.matches(q, t.title(), t.description(), t.kind(), t.status().name()))
-                .toList();
+        List<ImsControlledDocumentService.DocumentInboxItemDTO> tasks =
+                documentService.listDocumentInboxItemsForUser(principalId).stream()
+                        .filter(t -> ImsPagination.matches(q, t.documentCode(), t.documentTitle(), t.title(), t.description()))
+                        .toList();
 
         ExcelWorkbookBuilder wb = new ExcelWorkbookBuilder();
         wb.addSheet("تأیید اسناد منتظر",
@@ -162,13 +118,10 @@ public class ImsExcelExportService {
                         nvl(a.roleLabel()), fmtInstant(a.assignedAt())
                 )).toList());
         wb.addSheet("وظایف کارتابل",
-                List.of("عنوان وظیفه", "نوع", "اولویت", "وضعیت", "مجری", "صحه‌سنج", "مهلت فعلی", "معوق"),
+                List.of("کد سند", "عنوان سند", "عنوان وظیفه", "شرح", "تاریخ"),
                 tasks.stream().map(t -> List.of(
-                        nvl(t.title()), nvl(t.kind()),
-                        t.priority() != null ? t.priority().name() : "",
-                        t.status() != null ? t.status().name() : "",
-                        nvl(t.assigneeName()), nvl(t.verifierName()),
-                        fmtInstant(t.currentDueAt()), t.overdue() ? "بله" : "خیر"
+                        nvl(t.documentCode()), nvl(t.documentTitle()), nvl(t.title()), nvl(t.description()),
+                        fmtInstant(t.createdAt())
                 )).toList());
         return wb.toBytes();
     }
@@ -185,52 +138,6 @@ public class ImsExcelExportService {
                 u.active() ? "فعال" : "غیرفعال"
         )).toList();
         return ExcelWorkbookBuilder.singleSheet("واحدهای سازمانی", headers, rows);
-    }
-
-    public byte[] exportStandards(String q) {
-        var standards = standardService.listStandards();
-        var editions = standardService.listEditions();
-        var clauses = standardService.listClauses(null).stream()
-                .filter(c -> ImsPagination.matches(q, c.code(), c.title(), c.description()))
-                .toList();
-        ExcelWorkbookBuilder wb = new ExcelWorkbookBuilder();
-        wb.addSheet("استانداردها",
-                List.of("کد استاندارد", "عنوان", "توضیحات", "وضعیت"),
-                standards.stream().map(s -> List.of(
-                        nvl(s.code()), nvl(s.title()), nvl(s.description()), s.active() ? "فعال" : "غیرفعال"
-                )).toList());
-        wb.addSheet("ویرایش‌ها",
-                List.of("استاندارد", "کد ویرایش", "عنوان ویرایش", "وضعیت"),
-                editions.stream().map(e -> List.of(
-                        nvl(e.standardCode()), nvl(e.editionCode()), nvl(e.title()), e.active() ? "فعال" : "غیرفعال"
-                )).toList());
-        wb.addSheet("بندهای استاندارد",
-                List.of("کد بند", "عنوان بند", "شرح بند", "وضعیت"),
-                clauses.stream().map(c -> List.of(
-                        nvl(c.code()), nvl(c.title()), nvl(c.description()), c.active() ? "فعال" : "غیرفعال"
-                )).toList());
-        return wb.toBytes();
-    }
-
-    public byte[] exportLookupsAndHolidays(String q) {
-        var lookups = calendarService.listAllLookups().stream()
-                .filter(l -> ImsPagination.matches(q, l.category(), l.stableKey(), l.labelFa(), l.labelEn()))
-                .toList();
-        var holidays = calendarService.listHolidays();
-        ExcelWorkbookBuilder wb = new ExcelWorkbookBuilder();
-        wb.addSheet("داده‌های پایه",
-                List.of("دسته", "کلید پایدار", "عنوان فارسی", "عنوان انگلیسی"),
-                lookups.stream().map(l -> List.of(
-                        nvl(l.category()), nvl(l.stableKey()), nvl(l.labelFa()), nvl(l.labelEn())
-                )).toList());
-        wb.addSheet("تعطیلات رسمی",
-                List.of("تاریخ شمسی", "تاریخ میلادی", "عنوان تعطیلی"),
-                holidays.stream().map(h -> List.of(
-                        fmtDate(h.holidayDate()),
-                        h.holidayDate() != null ? h.holidayDate().toString() : "",
-                        nvl(h.title())
-                )).toList());
-        return wb.toBytes();
     }
 
     private String fmtDate(LocalDate d) {

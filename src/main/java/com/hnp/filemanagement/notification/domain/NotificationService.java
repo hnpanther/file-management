@@ -95,6 +95,28 @@ public class NotificationService {
         return dto;
     }
 
+    /**
+     * Tells many people the same thing - whoever holds a role, everybody in a unit - in one statement. Whoever has a
+     * webhook of their own switched on is told through {@link #notifyUser}, one by one, as for any other notification.
+     *
+     * @param body never empty: what the notification says beyond its title
+     */
+    @Transactional
+    public void notifyEach(List<Integer> recipients, NotificationKind kind, String title, String body, String subjectType,
+                           int subjectId, String linkUrl) {
+        if (recipients.isEmpty()) {
+            return;
+        }
+        var withWebhook = new java.util.HashSet<>(preferenceRepository.findUserIdsWithWebhook());
+        recipients.stream().filter(withWebhook::contains)
+                .forEach(id -> notifyUser(id, kind, title, body, subjectType, subjectId, linkUrl, null));
+        Integer[] others = recipients.stream().filter(id -> !withWebhook.contains(id)).toArray(Integer[]::new);
+        if (others.length > 0) {
+            repository.insertForEach(others, kind.name(), truncate(title, 250), truncate(body, 1000), subjectType, subjectId,
+                    truncate(linkUrl, 500), Instant.now(clock));
+        }
+    }
+
     public PreferenceDTO getPreference(int userId) {
         return preferenceRepository.findByUserId(userId)
                 .map(p -> new PreferenceDTO(p.isWebhookEnabled(), p.getWebhookUrl(),
@@ -173,11 +195,6 @@ public class NotificationService {
             n.setReadAt(Instant.now(clock));
         }
         return n.getLinkUrl();
-    }
-
-    @Transactional
-    public void markTaskRead(int userId, int taskId) {
-        repository.markTaskRead(userId, "task-assigned:" + taskId + ":" + userId, Instant.now(clock));
     }
 
     /** Retain the notification history but retire links to actions which can no longer be taken. */

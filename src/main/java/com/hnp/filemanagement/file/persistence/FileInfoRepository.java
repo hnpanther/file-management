@@ -220,6 +220,57 @@ public interface FileInfoRepository extends JpaRepository<FileInfo, Integer> {
     Page<FileInfo> searchReadable(@Param("search") String search, @Param("userId") int userId,
                                   @Param("apiKeyId") int apiKeyId, Pageable pageable);
 
+    /**
+     * {@link #searchReadable} for a person some single files were given to as well ({@code OpenedFile}, roadmap 13.25). A statement
+     * of its own: the reader of folders alone keeps the one that was measured for them.
+     *
+     * <p>The two ways in are a union of ids, never {@code EXISTS (...) OR f.id IN (...)}: PostgreSQL makes no join of a
+     * condition under an {@code OR}, and read every grant again for each file - over eight seconds for a person given a
+     * hundred files, in an installation of a hundred thousand ({@code AccessShareScaleTest}).
+     */
+    @Query(value = """
+            SELECT f FROM FileInfo f
+            JOIN FETCH f.folder t
+            WHERE f.searchHidden = false
+              AND f.id IN (SELECT r.id FROM FileInfo r JOIN r.folder rf, GrantedFolderPath gr
+                           WHERE gr.userId = :userId AND gr.apiKeyId = :apiKeyId AND rf.path LIKE CONCAT(gr.path, '%') AND LOCATE(gr.classKey, rf.classPath) > 0
+                           UNION
+                           SELECT o.fileId FROM OpenedFile o WHERE o.userId = :userId)
+              AND f.id IN (SELECT g.id FROM FileInfo g
+                           WHERE REPLACE(g.searchName, ' ', '') LIKE CONCAT('%', :search, '%') ESCAPE '\\'
+                           UNION
+                           SELECT g.id FROM FileInfo g
+                           WHERE REPLACE(g.searchDescription, ' ', '') LIKE CONCAT('%', :search, '%') ESCAPE '\\'
+                           UNION
+                           SELECT g.id FROM FileInfo g
+                           WHERE g.folder.id IN (SELECT d.id FROM Folder d, Folder a
+                                                 WHERE a.depth > 0 AND a.path NOT LIKE '/0/%' AND d.path LIKE CONCAT(a.path, '%')
+                                                   AND (REPLACE(a.searchName, ' ', '') LIKE CONCAT('%', :search, '%') ESCAPE '\\'
+                                                        OR REPLACE(a.searchDisplayName, ' ', '') LIKE CONCAT('%', :search, '%') ESCAPE '\\')))
+            """,
+            countQuery = """
+            SELECT COUNT(f) FROM FileInfo f
+            JOIN f.folder t
+            WHERE f.searchHidden = false
+              AND f.id IN (SELECT r.id FROM FileInfo r JOIN r.folder rf, GrantedFolderPath gr
+                           WHERE gr.userId = :userId AND gr.apiKeyId = :apiKeyId AND rf.path LIKE CONCAT(gr.path, '%') AND LOCATE(gr.classKey, rf.classPath) > 0
+                           UNION
+                           SELECT o.fileId FROM OpenedFile o WHERE o.userId = :userId)
+              AND f.id IN (SELECT g.id FROM FileInfo g
+                           WHERE REPLACE(g.searchName, ' ', '') LIKE CONCAT('%', :search, '%') ESCAPE '\\'
+                           UNION
+                           SELECT g.id FROM FileInfo g
+                           WHERE REPLACE(g.searchDescription, ' ', '') LIKE CONCAT('%', :search, '%') ESCAPE '\\'
+                           UNION
+                           SELECT g.id FROM FileInfo g
+                           WHERE g.folder.id IN (SELECT d.id FROM Folder d, Folder a
+                                                 WHERE a.depth > 0 AND a.path NOT LIKE '/0/%' AND d.path LIKE CONCAT(a.path, '%')
+                                                   AND (REPLACE(a.searchName, ' ', '') LIKE CONCAT('%', :search, '%') ESCAPE '\\'
+                                                        OR REPLACE(a.searchDisplayName, ' ', '') LIKE CONCAT('%', :search, '%') ESCAPE '\\')))
+            """)
+    Page<FileInfo> searchReadableOrOpened(@Param("search") String search, @Param("userId") int userId,
+                                  @Param("apiKeyId") int apiKeyId, Pageable pageable);
+
     /** {@link #findPageWithFolder} restricted to what one person or one key may read ({@link #searchReadable}). */
     @Query(value = """
             SELECT f FROM FileInfo f
@@ -234,6 +285,25 @@ public interface FileInfoRepository extends JpaRepository<FileInfo, Integer> {
                           WHERE gr.userId = :userId AND gr.apiKeyId = :apiKeyId AND t.path LIKE CONCAT(gr.path, '%') AND LOCATE(gr.classKey, t.classPath) > 0)
             """)
     Page<FileInfo> findPageReadable(@Param("userId") int userId, @Param("apiKeyId") int apiKeyId, Pageable pageable);
+
+    /** {@link #findPageReadable} for a person some single files were given to as well ({@link #searchReadableOrOpened}). */
+    @Query(value = """
+            SELECT f FROM FileInfo f
+            JOIN FETCH f.folder t
+            WHERE f.id IN (SELECT r.id FROM FileInfo r JOIN r.folder rf, GrantedFolderPath gr
+                           WHERE gr.userId = :userId AND gr.apiKeyId = :apiKeyId AND rf.path LIKE CONCAT(gr.path, '%') AND LOCATE(gr.classKey, rf.classPath) > 0
+                           UNION
+                           SELECT o.fileId FROM OpenedFile o WHERE o.userId = :userId)
+            """,
+            countQuery = """
+            SELECT COUNT(f) FROM FileInfo f
+            JOIN f.folder t
+            WHERE f.id IN (SELECT r.id FROM FileInfo r JOIN r.folder rf, GrantedFolderPath gr
+                           WHERE gr.userId = :userId AND gr.apiKeyId = :apiKeyId AND rf.path LIKE CONCAT(gr.path, '%') AND LOCATE(gr.classKey, rf.classPath) > 0
+                           UNION
+                           SELECT o.fileId FROM OpenedFile o WHERE o.userId = :userId)
+            """)
+    Page<FileInfo> findPageReadableOrOpened(@Param("userId") int userId, @Param("apiKeyId") int apiKeyId, Pageable pageable);
 
     /**
      * Tree "find a file" search — see issue 73: two nodes at different depths of the same category
@@ -359,6 +429,36 @@ public interface FileInfoRepository extends JpaRepository<FileInfo, Integer> {
     long countInFolderMatching(@Param("folderId") int folderId, @Param("term") String term);
 
     /**
+     * The files of one folder that were given to this person one by one (roadmap 13.25) - all that a folder they may not
+     * read lists for them.
+     *
+     * @param term as {@link #findInFolderMatching} takes it, or {@code ''} for every one of them
+     */
+    @Query(value = """
+            SELECT f FROM FileInfo f
+            WHERE f.id IN (SELECT o.fileId FROM OpenedFile o WHERE o.userId = :userId AND o.folderId = :folderId)
+              AND (:term = '' OR REPLACE(f.searchName, ' ', '') LIKE CONCAT('%', :term, '%') ESCAPE '\\'
+                   OR REPLACE(f.searchDescription, ' ', '') LIKE CONCAT('%', :term, '%') ESCAPE '\\')
+            """,
+            countQuery = """
+            SELECT COUNT(f) FROM FileInfo f
+            WHERE f.id IN (SELECT o.fileId FROM OpenedFile o WHERE o.userId = :userId AND o.folderId = :folderId)
+              AND (:term = '' OR REPLACE(f.searchName, ' ', '') LIKE CONCAT('%', :term, '%') ESCAPE '\\'
+                   OR REPLACE(f.searchDescription, ' ', '') LIKE CONCAT('%', :term, '%') ESCAPE '\\')
+            """)
+    Page<FileInfo> findOpenedInFolder(@Param("folderId") int folderId, @Param("userId") int userId,
+                                      @Param("term") String term, Pageable pageable);
+
+    /** {@link #countInFolderSortedBefore} among the files {@link #findOpenedInFolder} lists. */
+    @Query("""
+            SELECT COUNT(f) FROM FileInfo f
+            WHERE f.fileName < :fileName
+              AND f.id IN (SELECT o.fileId FROM OpenedFile o WHERE o.userId = :userId AND o.folderId = :folderId)
+            """)
+    long countOpenedInFolderSortedBefore(@Param("folderId") int folderId, @Param("userId") int userId,
+                                         @Param("fileName") String fileName);
+
+    /**
      * How many files in a folder sort before this name: the file's position in the explorer's
      * listing of that folder, which is ordered by {@code fileName} ascending. The comparison and the
      * sort go through the same collation on either database, and a name is unique in its folder,
@@ -428,6 +528,38 @@ public interface FileInfoRepository extends JpaRepository<FileInfo, Integer> {
                OR REPLACE(f.searchDescription, ' ', '') LIKE CONCAT('%', :term, '%') ESCAPE '\\')
             """)
     Page<FileInfo> searchFilesUnderReadable(@Param("id") Integer id, @Param("term") String term,
+                                            @Param("pathPrefix") String pathPrefix, @Param("userId") int userId,
+                                            @Param("apiKeyId") int apiKeyId, Pageable pageable);
+
+    /** {@link #searchFilesUnderReadable} for a person some single files were given to as well ({@link #searchReadableOrOpened}). */
+    @Query(value = """
+            SELECT f FROM FileInfo f
+            JOIN FETCH f.folder d
+            WHERE d.path LIKE CONCAT(:pathPrefix, '%')
+              AND f.searchHidden = false
+              AND f.id IN (SELECT r.id FROM FileInfo r JOIN r.folder rf, GrantedFolderPath gr
+                           WHERE gr.userId = :userId AND gr.apiKeyId = :apiKeyId AND rf.path LIKE CONCAT(gr.path, '%') AND LOCATE(gr.classKey, rf.classPath) > 0
+                           UNION
+                           SELECT o.fileId FROM OpenedFile o WHERE o.userId = :userId)
+              AND ((:id IS NOT NULL AND f.id = :id)
+               OR REPLACE(f.searchName, ' ', '') LIKE CONCAT('%', :term, '%') ESCAPE '\\'
+               OR REPLACE(f.searchDescription, ' ', '') LIKE CONCAT('%', :term, '%') ESCAPE '\\')
+            ORDER BY CASE WHEN :id IS NOT NULL AND f.id = :id THEN 0 ELSE 1 END ASC
+            """,
+            countQuery = """
+            SELECT COUNT(f) FROM FileInfo f
+            JOIN f.folder d
+            WHERE d.path LIKE CONCAT(:pathPrefix, '%')
+              AND f.searchHidden = false
+              AND f.id IN (SELECT r.id FROM FileInfo r JOIN r.folder rf, GrantedFolderPath gr
+                           WHERE gr.userId = :userId AND gr.apiKeyId = :apiKeyId AND rf.path LIKE CONCAT(gr.path, '%') AND LOCATE(gr.classKey, rf.classPath) > 0
+                           UNION
+                           SELECT o.fileId FROM OpenedFile o WHERE o.userId = :userId)
+              AND ((:id IS NOT NULL AND f.id = :id)
+               OR REPLACE(f.searchName, ' ', '') LIKE CONCAT('%', :term, '%') ESCAPE '\\'
+               OR REPLACE(f.searchDescription, ' ', '') LIKE CONCAT('%', :term, '%') ESCAPE '\\')
+            """)
+    Page<FileInfo> searchFilesUnderReadableOrOpened(@Param("id") Integer id, @Param("term") String term,
                                             @Param("pathPrefix") String pathPrefix, @Param("userId") int userId,
                                             @Param("apiKeyId") int apiKeyId, Pageable pageable);
 
