@@ -31,7 +31,8 @@ public class ContentExtractionService {
 
     /** Everything the status page shows above its list. */
     public record Overview(ContentWorker.Status worker, boolean searchEnabled, boolean backfill, boolean ocrEnabled,
-                           List<FileContentRepository.Count> counts, long unqueued, Optional<Instant> oldestPending) {
+                           List<FileContentRepository.Count> counts, long unqueued, Optional<Instant> oldestPending,
+                           long toIndex) {
     }
 
     /** A page of failures. */
@@ -59,7 +60,8 @@ public class ContentExtractionService {
     @Transactional(readOnly = true)
     public Overview overview() {
         return new Overview(worker.status(), properties.enabled(), properties.extraction().backfill(),
-                properties.extraction().ocrEnabled(), repository.counts(), repository.unqueued(), repository.oldestPending());
+                properties.extraction().ocrEnabled(), repository.counts(), repository.unqueued(), repository.oldestPending(),
+                repository.toIndex(ContentIndexer.VERSION));
     }
 
     @Transactional(readOnly = true)

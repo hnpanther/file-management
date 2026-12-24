@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl"
+      xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+    <th:block th:replace="~{fragments.html :: head-assets}"></th:block>
+    <title th:text="#{retention.pageTitle}">مدت نگهداری | سامانه مدیریت اسناد</title>
+</head>
+<!-- The disposal list (roadmap 13.5): DisposalController, over DisposalList - the files whose time is up, chosen by hand. -->
+<body>
+<div th:replace="~{navbar.html :: navbar}"></div>
+
+<main class="container-fluid app-content">
+    <header th:replace="~{settings/retention-fragments :: header('disposal')}"></header>
+
+    <section class="card" aria-labelledby="list-title">
+        <div class="card-body">
+            <h2 id="list-title" class="text-base font-semibold" th:text="#{retention.tab.disposal}">آمادهٔ امحا</h2>
+            <div th:if="${#lists.isEmpty(due)}" class="empty-state" th:text="#{retention.disposal.none}">موردی نیست.</div>
+            <form th:unless="${#lists.isEmpty(due)}" th:action="@{/settings/retention/disposal}" method="post" id="disposalForm">
+                <div class="overflow-x-auto">
+                    <table class="table table-compact" id="disposal-list">
+                        <thead>
+                        <tr>
+                            <th><span class="sr-only" th:text="#{retention.disposal.choose}">انتخاب</span></th>
+                            <th th:text="#{field.fileTitle}">فایل</th>
+                            <th th:text="#{retention.disposal.rule}">قانون</th>
+                            <th th:text="#{retention.disposal.until}">پایان مدت</th>
+                            <th th:text="#{trash.column.size}">حجم</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <tr th:each="d : ${due}">
+                            <td><input type="checkbox" name="fileId" th:value="${d.fileInfoId()}" th:attr="aria-label=${d.fileName()}"></td>
+                            <td>
+                                <a class="technical" th:href="@{/files/file-info/{id}(id=${d.fileInfoId()})}" th:text="${d.fileName()}"></a>
+                                <div class="text-sm text-ink-500" th:text="${d.folderTitle()}"></div>
+                            </td>
+                            <td th:text="${d.rule()}"></td>
+                            <td class="technical" dir="ltr" th:text="${@jalali.format(d.keptUntil())}"></td>
+                            <td class="technical" dir="ltr" th:text="${@reportFormat.bytes(d.bytes())}"></td>
+                        </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <button sec:authorize="hasAuthority('DISPOSE_FILES') || hasAuthority('ADMIN')" type="submit" class="btn btn-danger mt-3"
+                        th:attr="data-confirm=#{retention.disposal.confirm}">
+                    <i class="bi bi-trash" aria-hidden="true"></i>
+                    <span th:text="#{retention.disposal.dispose}">فرستادن انتخاب‌شده‌ها به سطل زباله</span>
+                </button>
+            </form>
+            <div class="mt-4 flex gap-2" th:if="${page > 0 or more}">
+                <a th:if="${page > 0}" class="btn btn-outline-secondary btn-sm" th:href="@{/settings/retention/disposal(page=${page - 1})}"
+                   th:text="#{retention.disposal.previous}">قبلی</a>
+                <a th:if="${more}" class="btn btn-outline-secondary btn-sm" th:href="@{/settings/retention/disposal(page=${page + 1})}"
+                   th:text="#{retention.disposal.next}">بعدی</a>
+            </div>
+        </div>
+    </section>
+</main>
+
+<th:block th:replace="~{fragments.html :: scripts}"></th:block>
+</body>
+</html>

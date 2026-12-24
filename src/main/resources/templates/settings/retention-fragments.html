@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl" xmlns="http://www.w3.org/1999/xhtml" xmlns:th="http://www.thymeleaf.org">
+<body>
+<!-- The heading, the three pages' tabs and what the last request said (roadmap 13.5); "tab" is the page's own. -->
+<header th:fragment="header(tab)">
+    <div class="page-header">
+        <div>
+            <div class="page-kicker" th:text="#{uploadPolicy.kicker}">تنظیمات</div>
+            <h1 th:text="#{retention.heading}">مدت نگهداری و منع حذف</h1>
+            <p class="page-description" th:text="#{'retention.description.' + ${tab}}">توضیح</p>
+        </div>
+    </div>
+    <nav class="mb-5 flex flex-wrap gap-2" id="retention-tabs" th:attr="aria-label=#{retention.heading}">
+        <a th:each="t : ${ {'rules', 'holds', 'disposal'} }"
+           th:href="${t == 'rules'} ? @{/settings/retention} : @{/settings/retention/{t}(t=${t})}"
+           class="btn btn-sm" th:classappend="${t == tab} ? 'btn-primary' : 'btn-outline-secondary'"
+           th:attr="aria-current=${t == tab ? 'page' : null}" th:text="#{'retention.tab.' + ${t}}">بخش</a>
+    </nav>
+    <div th:if="${saved != null}" class="alert alert-success mb-5" role="status" id="success_message" th:text="${saved}"></div>
+    <div th:if="${refused != null}" class="alert alert-warning mb-5" role="alert" id="warning_message" th:text="${refused}"></div>
+</header>
+</body>
+</html>

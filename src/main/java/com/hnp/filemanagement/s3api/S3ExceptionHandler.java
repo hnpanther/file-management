@@ -1,6 +1,8 @@
 package com.hnp.filemanagement.s3api;
 
+import com.hnp.filemanagement.file.domain.FileLockedException;
 import com.hnp.filemanagement.file.domain.UploadSpaceException;
+import com.hnp.filemanagement.retention.RetainedException;
 import com.hnp.filemanagement.shared.exception.BusinessException;
 import com.hnp.filemanagement.shared.exception.DuplicateResourceException;
 import com.hnp.filemanagement.shared.exception.InvalidDataException;
@@ -88,6 +90,18 @@ public class S3ExceptionHandler {
     @ExceptionHandler(AccessDeniedException.class)
     ResponseEntity<String> denied(AccessDeniedException e, HttpServletRequest request) {
         return answer(S3Errors.Error.ACCESS_DENIED, e.getMessage(), request);
+    }
+
+    /** On hold, or still to be kept (roadmap 13.5): what S3 answers for an object under a lock. */
+    @ExceptionHandler(RetainedException.class)
+    ResponseEntity<String> retained(RetainedException e, HttpServletRequest request) {
+        return answer(S3Errors.Error.ACCESS_DENIED, e.getMessage(), request);
+    }
+
+    /** Checked out by somebody else (roadmap 13.4, issue 149): a {@code 409}, which the SDKs do not send again by themselves. */
+    @ExceptionHandler(FileLockedException.class)
+    ResponseEntity<String> checkedOut(FileLockedException e, HttpServletRequest request) {
+        return answer(S3Errors.Error.FILE_CHECKED_OUT, e.getMessage(), request);
     }
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)

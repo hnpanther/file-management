@@ -2,6 +2,8 @@ package com.hnp.filemanagement.trash.web;
 
 import com.hnp.filemanagement.folder.domain.QuotaExceededException;
 import com.hnp.filemanagement.identity.security.UserDetailsImpl;
+import com.hnp.filemanagement.retention.RetainedException;
+import com.hnp.filemanagement.shared.exception.DependencyResourceException;
 import com.hnp.filemanagement.shared.exception.InvalidDataException;
 import com.hnp.filemanagement.shared.exception.ResourceNotFoundException;
 import com.hnp.filemanagement.shared.web.GlobalGeneralLogging;
@@ -126,7 +128,7 @@ public class TrashController {
                     : messages.get("trash.restoredRevision", restored.name(), restored.version()));
             redirect.addFlashAttribute("restoredFolderId", restored.folderId());
             return "redirect:/files/trash";
-        } catch (InvalidDataException | QuotaExceededException e) {
+        } catch (InvalidDataException | QuotaExceededException | RetainedException e) {
             globalGeneralLogging.detail(e.getClass().getSimpleName() + ":" + e.getMessage());
             redirect.addFlashAttribute("refused", refusal(e));
             redirect.addFlashAttribute("folderId", folderId);
@@ -152,6 +154,9 @@ public class TrashController {
         } catch (ResourceNotFoundException | AccessDeniedException e) {
             globalGeneralLogging.detail(e.getClass().getSimpleName() + ":" + e.getMessage());
             redirect.addFlashAttribute("refused", messages.get("trash.notFound"));
+        } catch (DependencyResourceException e) {
+            globalGeneralLogging.detail("DependencyResourceException:" + e.getMessage());
+            redirect.addFlashAttribute("refused", messages.get("trash.purge.kept"));
         }
         return "redirect:/files/trash";
     }
@@ -170,6 +175,7 @@ public class TrashController {
         int principalId = userDetails.getId();
         int purged = 0;
         int failed = 0;
+        int kept = 0;
         // Each in a transaction of its own: one that fails - restored meanwhile - is not the others' failure.
         for (Integer id : listing.idsDeletedBefore(principalId, cutoff(olderThan), PURGE_OLDER_LIMIT)) {
             try {
@@ -177,10 +183,15 @@ public class TrashController {
                 purged++;
             } catch (ResourceNotFoundException | AccessDeniedException e) {
                 failed++;
+            } catch (DependencyResourceException e) {
+                globalGeneralLogging.detail("DependencyResourceException:" + e.getMessage());
+                kept++;
             }
         }
         redirect.addFlashAttribute("saved", messages.get("trash.purgedOlder", purged, olderThan));
-        if (failed > 0) {
+        if (kept > 0) {
+            redirect.addFlashAttribute("refused", messages.get("trash.purgedOlder.kept", kept));
+        } else if (failed > 0) {
             redirect.addFlashAttribute("refused", messages.get("trash.purgedOlder.skipped", failed));
         }
         return "redirect:/files/trash";
@@ -191,12 +202,6 @@ public class TrashController {
     }
 
     private String refusal(RuntimeException e) {
-        if (e instanceof InvalidDataException invalid && invalid.getMessageCode().isPresent()) {
-            return messages.get(invalid.getMessageCode().get(), invalid.getMessageArguments());
-        }
-        if (e instanceof QuotaExceededException) {
-            return messages.get("trash.restore.quota");
-        }
-        return messages.get("trash.restore.refused");
+        return messages.refusal(e, e instanceof QuotaExceededException ? "trash.restore.quota" : "trash.restore.refused");
     }
 }

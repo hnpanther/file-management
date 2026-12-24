@@ -767,9 +767,10 @@ containers.
 > chain of its own so a probe gets a status rather than `302 /login`. `deployment.md` now points
 > operators at readiness instead of at `GET /login`.
 >
-> **Still open: metrics.** There is no Micrometer registry and nothing is timed, so "how long
-> does an upload take" still has no answer. That belongs with the storage port (Phase 2), which
-> is what would be worth instrumenting.
+> **Fixed: metrics** (2026-12-24, roadmap 13.8). `/actuator/prometheus`, behind a token of its own: every request timed by its
+> route, the storage port by operation and backend (`TimedBlobStore`), uploads and downloads by channel, the reading queue, the
+> disks; and alerts of the application's own ([monitoring.md](monitoring.md)). The database and the storage have been part of
+> readiness since issue 104.
 
 `spring-boot-starter-actuator` is not a dependency. `/api/v1/files/health-test` returns a hardcoded
 string, requires authentication, and checks nothing — not the database, not the filesystem. There is
@@ -2142,6 +2143,10 @@ root, which only ADMIN and an unrestricted reader hold); a test that a `WRITE` g
 rename what is inside it and not the folder. Not changed when found: it changes what grantees can do
 today, so it is a decision, taken with roadmap 9.10.
 
+> **Fixed** (2026-12-24), decided by the owner: `FolderAccessService.requireChangeAccess`, on the parent; the explorer
+> offers rename, move and delete by the same rule (`changeable`), where it offered them to people who would be refused.
+> A person who renamed the folder they were granted now asks whoever may write above it.
+
 ### 112. Every listing of folders reads a whole level, or the whole tree — **S2**
 
 Files are paged wherever they are listed; folders are not. A level of folders is loaded whole, filtered
@@ -2613,3 +2618,16 @@ Found by `LargeFileScaleTest`. **Fixed** (2026-12-23): a completion at work for 
 `filemanagement.s3-api.multipart.keep-alive-seconds` (10) begins its answer and sends a line feed that often, as S3 does; a
 refusal after that is an `<Error>` in the `200` (`S3KeepAlive`). `S3KeepAliveTest`. What stays: any other upload is answered
 once its file is stored, so its client and the proxy wait that long ([deployment.md](deployment.md#large-uploads)).
+
+## Found while adding retention and monitoring (2026-12-24)
+
+### 149. A file checked out by somebody else answers 500 on the S3 surface — **S3**
+
+`PUT` and `DELETE` through S3 of a file another person has checked out (13.4) are refused, as they should be, but as `500
+InternalError`: neither `s3api/S3ExceptionHandler` nor `S3Controller.deleteOne` knows `FileLockedException`, so it falls to their last
+handler. Nothing is stored or deleted. The client reads a failure of the server and sends it again - the SDKs, by themselves - and
+each try writes a stack trace to the log. It also counts as a failed request for the error-rate alert (13.8).
+
+**Fixed** (2026-12-24), as the owner chose: `409 FileCheckedOut`, a code of this server's own, in both places, and the same for a
+multipart completion, whose parts are kept for another try. `AccessDenied` would have said that the key may not write there, which is
+not so. `S3ApiTest.aCheckedOutFile`.

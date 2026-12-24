@@ -9,7 +9,7 @@ import java.util.Locale;
 /**
  * The text of a file as its search compares it (roadmap 11): folded as {@link SearchKey} folds a
  * name - compatibility decomposition, the marks and format characters dropped (the half-space among
- * them, so {@code می‌روم} is {@code میروم}), every digit to ASCII, Arabic yeh and kaf to Persian, upper
+ * them, so {@code می‌روم} is {@code میروم}), every digit to ASCII, the Arabic letters to Persian, upper
  * case - and then reduced to its words: every character that is neither a letter nor a digit becomes
  * a space. So {@code PMP-1201} is two words, {@code PMP 1201}, on the page and in a query alike, and
  * PostgreSQL's parser, whatever the database's locale, meets only letters, digits and single spaces.
@@ -20,8 +20,6 @@ import java.util.Locale;
  * {@link SearchKey#of} makes of it - {@code ContentFoldingTest} holds the two to that.
  */
 public final class ContentFolding {
-
-    private static final int ARABIC_TATWEEL = 0x0640;
 
     private ContentFolding() {
     }
@@ -79,10 +77,10 @@ public final class ContentFolding {
                     pendingSpace = folded.length() > 0;
                     continue;
                 }
-                if (isDropped(part)) {
+                if (SearchKey.isDropped(part)) {
                     continue;
                 }
-                int mappedPart = mapped(part);
+                int mappedPart = SearchKey.mapped(part);
                 if (!Character.isLetterOrDigit(mappedPart)) {
                     pendingSpace = folded.length() > 0;
                     continue;
@@ -109,25 +107,5 @@ public final class ContentFolding {
         }
         folded.append(c);
         return origin;
-    }
-
-    /** What {@link SearchKey} drops: marks, format characters (the half-space), controls, the tatweel. */
-    private static boolean isDropped(int codePoint) {
-        return switch (Character.getType(codePoint)) {
-            case Character.NON_SPACING_MARK, Character.ENCLOSING_MARK, Character.FORMAT, Character.CONTROL -> true;
-            default -> codePoint == ARABIC_TATWEEL;
-        };
-    }
-
-    /** What {@link SearchKey} maps: every digit to ASCII, Arabic yeh, alef maksura and kaf to Persian. */
-    private static int mapped(int codePoint) {
-        if (Character.getType(codePoint) == Character.DECIMAL_DIGIT_NUMBER) {
-            return '0' + Character.digit(codePoint, 10);
-        }
-        return switch (codePoint) {
-            case 0x064A, 0x0649 -> 0x06CC;
-            case 0x0643 -> 0x06A9;
-            default -> codePoint;
-        };
     }
 }

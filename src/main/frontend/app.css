@@ -169,6 +169,9 @@
     }
     .table { @apply w-full min-w-[46rem] border-collapse text-sm; }
     .table-sm { @apply min-w-0 text-xs; }
+    /* Four or five short columns: they fit beside the menu, and scroll only on a phone. */
+    .table-compact { @apply min-w-[36rem]; }
+    .table-compact .badge { @apply whitespace-nowrap; }
     .table-sm th,
     .table-sm td { @apply px-2.5 py-2; }
     .table th,
@@ -996,6 +999,8 @@
     .content-result-folder { @apply inline-flex items-center gap-1; }
     .content-result-pages  { @apply m-0 flex list-none flex-col gap-2 p-0 ps-6; }
     .content-result-where  { @apply mb-1 flex flex-wrap items-center gap-2 text-sm; }
+    .content-did-you-mean  { @apply mb-4 text-sm text-ink-700; }
+    .content-did-you-mean a { @apply font-semibold text-brand-700 underline underline-offset-4; }
     .content-snippet       { @apply m-0 text-sm leading-7 text-ink-700; overflow-wrap: anywhere; }
     .content-snippet mark  { @apply rounded bg-amber-100 px-0.5 font-semibold text-ink-900; }
     .content-search-term   { @apply sm:col-span-1 xl:col-span-2; }

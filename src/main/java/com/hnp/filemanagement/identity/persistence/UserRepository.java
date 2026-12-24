@@ -135,6 +135,15 @@ public interface UserRepository extends JpaRepository<User, Integer> {
     List<Integer> findActiveUserIdsWithPermission(@Param("permission") com.hnp.filemanagement.identity.domain.PermissionEnum permission,
                                                   @Param("adminRole") String adminRole);
 
+    /** Everybody who may do this, the administrators too: who is told of what the application watches (roadmap 13.8). */
+    @Query("""
+            SELECT DISTINCT u.id FROM User u JOIN u.roles r JOIN r.permissions p
+            WHERE u.enabled = 1 AND (p.permissionName = :permission
+              OR p.permissionName = com.hnp.filemanagement.identity.domain.PermissionEnum.ADMIN)
+            ORDER BY u.id ASC
+            """)
+    List<Integer> findActiveUserIdsWithPermissionOrAdmin(@Param("permission") com.hnp.filemanagement.identity.domain.PermissionEnum permission);
+
     /** Whether {@code userId} holds {@code permission} or the ADMIN role/authority. */
     @Query("""
             SELECT COUNT(DISTINCT u.id) > 0 FROM User u

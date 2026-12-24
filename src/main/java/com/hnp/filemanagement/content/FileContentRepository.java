@@ -14,6 +14,7 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.UnaryOperator;
 
 /**
  * The queue and the outcome of reading contents (V3.12): {@code file_content} and its
@@ -293,7 +294,8 @@ public class FileContentRepository {
                 UPDATE file_content
                 SET state = :state, lane = :lane, detected_type = :detectedType, reason = :reason, partial = :partial,
                     pages = :pages, ocr_pages = :ocrPages, characters = :characters, read_at = :now,
-                    lease_until = NULL, attempts = CASE WHEN :state = 'FAILED' THEN attempts + 1 ELSE attempts END
+                    lease_until = NULL, attempts = CASE WHEN :state = 'FAILED' THEN attempts + 1 ELSE attempts END,
+                    indexed = 0
                 WHERE file_details_id = :id AND state = 'READING'""",
                 new MapSqlParameterSource()
                         .addValue("id", fileDetailsId)
@@ -328,12 +330,62 @@ public class FileContentRepository {
         return true;
     }
 
+    // ------------------------------------------------------------------ what ContentIndexer does with a reading
+
+    /** The next revision whose pages were last worked through by an earlier version, locked till the transaction ends. */
+    Optional<Integer> claimToIndex(int version) {
+        return jdbc.queryForList("""
+                SELECT file_details_id FROM file_content
+                WHERE state = 'DONE' AND indexed < :version
+                ORDER BY indexed, file_details_id DESC
+                LIMIT 1
+                FOR UPDATE SKIP LOCKED""", new MapSqlParameterSource("version", version), Integer.class).stream().findFirst();
+    }
+
+    /** How many revisions wait to be worked through by this version. */
+    long toIndex(int version) {
+        return jdbc.queryForObject("SELECT count(*) FROM file_content WHERE state = 'DONE' AND indexed < :version",
+                new MapSqlParameterSource("version", version), Long.class);
+    }
+
+    /**
+     * What a search compares of each page written again from its text, where {@code fold} makes something else of it
+     * now - one page at a time in memory.
+     */
+    void foldAgain(int fileDetailsId, UnaryOperator<String> fold) {
+        record Key(int page, int part) {
+        }
+        List<Key> keys = jdbc.query("SELECT page_number, part FROM file_content_page WHERE file_details_id = :id ORDER BY page_number, part",
+                new MapSqlParameterSource("id", fileDetailsId), (rs, n) -> new Key(rs.getInt(1), rs.getInt(2)));
+        for (Key key : keys) {
+            MapSqlParameterSource page = new MapSqlParameterSource().addValue("id", fileDetailsId)
+                    .addValue("page", key.page()).addValue("part", key.part());
+            String text = jdbc.queryForObject("""
+                    SELECT text FROM file_content_page
+                    WHERE file_details_id = :id AND page_number = :page AND part = :part""", page, String.class);
+            jdbc.update("""
+                    UPDATE file_content_page SET search_text = :folded
+                    WHERE file_details_id = :id AND page_number = :page AND part = :part AND search_text <> :folded""",
+                    page.addValue("folded", fold.apply(text)));
+        }
+    }
+
+    void indexed(int fileDetailsId, int version) {
+        jdbc.update("UPDATE file_content SET indexed = :version WHERE file_details_id = :id",
+                new MapSqlParameterSource().addValue("id", fileDetailsId).addValue("version", version));
+    }
+
     /** Every revision's state, by lane and priority - the status page's table. */
     public List<Count> counts() {
         return jdbc.query("""
                 SELECT state, coalesce(lane, '') AS lane, priority, count(*) AS n
                 FROM file_content GROUP BY state, lane, priority ORDER BY state, lane, priority""",
                 (rs, n) -> new Count(rs.getString("state"), rs.getString("lane"), rs.getInt("priority"), rs.getLong("n")));
+    }
+
+    /** How many readings wait, off the queue's own index: asked each minute by the monitoring. */
+    public long pending() {
+        return jdbc.getJdbcTemplate().queryForObject("SELECT count(*) FROM file_content WHERE state = 'PENDING'", Long.class);
     }
 
     /** How many revisions have no row yet - what the backfill has still to queue. */

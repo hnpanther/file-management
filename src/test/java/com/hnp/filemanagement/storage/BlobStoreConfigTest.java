@@ -1,6 +1,8 @@
 package com.hnp.filemanagement.storage;
 
 import com.hnp.filemanagement.shared.config.FileManagementProperties;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -25,16 +27,19 @@ class BlobStoreConfigTest {
     private ApplicationContextRunner runner() {
         return new ApplicationContextRunner()
                 .withBean(FileManagementProperties.class, () -> FileManagementProperties.defaults(root.toString()))
+                .withBean(MeterRegistry.class, SimpleMeterRegistry::new)
                 .withUserConfiguration(BlobStoreConfig.class);
     }
 
     @Test
     @DisplayName("with nothing set, and with filesystem, the files are on the filesystem")
     void theFilesystemByDefault() {
-        runner().run(context -> assertThat(context).hasSingleBean(BlobStore.class)
-                .getBean(BlobStore.class).isInstanceOf(FilesystemBlobStore.class));
+        runner().run(context -> {
+            assertThat(context).hasSingleBean(BlobStore.class);
+            assertThat(StoreBehind.of(context.getBean(BlobStore.class))).isInstanceOf(FilesystemBlobStore.class);
+        });
         runner().withPropertyValues("filemanagement.storage.backend=filesystem")
-                .run(context -> assertThat(context).getBean(BlobStore.class).isInstanceOf(FilesystemBlobStore.class));
+                .run(context -> assertThat(StoreBehind.of(context.getBean(BlobStore.class))).isInstanceOf(FilesystemBlobStore.class));
     }
 
     @Test
@@ -73,6 +78,7 @@ class BlobStoreConfigTest {
     void anUnreachableStoreStops() {
         // Bound from the properties, as the application binds them: the store's settings are the point.
         new ApplicationContextRunner()
+                .withBean(MeterRegistry.class, SimpleMeterRegistry::new)
                 .withUserConfiguration(BoundProperties.class, BlobStoreConfig.class)
                 .withPropertyValues("filemanagement.base-dir=" + root,
                         "filemanagement.storage.backend=s3",

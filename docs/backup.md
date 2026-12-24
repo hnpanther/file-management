@@ -532,6 +532,8 @@ Confirm that sampled `storage_key` files exist under the restored storage root (
 - **Remote S3 retention:** expire old `SET-ID.tar` and `SET-ID.tar.sha256` pairs together, or manage retention with bucket lifecycle rules and Object Lock.
 - **Monthly restore drills:** run [§7](#restore) into an empty drill target at least once a month and before every major upgrade. A backup that has never been restored is unverified.
 
+- **Be told when one is missed:** set `FILEMANAGEMENT_MONITORING_BACKUP_DIRECTORY` to `DEST`, and the application tells its administrators when the newest completed set is older than 26 hours ([monitoring.md](monitoring.md#the-backup)). Its account needs to read `DEST`, never to write there.
+
 <a id="debug"></a>
 
 ## 9. Debug a failed run

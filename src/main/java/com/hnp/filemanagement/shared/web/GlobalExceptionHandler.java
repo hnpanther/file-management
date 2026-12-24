@@ -2,10 +2,12 @@ package com.hnp.filemanagement.shared.web;
 
 import com.hnp.filemanagement.file.domain.UploadSpaceException;
 import com.hnp.filemanagement.file.domain.FileLockedException;
+import com.hnp.filemanagement.retention.RetainedException;
 import com.hnp.filemanagement.shared.exception.BusinessException;
 import com.hnp.filemanagement.shared.exception.DependencyResourceException;
 import com.hnp.filemanagement.shared.exception.DuplicateResourceException;
 import com.hnp.filemanagement.shared.exception.InvalidDataException;
+import com.hnp.filemanagement.shared.exception.LocalizedRefusal;
 import com.hnp.filemanagement.shared.exception.PreconditionFailedException;
 import com.hnp.filemanagement.shared.exception.ResourceNotFoundException;
 import com.hnp.filemanagement.shared.exception.StorageUnavailableException;
@@ -84,7 +86,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler({ResourceNotFoundException.class, DuplicateResourceException.class,
             DependencyResourceException.class, BusinessException.class, InvalidDataException.class,
-            PreconditionFailedException.class, FileLockedException.class})
+            PreconditionFailedException.class, FileLockedException.class, RetainedException.class})
     public Object domainException(RuntimeException e, @AuthenticationPrincipal UserDetailsImpl principal,
                                   HttpServletRequest request) {
 
@@ -94,13 +96,8 @@ public class GlobalExceptionHandler {
         // A domain message names what the caller got wrong, so it is safe and useful to return -
         // in the page's language when the exception carries a message code and a page asked.
         String detail;
-        if (e instanceof InvalidDataException invalid && invalid.getMessageCode().isPresent()
-                && !isMachineApi(request)) {
-            detail = messageSource.getMessage(invalid.getMessageCode().get(), invalid.getMessageArguments(),
-                    LocaleContextHolder.getLocale());
-        } else if (e instanceof FileLockedException locked && locked.getMessageCode().isPresent()
-                && !isMachineApi(request)) {
-            detail = messageSource.getMessage(locked.getMessageCode().get(), locked.getMessageArguments(),
+        if (e instanceof LocalizedRefusal refusal && refusal.getMessageCode().isPresent() && !isMachineApi(request)) {
+            detail = messageSource.getMessage(refusal.getMessageCode().get(), refusal.getMessageArguments(),
                     LocaleContextHolder.getLocale());
         } else {
             detail = e.getMessage();

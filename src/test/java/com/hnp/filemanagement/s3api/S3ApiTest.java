@@ -203,6 +203,61 @@ class S3ApiTest extends DatabaseSupport {
     }
 
     @Test
+    @DisplayName("what a retention rule or a legal hold keeps is AccessDenied to a delete, alone and in a list; a new version is still taken")
+    void aKeptObject() {
+        S3Client s3 = client(key(false, true, false, "WRITE"));
+        s3.putObject(r -> r.bucket(bucket).key(keyInChain("kept.pdf")), RequestBody.fromBytes(pdf(300, 41)));
+        int rule = jdbc.queryForObject("""
+                INSERT INTO retention_rule (title, folder_id, keep_months, created_at, created_by) VALUES ('kept', ?, 12, now(), ?)
+                RETURNING id""", Integer.class, chain.tag().getId(), ownerId);
+        try {
+            assertThat(code(() -> s3.deleteObject(r -> r.bucket(bucket).key(keyInChain("kept.pdf"))))).isEqualTo(403);
+            var outcome = s3.deleteObjects(r -> r.bucket(bucket).delete(d -> d.objects(o -> o.key(keyInChain("kept.pdf")))));
+            assertThat(outcome.errors()).singleElement().satisfies(e -> assertThat(e.code()).isEqualTo("AccessDenied"));
+            s3.putObject(r -> r.bucket(bucket).key(keyInChain("kept.pdf")), RequestBody.fromBytes(pdf(300, 42)));
+            assertThat(s3.headObject(r -> r.bucket(bucket).key(keyInChain("kept.pdf"))).contentLength()).isEqualTo(300);
+        } finally {
+            jdbc.update("DELETE FROM retention_rule WHERE id = ?", rule);
+        }
+        s3.deleteObject(r -> r.bucket(bucket).key(keyInChain("kept.pdf")));
+    }
+
+    @Test
+    @DisplayName("a file somebody else has checked out is a 409 to a PUT, a DELETE and a completed upload, and can be read; checked in, all go on")
+    void aCheckedOutFile() {
+        S3Client s3 = client(key(false, true, false, "WRITE"));
+        String key = keyInChain("held.pdf");
+        s3.putObject(r -> r.bucket(bucket).key(key), RequestBody.fromBytes(pdf(300, 51)));
+        String uploadId = s3.createMultipartUpload(r -> r.bucket(bucket).key(key)).uploadId();
+        String tag = s3.uploadPart(r -> r.bucket(bucket).key(key).uploadId(uploadId).partNumber(1), RequestBody.fromBytes(pdf(400, 52))).eTag();
+        Runnable put = () -> s3.putObject(r -> r.bucket(bucket).key(key), RequestBody.fromBytes(pdf(500, 53)));
+        Runnable delete = () -> s3.deleteObject(r -> r.bucket(bucket).key(key));
+        Runnable complete = () -> s3.completeMultipartUpload(r -> r.bucket(bucket).key(key).uploadId(uploadId)
+                .multipartUpload(m -> m.parts(p -> p.partNumber(1).eTag(tag))));
+
+        int somebody = userRepository.save(TestData.user()).getId();
+        jdbc.update("""
+                UPDATE file_info SET checked_out_by = ?, checked_out_at = now(), checked_out_expires_at = now() + interval '1 hour',
+                       lock_token = gen_random_uuid()::text
+                WHERE folder_id = ? AND file_name = 'held'""", somebody, chain.tag().getId());
+        for (Runnable refused : List.of(put, delete, complete)) {
+            assertThat(code(refused)).isEqualTo(409);
+            assertThat(errorCode(null, refused)).isEqualTo("FileCheckedOut");
+        }
+        assertThat(s3.deleteObjects(r -> r.bucket(bucket).delete(d -> d.objects(o -> o.key(key)))).errors()).singleElement()
+                .satisfies(e -> assertThat(e.code()).isEqualTo("FileCheckedOut"));
+        assertThat(s3.getObjectAsBytes(r -> r.bucket(bucket).key(key)).asByteArray()).as("nothing stored, nothing deleted").isEqualTo(pdf(300, 51));
+
+        jdbc.update("""
+                UPDATE file_info SET checked_out_by = NULL, checked_out_at = NULL, checked_out_expires_at = NULL, lock_token = NULL
+                WHERE checked_out_by = ?""", somebody);
+        complete.run();
+        assertThat(s3.getObjectAsBytes(r -> r.bucket(bucket).key(key)).asByteArray()).as("its parts were kept").isEqualTo(pdf(400, 52));
+        put.run();
+        delete.run();
+    }
+
+    @Test
     @DisplayName("a READ grant reads and cannot write; a key without a grant sees no bucket")
     void grants() {
         S3Client writer = client(key(false, false, false, "WRITE"));

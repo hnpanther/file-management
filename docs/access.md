@@ -105,8 +105,9 @@ A request made with an API key **runs as the key's creator** for the record - `a
 
 * **`READ`** - see the folder, list it, open and download its files, find them in every search and report, make a
   share link to a revision.
-* **`WRITE`** - everything `READ` allows, and change things: upload, add versions, move, rename, delete, describe
-  (metadata), make folders. **`WRITE` always includes `READ`**; "write but not read" cannot be expressed.
+* **`WRITE`** - everything `READ` allows, and change what is in the folder: upload, add versions, move, rename, delete,
+  describe (metadata), make folders. The granted folder's own name and place are its parent's: renaming, moving or
+  deleting it takes `WRITE` there. **`WRITE` always includes `READ`**; "write but not read" cannot be expressed.
 
 ### Rules that hold for every grant
 
@@ -220,12 +221,17 @@ union.
 | Delete a file or a revision | `REST_DELETE_FILE_INFO` / `REST_DELETE_FILE_DETAILS` / `API_DELETE_FILE_DETAILS` | `WRITE` on the file's folder |
 | Describe a file (metadata) | `EDIT_FILE_METADATA` / `API_SET_METADATA` | `WRITE` (read it: `READ`) |
 | Make a folder | `REST_CREATE_FOLDER` (S3: the key may create folders) | `WRITE` on the parent; the parent's class may refuse the name |
-| Rename a folder | `REST_RENAME_FOLDER` | `WRITE` on the folder; the parent's class may refuse the new name |
+| Rename a folder | `REST_RENAME_FOLDER` | `WRITE` on its parent, as for a move or a delete (issue 111); the parent's class may refuse the new name |
 | Move a folder | `REST_MOVE_FOLDER` | `WRITE` on its old and new parent; the new parent's class may refuse it |
 | Delete an empty folder / a folder with everything | `REST_DELETE_FOLDER` / `REST_DELETE_FOLDER_TREE` | `WRITE` on its parent |
 | Describe a folder | `EDIT_FOLDER_METADATA` / `API_SET_METADATA` | `WRITE` on the folder |
 | Switch a folder's content reading | `SET_FOLDER_CONTENT_READING` | `WRITE` on the folder |
 | Set a folder's class, apply the rules below it | `SET_FOLDER_CLASS` | `WRITE` on the folder |
+| See the retention rules, the holds, the files due (13.5) | `RETENTION_PAGE` | the disposal list: files of readable folders |
+| Make, change, remove a retention rule | `MANAGE_RETENTION_RULES` | `READ` on the folder it names |
+| Place and release a legal hold, name a folder or a file in it | `MANAGE_LEGAL_HOLDS` | `READ` on what is named |
+| Send files whose time is up to the recycle bin | `DISPOSE_FILES` | `WRITE` on each file's folder, as any delete |
+| See what is watched, and be told of every alert (13.8) | `MONITORING_PAGE` | - (administration, not files) |
 | Make a share link | `CREATE_SHARE_LINK` | `READ` on the revision's folder |
 | Define classes; edit roles, their grants and class grants; users; keys | the settings permissions | - (administration, not files) |
 | See, make, change, delete webhooks (2.19.0) | `WEBHOOKS_PAGE`, `SAVE_WEBHOOK`, `DELETE_WEBHOOK` | **none** - see "Webhooks" below |
@@ -280,6 +286,27 @@ parent, id 0, path `/0/` - each deletion in a folder of its own beneath it. Noth
   follows its folder while that is in the tree (a move of it rewrites the entries). Restoring also needs write where
   it goes. **Purging** needs `PURGE_TRASH` as well.
 * What is in the bin still counts against the **quotas** above where it was deleted from, until it is purged.
+
+---
+
+## Retention and legal hold
+
+Folder access says who may delete. These say that **nobody** may, for now (roadmap 13.5, package `retention`) - not an
+administrator, not an API key, not the nightly purge:
+
+* **A rule** keeps the files of a folder and all beneath it, of the folders of a class wherever they are, or of a class beneath
+  a folder, for so many months from the day **each revision** was stored. Of several rules over a file the longest holds. When
+  the last revision's time is up nothing happens by itself: the file appears on **آمادهٔ امحا**, and somebody with
+  `DISPOSE_FILES` sends it to the recycle bin.
+* **A legal hold** names folders and files, and keeps them - whatever their age, whatever rule covers them - until it is
+  released with a reason. A folder is held with everything beneath it, now and later; a file wherever it is moved. A hold is
+  never removed from the list, only released.
+* **What is refused** (409, in words; `AccessDenied` on S3): deleting the file, the revision, or a folder above them; moving a file
+  or a folder out of a held folder, or out from under a rule that still keeps it to where none, or a shorter one, does;
+  changing a folder's class so; restoring from the bin so. Reading, downloading, new versions and renames are as before.
+* **What is in the bin already** is asked by where it was deleted from: a rule or a hold placed afterwards keeps it from
+  being purged. It can be restored.
+* **With no rule and no hold nothing changes.** Every step is in the action history.
 
 ## Webhooks: names sent out, whoever may read the folder
 
@@ -395,3 +422,6 @@ download cap, and roles/keys unreviewed within the review window.
    `requireReadAccess` / `requireWriteAccess`, which do; a new grant source leaves out folders in the bin. A new way
    to delete goes to the bin (`Trash`), never removes - only `TrashPurge` does. `TrashExclusionTest` asks it of every
    kind of grant.
+7. **Retention and legal hold** (13.5): a new way to delete, move, reclass or restore a file or a folder asks
+   `RetentionProtection` before it writes - `Trash`, `TrashPurge`, `TrashRestore`, `FileService.moveFile`, `FolderService.move`
+   and `FolderClassAssignment` do. `RetentionTest` asks it of each way; `RetentionScaleTest` measures it.

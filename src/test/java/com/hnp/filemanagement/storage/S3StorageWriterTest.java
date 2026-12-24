@@ -37,6 +37,6 @@ class S3StorageWriterTest extends StorageWriterTest {
     @Test
     @DisplayName("the cases above ran on the object store")
     void onTheObjectStore() {
-        assertThat(store).isInstanceOf(S3BlobStore.class);
+        assertThat(StoreBehind.of(store)).isInstanceOf(S3BlobStore.class);
     }
 }

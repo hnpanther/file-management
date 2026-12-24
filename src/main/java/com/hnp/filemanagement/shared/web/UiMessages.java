@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.shared.web;
 
+import com.hnp.filemanagement.shared.exception.LocalizedRefusal;
 import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.stereotype.Component;
@@ -24,6 +25,12 @@ public class UiMessages {
 
     public UiMessages(MessageSource messageSource) {
         this.messageSource = messageSource;
+    }
+
+    /** What a refusal says to a person: its own sentence when it carries one, {@code otherwise} when it does not. */
+    public String refusal(Exception refusal, String otherwise) {
+        return refusal instanceof LocalizedRefusal said && said.getMessageCode().isPresent()
+                ? get(said.getMessageCode().get(), said.getMessageArguments()) : get(otherwise);
     }
 
     /** Resolve IMS form errors without exposing exception text or submitted values. */

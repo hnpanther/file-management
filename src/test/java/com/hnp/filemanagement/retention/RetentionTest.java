@@ -1,0 +1,460 @@
+package com.hnp.filemanagement.retention;
+
+import com.hnp.filemanagement.file.domain.FileInfoDTO;
+import com.hnp.filemanagement.file.domain.FileService;
+import com.hnp.filemanagement.file.domain.FileUploadDTO;
+import com.hnp.filemanagement.folder.domain.Folder;
+import com.hnp.filemanagement.folder.domain.FolderClassAssignment;
+import com.hnp.filemanagement.folder.domain.FolderClassService;
+import com.hnp.filemanagement.folder.domain.FolderPermission;
+import com.hnp.filemanagement.folder.domain.FolderService;
+import com.hnp.filemanagement.folder.domain.FolderTreeDeleteService;
+import com.hnp.filemanagement.folder.domain.UserFolderGrant;
+import com.hnp.filemanagement.folder.persistence.FolderRepository;
+import com.hnp.filemanagement.folder.persistence.TagGroupRepository;
+import com.hnp.filemanagement.identity.domain.User;
+import com.hnp.filemanagement.identity.persistence.RoleRepository;
+import com.hnp.filemanagement.identity.persistence.UserRepository;
+import com.hnp.filemanagement.retention.RetentionRules.Draft;
+import com.hnp.filemanagement.retention.RetentionRules.Unit;
+import com.hnp.filemanagement.shared.exception.DependencyResourceException;
+import com.hnp.filemanagement.shared.exception.InvalidDataException;
+import com.hnp.filemanagement.support.BinAssert;
+import com.hnp.filemanagement.support.ClassFixture;
+import com.hnp.filemanagement.support.DatabaseSupport;
+import com.hnp.filemanagement.support.FolderFixture;
+import com.hnp.filemanagement.support.ServiceIntegrationTest;
+import com.hnp.filemanagement.support.TestData;
+import com.hnp.filemanagement.trash.TrashEntryRepository;
+import com.hnp.filemanagement.trash.TrashPurge;
+import com.hnp.filemanagement.trash.TrashRestore;
+import jakarta.persistence.EntityManager;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.test.context.TestPropertySource;
+
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/**
+ * Retention and legal hold (roadmap 13.5): what a rule or a hold keeps is not deleted by any way there is, does not get
+ * away by being moved, and is not purged from the bin when it was deleted before; what neither keeps is as it was. And
+ * the disposal list: what is due, by the longest rule, in the reader's folders - deleted only by choice.
+ */
+@ServiceIntegrationTest
+@TestPropertySource(properties = "filemanagement.folder-access.enabled=true")
+class RetentionTest extends DatabaseSupport {
+
+    @Autowired
+    private RetentionRules rules;
+    @Autowired
+    private LegalHolds holds;
+    @Autowired
+    private RetentionProtection protection;
+    @Autowired
+    private DisposalList disposal;
+    @Autowired
+    private FileService fileService;
+    @Autowired
+    private FolderService folderService;
+    @Autowired
+    private FolderTreeDeleteService folderDeleteService;
+    @Autowired
+    private FolderClassService classService;
+    @Autowired
+    private FolderClassAssignment classAssignment;
+    @Autowired
+    private TrashEntryRepository entries;
+    @Autowired
+    private TrashPurge trashPurge;
+    @Autowired
+    private TrashRestore trashRestore;
+    @Autowired
+    private FolderRepository folderRepository;
+    @Autowired
+    private TagGroupRepository tagGroupRepository;
+    @Autowired
+    private UserRepository userRepository;
+    @Autowired
+    private RoleRepository roleRepository;
+    @Autowired
+    private EntityManager entityManager;
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    private int adminId;
+    private User admin;
+    private Folder category;
+    private int records;
+    private int elsewhere;
+
+    @BeforeEach
+    void setUp() {
+        admin = TestData.user();
+        admin.getRoles().add(roleRepository.save(TestData.role("ADMIN")));
+        admin = userRepository.save(admin);
+        adminId = admin.getId();
+        FolderFixture.Chain chain = FolderFixture.chain(folderRepository, tagGroupRepository, admin);
+        category = chain.category();
+        records = chain.tagId();
+        elsewhere = FolderFixture.tag(folderRepository, chain.subCategory(), admin, "E" + TestData.nextSequence()).getId();
+        flushAndClear();
+    }
+
+    // ------------------------------------------------------------------ rules
+
+    @Test
+    @DisplayName("a rule keeps a file from every delete until its time is up; a file it does not cover is deleted as before")
+    void aRuleKeeps() {
+        int kept = file(records, "kept");
+        int free = file(elsewhere, "free");
+        rule(records, null, 12);
+
+        refused("retention.refused.kept", () -> fileService.deleteCompleteFileById(kept, adminId));
+        refused("retention.refused.treeKept", () -> folderDeleteService.deleteTree(records, adminId));
+        refused("retention.refused.treeKept", () -> folderDeleteService.deleteTree(category.getId(), adminId));
+        assertThat(protection.ofFile(kept).kept()).isEqualTo(1);
+        assertThat(protection.ofFile(kept).keptUntil()).isAfter(Instant.now().plusSeconds(360L * 86400));
+
+        fileService.deleteCompleteFileById(free, adminId);
+        flushAndClear();
+        BinAssert.fileInBin(jdbc, free);
+        assertThat(protection.ofFile(free).refusesDelete()).isFalse();
+
+        stored(kept, 13);
+        fileService.deleteCompleteFileById(kept, adminId);
+        flushAndClear();
+        BinAssert.fileInBin(jdbc, kept);
+    }
+
+    @Test
+    @DisplayName("each revision is kept from its own day: an old one may go while the newest, and so the file, stays")
+    void byTheRevision() {
+        int file = file(records, "versions");
+        stored(file, 30);
+        int second = version(file, "versions", 2);
+        rule(records, null, 24);
+        int first = revision(file, 1);
+
+        refused("retention.refused.kept", () -> fileService.deleteFileDetails(second, adminId));
+        refused("retention.refused.kept", () -> fileService.deleteCompleteFileById(file, adminId));
+        fileService.deleteFileDetails(first, adminId);
+        flushAndClear();
+        BinAssert.revisionInBin(jdbc, first);
+    }
+
+    @Test
+    @DisplayName("of several rules over a file the longest holds; changed or removed, a rule holds no longer than it says")
+    void theLongest() {
+        int file = file(records, "both");
+        stored(file, 20);
+        rule(category.getId(), null, 12);
+        assertThat(protection.ofFile(file).refusesDelete()).isFalse();
+        int longer = rule(records, null, 60);
+        refused("retention.refused.kept", () -> fileService.deleteCompleteFileById(file, adminId));
+        assertThat(protection.ofFile(file).ruleTitle()).isEqualTo("rule 60");
+
+        rules.update(longer, new Draft("rule 60", records, null, 18, Unit.MONTHS, null), adminId);
+        assertThat(protection.ofFile(file).refusesDelete()).isFalse();
+        rules.update(longer, new Draft("rule 60", records, null, 2, Unit.YEARS, null), adminId);
+        assertThat(protection.ofFile(file).refusesDelete()).isTrue();
+        rules.delete(longer, adminId);
+        fileService.deleteCompleteFileById(file, adminId);
+        assertThat(jdbc.queryForList("SELECT description FROM action_history WHERE entity_name = 'RetentionRule' AND entity_id = ? ORDER BY id",
+                String.class, longer)).hasSize(4).last().asString().contains("rule 60", "24 month(s)");
+    }
+
+    @Test
+    @DisplayName("a class rule covers the folders of the class wherever they are, or beneath the folder it names; a class in use is not deleted")
+    void ofAClass() {
+        ClassFixture.Classes classes = ClassFixture.classes(classService, adminId);
+        int classId = classes.statement();
+        int before = file(records, "classed");
+        classAssignment.set(records, classId, adminId);
+        flushAndClear();
+        int rule = rule(null, classId, 12);
+        refused("retention.refused.kept", () -> fileService.deleteCompleteFileById(before, adminId));
+
+        rules.update(rule, new Draft("r", elsewhere, classId, 12, Unit.MONTHS, null), adminId);
+        assertThat(protection.ofFile(before).refusesDelete()).as("the class, but not beneath that folder").isFalse();
+        rules.update(rule, new Draft("r", category.getId(), classId, 12, Unit.MONTHS, null), adminId);
+        assertThat(protection.ofFile(before).refusesDelete()).isTrue();
+
+        refused("retention.refused.leavesRule", () -> classAssignment.set(records, null, adminId));
+        stored(before, 13);
+        classAssignment.set(records, null, adminId);
+        assertThatThrownBy(() -> classService.delete(classId, adminId)).isInstanceOf(InvalidDataException.class);
+    }
+
+    @Test
+    @DisplayName("what a rule still keeps is not moved out from under it, file or folder; within it, or to a longer one, it is")
+    void notMovedAway() {
+        Folder inner = FolderFixture.tag(folderRepository, folderRepository.findById(records).orElseThrow(), admin, "I" + TestData.nextSequence());
+        int file = file(records, "moving");
+        int below = file(inner.getId(), "below");
+        rule(records, null, 12);
+
+        refused("retention.refused.leavesRule", () -> fileService.moveFile(file, elsewhere, adminId));
+        refused("retention.refused.leavesRule", () -> folderService.move(inner.getId(), elsewhere, adminId));
+        fileService.moveFile(file, inner.getId(), adminId);
+        flushAndClear();
+
+        int longer = rule(elsewhere, null, 24);
+        folderService.move(inner.getId(), elsewhere, adminId);
+        flushAndClear();
+        assertThat(protection.ofFile(below).ruleTitle()).isEqualTo("rule 24");
+        folderService.move(records, elsewhere, adminId);
+        flushAndClear();
+        rules.delete(longer, adminId);
+        assertThat(protection.ofFile(below).refusesDelete()).isFalse();
+    }
+
+    @Test
+    @DisplayName("a rule needs a title, a folder or a class that is there, and one month to a century")
+    void whatARuleNeeds() {
+        invalid("retention.invalid.title", new Draft(" ", records, null, 1, Unit.YEARS, null));
+        invalid("retention.invalid.title", new Draft("t".repeat(201), records, null, 1, Unit.YEARS, null));
+        invalid("retention.invalid.covers", new Draft("t", null, null, 1, Unit.YEARS, null));
+        invalid("retention.invalid.months", new Draft("t", records, null, 0, Unit.YEARS, null));
+        invalid("retention.invalid.months", new Draft("t", records, null, 101, Unit.YEARS, null));
+        invalid("retention.invalid.months", new Draft("t", records, null, Integer.MAX_VALUE, Unit.YEARS, null));
+        invalid("retention.invalid.months", new Draft("t", records, null, null, Unit.YEARS, null));
+        invalid("folderClass.notFound", new Draft("t", null, 987654, 1, Unit.YEARS, null));
+        invalid("retention.invalid.note", new Draft("t", records, null, 1, Unit.YEARS, "n".repeat(1001)));
+        int reader = reader(elsewhere, FolderPermission.READ);
+        assertThatThrownBy(() -> rules.create(new Draft("t", records, null, 1, Unit.YEARS, null), reader))
+                .as("a folder they may not read").isInstanceOf(AccessDeniedException.class);
+    }
+
+    // ------------------------------------------------------------------ holds
+
+    @Test
+    @DisplayName("a hold on a file stops every delete of it, wherever it is moved, whatever its age - until it is released")
+    void aHoldOnAFile() {
+        int file = file(records, "evidence");
+        stored(file, 300);
+        int hold = holds.place("case 12", "court order", adminId);
+        holds.holdFile(hold, file, adminId);
+        holds.holdFile(hold, file, adminId);
+        assertThat(holds.items(hold)).as("once").hasSize(1);
+
+        refused("retention.refused.held", () -> fileService.deleteCompleteFileById(file, adminId));
+        refused("retention.refused.held", () -> fileService.deleteFileDetails(revision(file, 1), adminId));
+        refused("retention.refused.treeHeld", () -> folderDeleteService.deleteTree(records, adminId));
+        fileService.moveFile(file, elsewhere, adminId);
+        flushAndClear();
+        refused("retention.refused.held", () -> fileService.deleteCompleteFileById(file, adminId));
+
+        assertThatThrownBy(() -> holds.release(hold, " ", adminId)).isInstanceOf(InvalidDataException.class);
+        holds.release(hold, "closed", adminId);
+        fileService.deleteCompleteFileById(file, adminId);
+        flushAndClear();
+        BinAssert.fileInBin(jdbc, file);
+        assertThat(holds.one(hold).active()).isFalse();
+        assertThatThrownBy(() -> holds.holdFolder(hold, records, adminId)).isInstanceOf(InvalidDataException.class);
+        trashPurge.purge(entries.findByFileInfoId(file).orElseThrow().getId(), adminId);
+        flushAndClear();
+        assertThat(holds.items(hold)).singleElement().satisfies(item -> {
+            assertThat(item.fileInfoId()).as("purged").isNull();
+            assertThat(item.title()).endsWith("evidence");
+        });
+    }
+
+    @Test
+    @DisplayName("a hold on a folder covers what is beneath it, now and later, empty or not; nothing is moved out of it")
+    void aHoldOnAFolder() {
+        int hold = holds.place("audit", "2027 audit", adminId);
+        holds.holdFolder(hold, records, adminId);
+        refused("retention.refused.treeHeld", () -> folderDeleteService.deleteEmpty(records, adminId));
+        int later = file(records, "later");
+        refused("retention.refused.held", () -> fileService.deleteCompleteFileById(later, adminId));
+        refused("retention.refused.leavesHold", () -> fileService.moveFile(later, elsewhere, adminId));
+
+        folderService.move(records, elsewhere, adminId);
+        flushAndClear();
+        refused("retention.refused.held", () -> fileService.deleteCompleteFileById(later, adminId));
+
+        holds.removeItem(hold, holds.items(hold).getFirst().id(), adminId);
+        fileService.deleteCompleteFileById(later, adminId);
+    }
+
+    // ------------------------------------------------------------------ the bin
+
+    @Test
+    @DisplayName("deleted before the hold: it stays in the bin, by where it was - purged by nobody, restored to its place, not elsewhere")
+    void inTheBinAlready() {
+        int file = file(records, "early");
+        fileService.deleteCompleteFileById(file, adminId);
+        int withFolder = file(elsewhere, "with its folder");
+        folderDeleteService.deleteTree(elsewhere, adminId);
+        flushAndClear();
+        int entry = entries.findByFileInfoId(file).orElseThrow().getId();
+        int folderEntry = entries.findByFolderId(elsewhere).orElseThrow().getId();
+        int hold = holds.place("late", "found late", adminId);
+        holds.holdFolder(hold, category.getId(), adminId);
+
+        assertThat(protection.ofFile(file).onHold()).isTrue();
+        assertThat(protection.ofFile(withFolder).onHold()).isTrue();
+        assertThatThrownBy(() -> trashPurge.purge(entry, adminId)).isInstanceOf(DependencyResourceException.class).hasMessageContaining("legal hold");
+        assertThatThrownBy(() -> trashPurge.purge(folderEntry, adminId)).isInstanceOf(DependencyResourceException.class);
+        int outside = FolderFixture.chain(folderRepository, tagGroupRepository, userRepository.findById(adminId).orElseThrow()).tagId();
+        flushAndClear();
+        refused("retention.refused.leavesHold", () -> trashRestore.restore(entry, outside, null, adminId));
+        trashRestore.restore(entry, null, null, adminId);
+        trashRestore.restore(folderEntry, null, null, adminId);
+        flushAndClear();
+        refused("retention.refused.held", () -> fileService.deleteCompleteFileById(file, adminId));
+    }
+
+    @Test
+    @DisplayName("a revision deleted before a hold on its file, or a rule, is not purged either")
+    void aRevisionInTheBin() {
+        int file = file(records, "rev");
+        int second = version(file, "rev", 2);
+        fileService.deleteFileDetails(second, adminId);
+        flushAndClear();
+        int hold = holds.place("h", "r", adminId);
+        holds.holdFile(hold, file, adminId);
+        assertThat(protection.ofRevision(second).onHold()).isTrue();
+        holds.release(hold, "over", adminId);
+        assertThat(protection.ofRevision(second).refusesDelete()).isFalse();
+        rule(records, null, 6);
+        assertThat(protection.ofRevision(second).kept()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("the night's purge leaves what is kept and does the rest, however many are kept")
+    void theNightlyPurge() {
+        int kept = file(records, "kept");
+        int free = file(elsewhere, "free");
+        fileService.deleteCompleteFileById(kept, adminId);
+        fileService.deleteCompleteFileById(free, adminId);
+        flushAndClear();
+        rule(records, null, 12);
+        jdbc.update("UPDATE trash_entry SET deleted_at = now() - interval '4000 days' WHERE file_info_id = ?", kept);
+        jdbc.update("UPDATE trash_entry SET deleted_at = now() - interval '3999 days' WHERE file_info_id = ?", free);
+        entityManager.clear();
+
+        trashPurge.purgeExpired();
+        flushAndClear();
+        assertThat(entries.findByFileInfoId(kept)).isPresent();
+        assertThat(entries.findByFileInfoId(free)).isEmpty();
+    }
+
+    // ------------------------------------------------------------------ the disposal list
+
+    @Test
+    @DisplayName("due: every revision's time up by the longest rule, on no hold, in the reader's folders - deleted by choice, a refusal said")
+    void theDisposalList() {
+        int due = file(records, "due");
+        int longer = file(records, "due longest");
+        int young = file(records, "young");
+        int held = file(records, "held");
+        int noRule = file(elsewhere, "no rule");
+        int newVersion = file(records, "new version");
+        for (int file : List.of(due, held, noRule, newVersion)) {
+            stored(file, 14);
+        }
+        stored(longer, 40);
+        version(newVersion, "new version", 2);
+        rule(records, null, 12);
+        rule(records, null, 6);
+        holds.holdFile(holds.place("h", "r", adminId), held, adminId);
+
+        assertThat(listed(adminId)).containsSubsequence(longer, due).doesNotContain(young, held, noRule, newVersion);
+        assertThat(disposal.page(adminId, 0, 1).more()).isTrue();
+        assertThat(disposal.page(adminId, 0, 1).items()).singleElement().satisfies(first -> {
+            assertThat(first.fileInfoId()).isEqualTo(longer);
+            assertThat(first.rule()).isEqualTo("rule 12");
+            assertThat(first.revisions()).isEqualTo(1);
+        });
+        assertThat(listed(reader(elsewhere, FolderPermission.WRITE))).isEmpty();
+        assertThat(listed(reader(records, FolderPermission.READ))).containsExactly(longer, due);
+
+        assertThat(disposal.dispose(List.of(due, held, young, due), adminId)).isEqualTo(new DisposalList.Disposed(1, 2));
+        flushAndClear();
+        BinAssert.fileInBin(jdbc, due);
+        assertThat(listed(adminId)).contains(longer).doesNotContain(due);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM action_history WHERE action_description = 'DISPOSE FILE_INFO' AND entity_id = ?", Integer.class, due))
+                .isEqualTo(1);
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private List<Integer> listed(int principalId) {
+        return disposal.page(principalId, 0, 200).items().stream().map(DisposalList.Due::fileInfoId).toList();
+    }
+
+    private int rule(Integer folderId, Integer classId, int months) {
+        return rules.create(new Draft("rule " + months, folderId, classId, months, Unit.MONTHS, null), adminId);
+    }
+
+    private void invalid(String messageCode, Draft draft) {
+        assertThatThrownBy(() -> rules.create(draft, adminId)).isInstanceOfSatisfying(InvalidDataException.class,
+                e -> assertThat(e.getMessageCode()).contains(messageCode));
+    }
+
+    private void refused(String messageCode, ThrowingCallable what) {
+        assertThatThrownBy(what).isInstanceOfSatisfying(RetainedException.class, e -> assertThat(e.getMessageCode()).contains(messageCode));
+        entityManager.clear();
+    }
+
+    private int reader(int folderId, FolderPermission permission) {
+        User user = userRepository.save(TestData.user());
+        user.replaceFolderGrants(List.of(new UserFolderGrant(user, folderRepository.findById(folderId).orElseThrow(), permission)));
+        int id = userRepository.save(user).getId();
+        flushAndClear();
+        return id;
+    }
+
+    private int revision(int fileId, int version) {
+        return jdbc.queryForObject("SELECT id FROM file_details WHERE file_info_id = ? AND version = ?", Integer.class, fileId, version);
+    }
+
+    private int version(int fileId, String name, int version) {
+        FileUploadDTO request = new FileUploadDTO();
+        request.setFileId(fileId);
+        request.setFileName(name);
+        request.setFileNameWithoutExtension(name);
+        request.setVersion(version);
+        request.setType("version");
+        request.setFileDetailsDescription("v");
+        request.setMultipartFile(new MockMultipartFile("file", name + ".txt", "text/plain", ("v" + version).getBytes(StandardCharsets.UTF_8)));
+        fileService.createNewFileDetails(request, adminId);
+        flushAndClear();
+        return revision(fileId, version);
+    }
+
+    private int file(int folderId, String name) {
+        FileInfoDTO request = new FileInfoDTO();
+        request.setDescription("d");
+        request.setFileNameDescription(name);
+        request.setFolderId(folderId);
+        request.setMultipartFile(new MockMultipartFile("file", name + ".txt", "text/plain", name.getBytes(StandardCharsets.UTF_8)));
+        int id = fileService.createNewFile(request, adminId, FileService.PRIVATE).getFileInfoId();
+        flushAndClear();
+        return id;
+    }
+
+    /** The file, and every revision of it, stored so many months ago. */
+    private void stored(int fileId, int monthsAgo) {
+        jdbc.update("UPDATE file_details SET created_at = now() - make_interval(months => ?) WHERE file_info_id = ?", monthsAgo, fileId);
+        jdbc.update("UPDATE file_info SET created_at = now() - make_interval(months => ?) WHERE id = ?", monthsAgo, fileId);
+        entityManager.clear();
+    }
+
+    private void flushAndClear() {
+        entityManager.flush();
+        entityManager.clear();
+    }
+}

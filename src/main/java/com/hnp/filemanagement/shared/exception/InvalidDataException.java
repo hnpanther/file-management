@@ -17,7 +17,7 @@ import java.util.Optional;
  * upload, a name with a colon in it and a missing folder all read the same.
  */
 @ResponseStatus(code = HttpStatus.BAD_REQUEST)
-public class InvalidDataException extends RuntimeException {
+public class InvalidDataException extends RuntimeException implements LocalizedRefusal {
 
     private final String messageCode;
     private final Object[] messageArguments;
@@ -37,11 +37,12 @@ public class InvalidDataException extends RuntimeException {
         this.messageArguments = messageArguments == null ? new Object[0] : messageArguments.clone();
     }
 
-    /** The entry that says this to a person, when there is one. */
+    @Override
     public Optional<String> getMessageCode() {
         return Optional.ofNullable(messageCode);
     }
 
+    @Override
     public Object[] getMessageArguments() {
         return messageArguments.clone();
     }

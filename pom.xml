@@ -169,6 +169,13 @@
 			<artifactId>spring-boot-starter-actuator</artifactId>
 		</dependency>
 
+		<!-- The metrics as Prometheus reads them, at /actuator/prometheus (roadmap 13.8, issue 41). -->
+		<dependency>
+			<groupId>io.micrometer</groupId>
+			<artifactId>micrometer-registry-prometheus</artifactId>
+			<scope>runtime</scope>
+		</dependency>
+
 		<!-- PostgreSQL only since release C (2.1.0, roadmap 3.2); MySQL's driver and Flyway module
 		     went with it. -->
 		<dependency>

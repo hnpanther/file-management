@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.trash;
 
+import com.hnp.filemanagement.retention.RetentionProtection;
 import com.hnp.filemanagement.audit.domain.ActionEnum;
 import com.hnp.filemanagement.audit.domain.ActionHistoryService;
 import com.hnp.filemanagement.audit.domain.EntityEnum;
@@ -78,13 +79,16 @@ public class TrashRestore {
     private final ActionHistoryService actionHistoryService;
     private final ContentQueue contentQueue;
     private final Trash trash;
+    private final RetentionProtection retention;
 
     public TrashRestore(TrashEntryRepository entries, FolderRepository folderRepository,
                         FileInfoRepository fileInfoRepository, FileDetailsRepository fileDetailsRepository,
                         UserRepository userRepository, FolderAccessService folderAccessService,
                         FolderQuotaService folderQuotaService, FolderService folderService,
                         TagMirrorService tagMirrorService, FileHistoryService fileHistoryService,
-                        ActionHistoryService actionHistoryService, ContentQueue contentQueue, Trash trash) {
+                        ActionHistoryService actionHistoryService, ContentQueue contentQueue, Trash trash,
+                        RetentionProtection retention) {
+        this.retention = retention;
         this.entries = entries;
         this.folderRepository = folderRepository;
         this.fileInfoRepository = fileInfoRepository;
@@ -166,6 +170,7 @@ public class TrashRestore {
             throw new InvalidDataException("a file named " + fileName + " is in folder id=" + target.getId(),
                     "trash.restore.nameTaken", fileName);
         }
+        retention.requireFileMayMoveTo(file.getId(), target.getPath());
         folderQuotaService.requireRoom(target, fileDetailsRepository.sumSizeOf(file.getId()), entry.getOriginPath());
 
         if (!fileName.equals(file.getFileName())) {

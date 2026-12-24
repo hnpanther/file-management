@@ -4,6 +4,8 @@ import com.hnp.filemanagement.file.domain.DownloadChannel;
 import com.hnp.filemanagement.file.domain.DownloadEvent;
 import com.hnp.filemanagement.file.domain.DownloadRecorder;
 import com.hnp.filemanagement.file.domain.FileDownloadDTO;
+import com.hnp.filemanagement.file.domain.FileMetrics;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -35,7 +37,7 @@ class DownloadAuditTest {
     private static final Instant NOW = Instant.parse("2026-09-30T10:00:00Z");
 
     private final DownloadRecorder recorder = mock(DownloadRecorder.class);
-    private final DownloadAudit audit = new DownloadAudit(recorder, Clock.fixed(NOW, ZoneOffset.UTC));
+    private final DownloadAudit audit = new DownloadAudit(recorder, new FileMetrics(new SimpleMeterRegistry()), Clock.fixed(NOW, ZoneOffset.UTC));
 
     @AfterEach
     void clearRequest() {

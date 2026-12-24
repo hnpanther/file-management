@@ -204,6 +204,7 @@ public class FolderContentService {
                 readable,
                 FolderService.acceptsFiles(folder) && writable,
                 writable,
+                !FolderService.isSystemFolder(folder) && FolderAccessService.allowsChange(access, folder, imsManaged),
                 folderService.canHoldFolders(folder),
                 breadcrumbOf(folder),
                 entriesOf(folderPage),

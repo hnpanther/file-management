@@ -5,6 +5,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.health.contributor.Health;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.boot.health.contributor.HealthIndicator;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -50,7 +51,7 @@ public class BlobStoreConfig {
 
     @Bean
     @ConditionalOnProperty(name = BACKEND, havingValue = "filesystem", matchIfMissing = true)
-    public BlobStore filesystemBlobStore(FileManagementProperties properties, Environment environment) {
+    public BlobStore filesystemBlobStore(FileManagementProperties properties, Environment environment, MeterRegistry registry) {
         refuseRetiredBaseDir(environment);
         Path root = Path.of(properties.baseDir()).toAbsolutePath().normalize();
         if (Files.isDirectory(root)) {
@@ -61,7 +62,7 @@ public class BlobStoreConfig {
             logger.warn("files are stored on the filesystem, under {} - which does not exist: create it;"
                     + " until then /actuator/health/readiness is DOWN", root);
         }
-        return new FilesystemBlobStore(properties);
+        return new TimedBlobStore(new FilesystemBlobStore(properties), "filesystem", registry);
     }
 
     /**
@@ -115,13 +116,13 @@ public class BlobStoreConfig {
 
     @Bean
     @ConditionalOnProperty(name = BACKEND, havingValue = "s3")
-    public BlobStore s3BlobStore(S3Client s3Client, FileManagementProperties properties) {
+    public BlobStore s3BlobStore(S3Client s3Client, FileManagementProperties properties, MeterRegistry registry) {
         FileManagementProperties.S3 settings = properties.storage().s3();
         S3BlobStore store = newS3BlobStore(s3Client, settings);
         store.requireBucket(settings.endpoint());
         logger.info("files are stored in the S3 bucket {} at {}{}", settings.bucket(), settings.endpoint(),
                 settings.prefix().isBlank() ? "" : ", under " + settings.prefix());
-        return store;
+        return new TimedBlobStore(store, "s3", registry);
     }
 
     /** The store over this client, with the bucket, prefix, part size and limits of these settings. */
@@ -142,7 +143,8 @@ public class BlobStoreConfig {
      * database). Spring Boot's own disk space check is of the working directory, not the root.
      */
     @Bean
-    public HealthIndicator blobStoreHealthIndicator(BlobStore blobStore) {
+    public HealthIndicator blobStoreHealthIndicator(BlobStore timed) {
+        BlobStore blobStore = timed instanceof TimedBlobStore wrapper ? wrapper.store() : timed;
         if (blobStore instanceof S3BlobStore store) {
             return () -> store.bucketReachable() ? Health.up().build() : Health.down().build();
         }

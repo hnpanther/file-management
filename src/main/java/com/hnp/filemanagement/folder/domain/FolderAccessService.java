@@ -212,6 +212,29 @@ public class FolderAccessService {
         }
     }
 
+    /**
+     * Refuses unless the folder <em>itself</em> may be changed - its name, its place, whether it is there - which is
+     * a change to what its parent holds, and so takes {@code WRITE} on the parent (issue 111). {@code WRITE} on the
+     * folder is for what is in it: whoever files into a bucket must not rename what every integration addresses.
+     */
+    public void requireChangeAccess(FolderAccess access, Folder folder) {
+        requireOutsideIms(folder);
+        requireOutsideBin(folder);
+        requireWriteAccess(access, folder.getParent());
+    }
+
+    /**
+     * {@link #requireChangeAccess} as an answer, for a page that offers the change or leaves it out. Asks the database
+     * nothing: the parent's path is the folder's without its own id, and what is outside the IMS has a parent outside it.
+     *
+     * @param imsManaged whether the folder is the IMS's, which the page has found out already
+     */
+    static boolean allowsChange(FolderAccess access, Folder folder, boolean imsManaged) {
+        String path = folder.getPath();
+        String parentPath = path.substring(0, path.lastIndexOf('/', path.length() - 2) + 1);
+        return folder.getParent() != null && !imsManaged && !Bin.holds(folder) && access.canWrite(parentPath);
+    }
+
     public boolean allowsWrite(FolderAccess access, Folder folder) {
         return !Bin.holds(folder) && access.canWrite(folder.getPath()) && !isImsManaged(folder);
     }

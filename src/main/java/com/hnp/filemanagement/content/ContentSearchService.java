@@ -4,6 +4,7 @@ import com.hnp.filemanagement.file.domain.ObsoleteRevisions;
 import com.hnp.filemanagement.folder.domain.Folder;
 import com.hnp.filemanagement.folder.domain.FolderAccessService;
 import com.hnp.filemanagement.folder.domain.FolderKind;
+import com.hnp.filemanagement.folder.domain.FolderReadScope;
 import com.hnp.filemanagement.folder.domain.FolderTrails;
 import com.hnp.filemanagement.folder.persistence.FolderSearchRepository;
 import com.hnp.filemanagement.folder.persistence.FolderRepository;
@@ -23,7 +24,6 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -33,8 +33,8 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * Search - the advanced search of roadmap 12.8, over the text read by Tika (11.2): words in the text
- * inside the files, a fragment of the name, a folder and those below it, the file's metadata and a
+ * Search - the advanced search of roadmap 12.8, over the text read by Tika (11.2): words anywhere in a file,
+ * in its text or its name (11.7), a fragment of the name alone, a folder and those below it, the file's metadata and a
  * folder's above it, the kind, the dates - any of them, all of them together - asked of the engine
  * ({@link ContentSearch}) in the reader's folder scope, for the page and API v1 alike. Each revision
  * found comes with its folder's trail, the pages its words are on with a snippet of each, and what its
@@ -52,6 +52,8 @@ public class ContentSearchService {
     static final int FIRST_YEAR = 1900;
     /** The matching pages shown with each result; the rest are counted. */
     public static final int PAGES_PER_RESULT = 3;
+    /** Fewer results than this, and a search is offered other words. */
+    static final int FOUND_LITTLE = 3;
     /** The most kinds one search asks for. */
     public static final int MAX_KINDS = 20;
     /** The folders the folder chooser offers for what is typed. */
@@ -103,18 +105,30 @@ public class ContentSearchService {
     }
 
     /**
-     * A revision found: the trail of folders it is in, the pages it matched on and how many more,
+     * A revision found: the trail of folders it is in, the first pages it matched on and how many there are,
      * what its metadata holds for the keys asked, and whether it is no longer in force ({@link ObsoleteRevisions}).
      */
-    public record Result(ContentSearch.Hit hit, List<String> trail, List<PageMatch> pages, int morePages,
+    public record Result(ContentSearch.Hit hit, List<String> trail, List<PageMatch> pages, int matchedPages,
                          List<MetadataValue> metadata, boolean obsolete) {
+
+        /** The matching pages not shown. */
+        public int morePages() {
+            return matchedPages - pages.size();
+        }
     }
 
     /**
      * A page of results, and whether there is a next; {@code limited} when the words are on more pages
-     * than a search ranks - the results then come from the newest of them, and another word narrows it.
+     * than a search ranks - the best match is then the best of the newest of them, and another word narrows it;
+     * {@code didYouMean} other words to search for, when these found little ({@link SpellingSuggestions}), or null.
      */
-    public record Results(List<Result> items, int page, int size, boolean hasNext, boolean limited) {
+    public record Results(List<Result> items, int page, int size, boolean hasNext, boolean limited, String didYouMean) {
+
+        @Override
+        public String toString() {
+            // Never the words offered: they are the search's, put right.
+            return "Results[" + items.size() + " on page " + page + "]";
+        }
     }
 
     /**
@@ -133,11 +147,12 @@ public class ContentSearchService {
     private final FolderTrails folderTrails;
     private final FolderSearchRepository folderSearch;
     private final ObsoleteRevisions obsoleteRevisions;
+    private final SpellingSuggestions suggestions;
 
     public ContentSearchService(ContentSearch search, FolderAccessService folderAccessService,
                                 FolderRepository folderRepository, FolderTrails folderTrails, FolderSearchRepository folderSearch,
                                 MetadataRules metadataRules, ContentSearchProperties properties, Clock clock,
-                                ObsoleteRevisions obsoleteRevisions) {
+                                ObsoleteRevisions obsoleteRevisions, SpellingSuggestions suggestions) {
         this.search = search;
         this.folderAccessService = folderAccessService;
         this.folderRepository = folderRepository;
@@ -147,6 +162,7 @@ public class ContentSearchService {
         this.properties = properties;
         this.clock = clock;
         this.obsoleteRevisions = obsoleteRevisions;
+        this.suggestions = suggestions;
     }
 
     /** Whether the search is switched on - the page and the menu ask. */
@@ -175,17 +191,18 @@ public class ContentSearchService {
         Optional<SearchCriteria> made = criteriaOf(request);
         if (made.isEmpty()) {
             // A folder that does not exist: nothing is in it.
-            return new Results(List.of(), number, rows, false, false);
+            return new Results(List.of(), number, rows, false, false, null);
         }
         SearchCriteria criteria = made.get();
 
-        List<ContentSearch.Hit> hits = search.search(criteria, folderAccessService.readScope(principalId), number, rows);
+        FolderReadScope scope = folderAccessService.readScope(principalId);
+        List<ContentSearch.Hit> hits = search.search(criteria, scope, number, rows);
         boolean hasNext = hits.size() > rows;
         if (hasNext) {
             hits = hits.subList(0, rows);
         }
-        Map<Integer, List<ContentSearch.Page>> pages = criteria.hasText()
-                ? search.pages(criteria.text(), hits.stream().map(ContentSearch.Hit::fileDetailsId).toList(), PAGES_PER_RESULT)
+        Map<Integer, ContentSearch.Pages> pages = criteria.hasText()
+                ? search.pages(criteria, hits.stream().map(ContentSearch.Hit::fileDetailsId).toList(), PAGES_PER_RESULT)
                 : Map.of();
         FolderTrails.Names names = folderTrails.of(hits.stream().map(ContentSearch.Hit::folderPath).toList());
 
@@ -193,20 +210,16 @@ public class ContentSearchService {
 
         List<Result> results = new ArrayList<>(hits.size());
         for (ContentSearch.Hit hit : hits) {
-            List<PageMatch> matches = new ArrayList<>();
-            Set<Integer> seen = new HashSet<>();
-            for (ContentSearch.Page found : pages.getOrDefault(hit.fileDetailsId(), List.of())) {
-                // A long page is kept in parts: it is one page in the answer, its first matching part's snippet.
-                if (seen.add(found.pageNumber())) {
-                    matches.add(new PageMatch(found.pageNumber(), found.unit(), found.label(), found.source(),
-                            Snippets.of(found.text(), criteria.text().terms())));
-                }
-            }
-            results.add(new Result(hit, names.trail(hit.folderPath()), matches, Math.max(0, hit.pages() - matches.size()),
+            ContentSearch.Pages found = pages.getOrDefault(hit.fileDetailsId(), ContentSearch.Pages.NONE);
+            List<PageMatch> matches = found.shown().stream().map(shown -> new PageMatch(shown.pageNumber(), shown.unit(),
+                    shown.label(), shown.source(), Snippets.of(shown.text(), criteria.text().terms()))).toList();
+            results.add(new Result(hit, names.trail(hit.folderPath()), matches, found.total(),
                     metadataShown(hit.metadata(), criteria.askedKeys()), obsolete.contains(hit.fileDetailsId())));
         }
         boolean limited = hits.stream().anyMatch(ContentSearch.Hit::limited);
-        return new Results(results, number, rows, hasNext, limited);
+        String didYouMean = criteria.hasText() && number == 0 && hits.size() < FOUND_LITTLE
+                ? suggestions.instead(criteria, scope).orElse(null) : null;
+        return new Results(results, number, rows, hasNext, limited, didYouMean);
     }
 
     /**

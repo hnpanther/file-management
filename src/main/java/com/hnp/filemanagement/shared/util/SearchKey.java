@@ -26,7 +26,9 @@ import java.util.Locale;
  *       tatweel and control characters;</li>
  *   <li>every decimal digit - Persian, Arabic-Indic, or any other script's - becomes its ASCII digit;</li>
  *   <li>the Arabic {@code ي}, {@code ى} and {@code ك} become the Persian {@code ی} and {@code ک},
- *       which a person on an Arabic keyboard types without noticing; MySQL never folded these;</li>
+ *       which a person on an Arabic keyboard types without noticing; MySQL never folded these. The
+ *       {@code ة} and the {@code ۀ} (decomposed: U+06D5 and its hamza) become {@code ه}: {@code نامۀ} is
+ *       {@code نامه} (roadmap 11.7);</li>
  *   <li>whitespace of any kind becomes one space, and the ends are trimmed;</li>
  *   <li>upper case, in the root locale.</li>
  * </ol>
@@ -38,8 +40,8 @@ import java.util.Locale;
  * {@code گزارش ها} typed with a plain space finds the half-spaced name too.
  *
  * <p><b>Changing the fold changes every stored key.</b> A change here needs a migration that
- * recomputes the columns, as {@code V2_17} computed them; otherwise stored keys and folded terms
- * disagree and a search misses what it should find. {@code PersianNameFoldingTest} fails when a
+ * recomputes the columns, as {@code V2_17} and {@code V3_36} did, and a new {@code ContentIndexer.VERSION}
+ * for the pages' text; otherwise stored keys and folded terms disagree and a search misses what it should find. {@code PersianNameFoldingTest} fails when a
  * stored key is not what this class computes.
  */
 public final class SearchKey {
@@ -122,20 +124,23 @@ public final class SearchKey {
         return key == null ? "" : key.replace(String.valueOf(SPACE), "");
     }
 
-    private static boolean isDropped(int codePoint) {
+    /** What the fold drops of a decomposed text: marks, format characters (the half-space), controls, the tatweel. */
+    public static boolean isDropped(int codePoint) {
         return switch (Character.getType(codePoint)) {
             case Character.NON_SPACING_MARK, Character.ENCLOSING_MARK, Character.FORMAT, Character.CONTROL -> true;
             default -> codePoint == ARABIC_TATWEEL;
         };
     }
 
-    private static int mapped(int codePoint) {
+    /** What the fold makes of a character it keeps: a digit's ASCII digit, an Arabic letter's Persian one. */
+    public static int mapped(int codePoint) {
         if (Character.getType(codePoint) == Character.DECIMAL_DIGIT_NUMBER) {
             return '0' + Character.digit(codePoint, 10);
         }
         return switch (codePoint) {
             case 0x064A, 0x0649 -> 0x06CC; // Arabic yeh and alef maksura -> Persian yeh
             case 0x0643 -> 0x06A9;         // Arabic kaf -> Persian keheh
+            case 0x0629, 0x06D5 -> 0x0647; // teh marbuta, and what is left of heh with hamza above -> heh
             default -> codePoint;
         };
     }

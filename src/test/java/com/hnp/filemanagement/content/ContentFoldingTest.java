@@ -17,7 +17,7 @@ class ContentFoldingTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"گزارش‌های ۱۴۰۳", "كتاب يك", "  Report  Annual 2024 ", "مُحَمَّد", "ﷲ", "ＡＢＣ１２３",
-            "می‌روم به خانه", "Straße", "١٢٣ ۴۵۶ 789"})
+            "می‌روم به خانه", "نامۀ ادارة", "\u06D5", "Straße", "١٢٣ ۴۵۶ 789"})
     @DisplayName("letters, digits and spaces fold to what SearchKey makes of them - one folding for names and contents")
     void asSearchKeyFolds(String text) {
         assertThat(ContentFolding.fold(text)).isEqualTo(SearchKey.of(text));
@@ -39,6 +39,7 @@ class ContentFoldingTest {
         assertThat(ContentFolding.fold("كتابي")).isEqualTo(ContentFolding.fold("کتابی"));
         assertThat(ContentFolding.fold("۱۴۰۳")).isEqualTo("1403");
         assertThat(ContentFolding.fold("٤٥")).isEqualTo("45");
+        assertThat(ContentFolding.fold("نامۀ ادارة")).as("roadmap 11.7: heh with hamza above, teh marbuta").isEqualTo("نامه اداره");
     }
 
     @Test

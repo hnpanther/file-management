@@ -141,6 +141,24 @@ class ContentSearchScaleTest extends DatabaseSupport {
         var phrase = timed("a phrase on every page", () -> search.search("\"" + run + " شرکت\"", false, 0, 20, adminId));
         assertThat(phrase.items()).hasSize(20);
 
+        // Roadmap 11.7: in any other order nothing is ranked and nothing left out; words apart in a file; did you mean.
+        for (String sort : List.of("newest", "oldest", "largest", "name_asc")) {
+            var ordered = timed("a word on every page, " + sort, () -> search.search(new ContentSearchService.SearchRequest(
+                    run + " شرکت", null, null, null, null, List.of(), null, null, false, sort), 0, 20, adminId));
+            assertThat(ordered.items()).hasSize(20);
+            assertThat(ordered.limited()).as(sort + ": whole").isFalse();
+        }
+        var apart = timed("two words, each on 1% of the pages, seldom on one", () -> search.search("صدپپ صدبب", false, 0, 20, adminId));
+        assertThat(apart.items()).allSatisfy(r -> assertThat(r.pages()).hasSizeGreaterThanOrEqualTo(2));
+        jdbc.update("""
+                INSERT INTO content_lexicon (word, files)
+                SELECT DISTINCT translate(substr(md5(g::text), 1, 4 + g % 8), '0123456789abcdef', 'ابپتثجچحخدذرزژسش'), 1 + g % 50
+                FROM generate_series(1, 500000) g ON CONFLICT DO NOTHING""");
+        jdbc.update("INSERT INTO content_lexicon (word, files) VALUES ('شرکت', 1000) ON CONFLICT (word) DO UPDATE SET files = 1000");
+        jdbc.execute("ANALYZE content_lexicon");
+        var meant = timed("did you mean, among 500,000 words", () -> search.search("\"" + run + " شرکط\"", false, 0, 20, adminId));
+        assertThat(meant.didYouMean()).isEqualTo("\"" + run + " شرکت\"");
+
         User reader = userRepository.save(TestData.user());
         List<UserFolderGrant> grants = new ArrayList<>();
         for (int i = 0; i < 5; i++) {

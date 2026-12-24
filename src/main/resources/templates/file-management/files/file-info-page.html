@@ -39,6 +39,21 @@
         <span th:if="${lock.reason() != null}" class="block mt-1 text-xs"
               th:text="#{file.lock.reasonLabel(${lock.reason()})}"></span>
     </div>
+    <div th:if="${retentionSaved != null}" class="alert alert-success" role="status" th:text="${retentionSaved}"></div>
+    <div th:if="${retentionRefused != null}" class="alert alert-warning" role="alert" th:text="${retentionRefused}"></div>
+    <!-- Why it cannot be deleted (roadmap 13.5): a hold, or a rule and until when. -->
+    <div th:if="${retention.refusesDelete()}" class="alert alert-info" role="status" id="file-retention">
+        <i class="bi bi-hourglass-split ms-1" aria-hidden="true"></i>
+        <span th:text="${retention.onHold()} ? #{retention.file.held} : #{retention.file.kept(${retention.ruleTitle()}, ${@jalali.format(retention.keptUntil())})}"></span>
+    </div>
+    <form th:if="${!#lists.isEmpty(standingHolds)}" sec:authorize="hasAuthority('MANAGE_LEGAL_HOLDS') || hasAuthority('ADMIN')"
+          th:action="@{/files/file-info/{id}/hold(id=${file.getId()})}" method="post" id="file-hold-form" class="mb-4 flex flex-wrap items-center gap-2">
+        <label for="holdId" class="text-sm" th:text="#{retention.file.addTo}">افزودن به منع حذف</label>
+        <select id="holdId" name="holdId" class="form-control !w-auto">
+            <option th:each="h : ${standingHolds}" th:value="${h.id()}" th:text="${h.title()}">عنوان</option>
+        </select>
+        <button type="submit" class="btn btn-sm btn-outline-secondary" th:text="#{retention.file.add}">افزودن</button>
+    </form>
     <div class="detail-layout">
         <section class="card min-w-0" aria-labelledby="file-metadata-title">
             <div class="card-body">

@@ -112,7 +112,7 @@ written by Hibernate in the JVM's zone; `created_by` / `updated_by` are foreign 
 the magic-number columns described in [arch.md](arch.md#magic-number-columns).
 
 <!-- generated from information_schema by SchemaDocumentationTest: do not edit below this line -->
-_As of migration `V3.35`. Types and defaults are PostgreSQL's own; every table is in the `public` schema of a `UTF8` database with ICU's root collation ([deployment.md](deployment.md#creating-the-database-and-its-account))._
+_As of migration `V3.38`. Types and defaults are PostgreSQL's own; every table is in the `public` schema of a `UTF8` database with ICU's root collation ([deployment.md](deployment.md#creating-the-database-and-its-account))._
 
 ### `access_review`
 
@@ -271,6 +271,16 @@ _As of migration `V3.35`. Types and defaults are PostgreSQL's own; every table i
 * **index** `fk_content_kind_created_by_user` (`created_by`)
 * **index** `fk_content_kind_updated_by_user` (`updated_by`)
 
+### `content_lexicon`
+
+| Column | Type | Null | Default | Notes |
+|---|---|---|---|---|
+| `word` | `varchar(30)` | no |  |  |
+| `files` | `integer` | no |  |  |
+
+* **primary key** `word`
+* **index** `ix_content_lexicon_word_trgm` (`word`, trigram GIN for `LIKE '%term%'` (`gin_trgm_ops`))
+
 ### `file_content`
 
 | Column | Type | Null | Default | Notes |
@@ -290,12 +300,14 @@ _As of migration `V3.35`. Types and defaults are PostgreSQL's own; every table i
 | `characters` | `integer` | yes |  |  |
 | `queued_at` | `timestamptz(0)` | no |  |  |
 | `read_at` | `timestamptz(0)` | yes |  |  |
+| `indexed` | `smallint` | no | `0` |  |
 
 * **primary key** `file_details_id`
 * **foreign key** `fk_file_content_file_details` `file_details_id` → `file_details` (`id`), on delete cascade
 * **index** `ix_file_content_queue` (`priority`, `next_attempt_at`, `file_details_id`, only where `((state)::text = 'PENDING'::text)`)
 * **index** `ix_file_content_reading` (`lease_until`, only where `((state)::text = 'READING'::text)`)
 * **index** `ix_file_content_state` (`state`, `file_details_id`)
+* **index** `ix_file_content_to_index` (`indexed`, `file_details_id`, only where `((state)::text = 'DONE'::text)`)
 
 ### `file_content_page`
 
@@ -1359,6 +1371,48 @@ _As of migration `V3.35`. Types and defaults are PostgreSQL's own; every table i
 * **foreign key** `fk_ims_us_user` `user_id` → `app_user` (`id`), on delete cascade
 * **index** `fk_ims_us_updated_by` (`updated_by_user_id`)
 
+### `legal_hold`
+
+| Column | Type | Null | Default | Notes |
+|---|---|---|---|---|
+| `id` | `integer` | no |  | identity |
+| `title` | `varchar(200)` | no |  |  |
+| `reason` | `varchar(1000)` | no |  |  |
+| `placed_at` | `timestamptz(0)` | no |  |  |
+| `placed_by` | `integer` | no |  |  |
+| `released_at` | `timestamptz(0)` | yes |  |  |
+| `released_by` | `integer` | yes |  |  |
+| `release_note` | `varchar(1000)` | yes |  |  |
+
+* **primary key** `id`
+* **foreign key** `fk_legal_hold_placed_by` `placed_by` → `app_user` (`id`)
+* **foreign key** `fk_legal_hold_released_by` `released_by` → `app_user` (`id`)
+* **index** `ix_legal_hold_placed_by` (`placed_by`)
+* **index** `ix_legal_hold_released_by` (`released_by`)
+
+### `legal_hold_item`
+
+| Column | Type | Null | Default | Notes |
+|---|---|---|---|---|
+| `id` | `integer` | no |  | identity |
+| `hold_id` | `integer` | no |  |  |
+| `folder_id` | `integer` | yes |  |  |
+| `file_info_id` | `integer` | yes |  |  |
+| `title` | `varchar(1200)` | no |  |  |
+| `added_at` | `timestamptz(0)` | no |  |  |
+| `added_by` | `integer` | no |  |  |
+
+* **primary key** `id`
+* **unique** `uq_legal_hold_item_file` (`hold_id`, `file_info_id`, only where `(file_info_id IS NOT NULL)`)
+* **unique** `uq_legal_hold_item_folder` (`hold_id`, `folder_id`, only where `(folder_id IS NOT NULL)`)
+* **foreign key** `fk_legal_hold_item_added_by` `added_by` → `app_user` (`id`)
+* **foreign key** `fk_legal_hold_item_file` `file_info_id` → `file_info` (`id`), on delete set null
+* **foreign key** `fk_legal_hold_item_folder` `folder_id` → `folder` (`id`), on delete set null
+* **foreign key** `fk_legal_hold_item_hold` `hold_id` → `legal_hold` (`id`)
+* **index** `ix_legal_hold_item_added_by` (`added_by`)
+* **index** `ix_legal_hold_item_file` (`file_info_id`, only where `(file_info_id IS NOT NULL)`)
+* **index** `ix_legal_hold_item_folder` (`folder_id`, only where `(folder_id IS NOT NULL)`)
+
 ### `notification`
 
 | Column | Type | Null | Default | Notes |
@@ -1436,6 +1490,31 @@ _As of migration `V3.35`. Types and defaults are PostgreSQL's own; every table i
 * **foreign key** `fk_permission_role_permission_id` `permission_id` → `permission` (`id`)
 * **foreign key** `fk_permission_role_role_id` `role_id` → `role` (`id`)
 * **index** `fk_permission_role_permission_id` (`permission_id`)
+
+### `retention_rule`
+
+| Column | Type | Null | Default | Notes |
+|---|---|---|---|---|
+| `id` | `integer` | no |  | identity |
+| `title` | `varchar(200)` | no |  |  |
+| `folder_id` | `integer` | yes |  |  |
+| `class_id` | `integer` | yes |  |  |
+| `keep_months` | `integer` | no |  |  |
+| `note` | `varchar(1000)` | yes |  |  |
+| `created_at` | `timestamptz(0)` | no |  |  |
+| `created_by` | `integer` | no |  |  |
+| `updated_at` | `timestamptz(0)` | yes |  |  |
+| `updated_by` | `integer` | yes |  |  |
+
+* **primary key** `id`
+* **foreign key** `fk_retention_rule_class` `class_id` → `folder_class` (`id`)
+* **foreign key** `fk_retention_rule_created_by` `created_by` → `app_user` (`id`)
+* **foreign key** `fk_retention_rule_folder` `folder_id` → `folder` (`id`), on delete cascade
+* **foreign key** `fk_retention_rule_updated_by` `updated_by` → `app_user` (`id`)
+* **index** `ix_retention_rule_class` (`class_id`)
+* **index** `ix_retention_rule_created_by` (`created_by`)
+* **index** `ix_retention_rule_folder` (`folder_id`)
+* **index** `ix_retention_rule_updated_by` (`updated_by`)
 
 ### `role`
 
@@ -1600,6 +1679,23 @@ _As of migration `V3.35`. Types and defaults are PostgreSQL's own; every table i
 
 * **primary key** `day`, `folder_id`
 * **index** `ix_storage_snapshot_folder` (`folder_id`, `day`)
+
+### `system_alert`
+
+| Column | Type | Null | Default | Notes |
+|---|---|---|---|---|
+| `id` | `integer` | no |  | identity |
+| `alert_key` | `varchar(60)` | no |  |  |
+| `severity` | `varchar(10)` | no |  |  |
+| `detail` | `varchar(1000)` | no |  |  |
+| `raised_at` | `timestamptz(3)` | no |  |  |
+| `last_seen_at` | `timestamptz(3)` | no |  |  |
+| `notified_at` | `timestamptz(3)` | no |  |  |
+| `closed_at` | `timestamptz(3)` | yes |  |  |
+
+* **primary key** `id`
+* **unique** `uq_system_alert_open` (`alert_key`, only where `(closed_at IS NULL)`)
+* **index** `ix_system_alert_closed` (`closed_at`, only where `(closed_at IS NOT NULL)`)
 
 ### `tag`
 

@@ -20,6 +20,7 @@ import com.hnp.filemanagement.folder.domain.FolderService;
 import com.hnp.filemanagement.folder.persistence.FolderRepository;
 import com.hnp.filemanagement.identity.persistence.UserRepository;
 import com.hnp.filemanagement.identity.security.ActingApiKey;
+import com.hnp.filemanagement.retention.RetentionProtection;
 import com.hnp.filemanagement.shared.exception.DependencyResourceException;
 import com.hnp.filemanagement.shared.exception.InvalidDataException;
 import com.hnp.filemanagement.shared.exception.ResourceNotFoundException;
@@ -60,6 +61,9 @@ import java.util.stream.Collectors;
  * and an integration - are one after the other, and the second finds it in the bin: a 404. A folder is deleted under
  * {@link FolderClassLock} held exclusively, as a move is - its subtree's paths and class paths are rewritten - and
  * read again after taking it, so the checks are asked of the folder as it is.
+ *
+ * <p><b>What is kept is not deleted.</b> A file on hold, or one a retention rule still keeps, is refused here, for every
+ * way of deleting it ({@link RetentionProtection}, roadmap 13.5) - and so is a folder that holds one.
  */
 @Service
 public class Trash {
@@ -79,6 +83,7 @@ public class Trash {
     private final ContentQueue contentQueue;
     private final FolderClassLock folderClassLock;
     private final FileLockService fileLockService;
+    private final RetentionProtection retention;
     private final NamedParameterJdbcTemplate jdbc;
     private final EntityManager entityManager;
     private final Clock clock;
@@ -87,7 +92,7 @@ public class Trash {
                  FileDetailsRepository fileDetailsRepository, UserRepository userRepository,
                  FolderAccessService folderAccessService, FileHistoryService fileHistoryService,
                  ActionHistoryService actionHistoryService, ContentQueue contentQueue, FolderClassLock folderClassLock,
-                 FileLockService fileLockService,
+                 FileLockService fileLockService, RetentionProtection retention,
                  NamedParameterJdbcTemplate jdbc, EntityManager entityManager, Clock clock) {
         this.entries = entries;
         this.folderRepository = folderRepository;
@@ -100,6 +105,7 @@ public class Trash {
         this.contentQueue = contentQueue;
         this.folderClassLock = folderClassLock;
         this.fileLockService = fileLockService;
+        this.retention = retention;
         this.jdbc = jdbc;
         this.entityManager = entityManager;
         this.clock = clock;
@@ -115,6 +121,7 @@ public class Trash {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public TrashEntry binFile(FileInfo file, int principalId) {
+        retention.requireFileDeletable(file.getId());
         Folder origin = file.getFolder();
         FileDetails latest = file.getFileDetailsList().stream()
                 .max(Comparator.comparing(FileDetails::getVersion).thenComparing(FileDetails::getId))
@@ -153,6 +160,7 @@ public class Trash {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public TrashEntry binRevision(FileInfo file, FileDetails revision, int principalId) {
+        retention.requireRevisionDeletable(revision.getId());
         Folder origin = file.getFolder();
         fileHistoryService.record(FileEvent.REVISION_DELETED, file, revision, origin, null, principalId);
 
@@ -239,6 +247,7 @@ public class Trash {
         if (files > 0) {
             fileLockService.requireSubtreeUnlocked(folder.getPath(), principalId);
         }
+        retention.requireTreeDeletable(folderId, folder.getPath());
         long bytes = fileDetailsRepository.sumSizeUnder(folder.getPath());
 
         // Each file's history says it went with this folder, from the folder it was in.

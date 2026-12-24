@@ -162,7 +162,13 @@ public enum PermissionGroup {
     WEBDAV(WEBDAV_ACCESS),
 
     /** Access report and periodic ISO 27001 access review sign-off (/settings/access, roadmap 13.7). */
-    ACCESS_REPORT(ACCESS_REPORT_PAGE, ACCESS_REPORT_REVIEW);
+    ACCESS_REPORT(ACCESS_REPORT_PAGE, ACCESS_REPORT_REVIEW),
+
+    /** How long files are kept, legal holds, and deleting what the time is up for (/settings/retention, roadmap 13.5). */
+    RETENTION(RETENTION_PAGE, MANAGE_RETENTION_RULES, MANAGE_LEGAL_HOLDS, DISPOSE_FILES),
+
+    /** What the application watches about itself, and its alerts (/settings/monitoring, roadmap 13.8). */
+    MONITORING(MONITORING_PAGE);
 
     /** Held, never offered on the role page; see the class comment. */
     public static final Set<PermissionEnum> NOT_ASSIGNABLE = Collections.unmodifiableSet(EnumSet.of(ADMIN, API_KEY));

@@ -311,14 +311,15 @@ public class SecurityConfig {
      * probe is a container or a load balancer; giving it a credential means putting one in the
      * infrastructure to read a status. What it can learn is limited instead:
      * {@code show-details=never} and {@code show-components=never} mean the answer is
-     * {@code UP} or {@code DOWN} and nothing more — no component names, no drivers, no URLs. Only
-     * {@code health} and {@code info} are exposed at all, and everything else under
+     * {@code UP} or {@code DOWN} and nothing more — no component names, no drivers, no URLs. Beside
+     * {@code health} and {@code info} only {@code prometheus} is exposed (roadmap 13.8), to whoever holds the
+     * metrics' own token ({@link MetricsAuthorizationManager}) and nobody else, and everything else under
      * {@code /actuator} is refused here as well as unexposed, so adding an endpoint to the exposure
      * list cannot accidentally publish it.
      */
     @Bean
     @Order(0)
-    public SecurityFilterChain actuatorSecurityFilterChain(HttpSecurity httpSecurity) throws Exception {
+    public SecurityFilterChain actuatorSecurityFilterChain(HttpSecurity httpSecurity, MetricsAuthorizationManager metricsReader) throws Exception {
         return httpSecurity
                 .securityMatcher("/actuator/**")
                 .csrf(AbstractHttpConfigurer::disable)
@@ -329,7 +330,11 @@ public class SecurityConfig {
                                 PathPatternRequestMatcher.pathPattern("/actuator/health"),
                                 PathPatternRequestMatcher.pathPattern("/actuator/health/**"),
                                 PathPatternRequestMatcher.pathPattern("/actuator/info")).permitAll()
+                        .requestMatchers(PathPatternRequestMatcher.pathPattern("/actuator/prometheus")).access(metricsReader)
                         .anyRequest().denyAll())
+                // The status itself, not sendError: that is dispatched to /error, on the browser chain, and the machine
+                // asking is sent to the login page - which Prometheus would read as its metrics.
+                .exceptionHandling(refused -> refused.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.FORBIDDEN)))
                 .build();
     }
 

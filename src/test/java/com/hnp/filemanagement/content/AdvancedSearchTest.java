@@ -276,7 +276,7 @@ class AdvancedSearchTest extends DatabaseSupport {
         jdbc.update("UPDATE file_details SET created_at = '2024-01-15 10:00:00+00' WHERE id = ?", otherDay);
         flushAndClear();
 
-        String q = run + " اجاره";
+        String q = run + " قرارداد";
         String name = "اجاره-" + tag;
         String owner = "{\"run\":\"" + tag + "\",\"owner\":\"P-1\"}";
         String from = "2025-01-01";
@@ -368,15 +368,15 @@ class AdvancedSearchTest extends DatabaseSupport {
         jdbc.execute("SET LOCAL enable_seqscan = off");
         jdbc.execute("SET LOCAL enable_indexscan = off");
         jdbc.execute("SET LOCAL enable_indexonlyscan = off");
-        String plan = String.join("\n", named.queryForList("EXPLAIN " + PostgresContentSearch.searchSql(byMetadata, restricted,
-                PostgresContentSearch.Path.FILES_ONLY), PostgresContentSearch.parameters(byMetadata, restricted)
+        String plan = String.join("\n", named.queryForList("EXPLAIN " + ContentSearchSql.search(byMetadata, restricted,
+                ContentSearchSql.Plan.of(ContentSearchSql.Path.FILES_ONLY)), ContentSearchSql.parameters(byMetadata, restricted)
                 .addValue("limit", 21).addValue("offset", 0L), String.class));
         assertThat(plan).contains("ix_file_details_metadata");
 
         SearchCriteria inAFolder = new SearchCriteria(null, null, folderA.getPath(), List.of(), List.of(), List.of(), List.of(), null,
                 null, false, SearchCriteria.Sort.NEWEST);
-        String folderPlan = String.join("\n", named.queryForList("EXPLAIN " + PostgresContentSearch.searchSql(inAFolder, restricted,
-                PostgresContentSearch.Path.FILES_ONLY), PostgresContentSearch.parameters(inAFolder, restricted)
+        String folderPlan = String.join("\n", named.queryForList("EXPLAIN " + ContentSearchSql.search(inAFolder, restricted,
+                ContentSearchSql.Plan.of(ContentSearchSql.Path.FILES_ONLY)), ContentSearchSql.parameters(inAFolder, restricted)
                 .addValue("limit", 21).addValue("offset", 0L), String.class));
         assertThat(folderPlan).contains("ix_folder_path");
     }

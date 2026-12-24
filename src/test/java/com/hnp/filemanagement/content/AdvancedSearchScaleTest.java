@@ -187,7 +187,7 @@ class AdvancedSearchScaleTest extends DatabaseSupport {
         var everywhereOfOne = measured("a word on every page, of one file's number", adminId, Path.FILES_FIRST,
                 request(run + " شرکت", null, null, contractNo, null));
         assertThat(everywhereOfOne.items()).hasSize(1);
-        assertThat(everywhereOfOne.items().getFirst().hit().pages()).isEqualTo(PAGES);
+        assertThat(everywhereOfOne.items().getFirst().matchedPages()).isEqualTo(PAGES);
         var everywhereOfAKind = measured("a word on every page, of 9,000 PDFs", adminId, Path.NEWEST_PAGES,
                 new SearchRequest(run + " شرکت", null, null, null, null, List.of("pdf"), null, null, false, null));
         assertThat(everywhereOfAKind.items()).hasSize(20);
@@ -222,7 +222,7 @@ class AdvancedSearchScaleTest extends DatabaseSupport {
         measured("a reader: a rare word, of one city", readerId, Path.WORDS_FIRST, request(run + " نادرپپپپ", null, null, city, null));
     }
 
-    private enum Path { WORDS_FIRST, FILES_FIRST, NEWEST_PAGES, FILES_ONLY }
+    private enum Path { WORDS_FIRST, FILES_FIRST, NEWEST_PAGES, IN_ORDER, FILES_ONLY }
 
     private static SearchRequest request(String q, String name, Integer folderId, String metadata, String folderMetadata) {
         return new SearchRequest(q, name, folderId, metadata, folderMetadata, List.of(), null, null, false, null);
@@ -234,7 +234,7 @@ class AdvancedSearchScaleTest extends DatabaseSupport {
         if (expected != null) {
             assertThat(criteria).as(what).isNotNull();
             FolderReadScope scope = folderAccessService.readScope(principalId);
-            assertThat(((PostgresContentSearch) contentSearch).pathOf(criteria, scope).name()).as(what).isEqualTo(expected.name());
+            assertThat(((PostgresContentSearch) contentSearch).planOf(criteria, scope).path().name()).as(what).isEqualTo(expected.name());
         }
         return timed(what + (expected == null ? "" : " [" + expected + "]"), () -> search.search(request, 0, 20, principalId));
     }

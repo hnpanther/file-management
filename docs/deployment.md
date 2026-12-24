@@ -560,7 +560,8 @@ The three health URLs need no credential, so a probe does not need one either. T
 `management.properties`, because whoever can reach the port should not be able to read the shape of
 the inside of the process. **When something is DOWN the reason is in the log**, not in the response.
 
-Everything else under `/actuator` answers 403, whether or not it has been exposed.
+Everything else under `/actuator` answers 403, whether or not it has been exposed - `/actuator/prometheus` too, unless the metrics
+token is set and sent ([monitoring.md](monitoring.md#the-metrics-for-prometheus)).
 
 > **Do not use `GET /login` as a health check.** It renders without touching the database, so it
 > answers 200 with MySQL down - which is how a load balancer comes to send traffic to an
@@ -851,6 +852,29 @@ header. If a page misbehaves after the upgrade, `report-only` and a restart give
 look at the free space of the disk that holds `FILEMANAGEMENT_UPLOAD_TEMP_DIR` before the upgrade. Where that is relative,
 or not set, forms are written below the directory the service runs in from now on: they went to
 Tomcat's own temporary directory, on the system drive, before ([issue 143](issues.md#143-with-a-relative-temporary-directory-forms-were-written-somewhere-else--s3)).
+
+**Who may rename a folder.** Renaming one now asks for write access on the folder **above** it, as moving and deleting it already
+did (issue 111). A person granted write on one folder alone can no longer rename that folder - only what is in it.
+
+**The search** (`V3.36`). The names are put right in the migration, in one pass over the folders and the files. The text of the pages is worked
+through afterwards, in the background, for a third of each minute at most; no file is read or recognised again, and the application is in
+use meanwhile. Until a file has had its turn, a word written with `ة` or `ۀ` in it, and "did you mean", may miss it. To see how much is left:
+
+```sql
+SELECT count(*) FROM file_content WHERE state = 'DONE' AND indexed = 0;
+```
+
+**Retention and legal hold** (`V3.37`, empty tables): nothing is kept, and nothing refused, until a rule or a hold is made on
+`/settings/retention`. Four permissions - see, change the rules, change the holds, dispose - which only ADMIN holds at first
+([access.md](access.md#retention-and-legal-hold)).
+
+**Monitoring** (`V3.38`) is on by itself: administrators get a notification when a disk has less than 15% free, the storage or Tika does
+not answer, or too many requests fail. **A disk that is already below 15% raises an alert in the first minute.** Two things are off until set
+([monitoring.md](monitoring.md)):
+
+* the backup is watched once `FILEMANAGEMENT_MONITORING_BACKUP_DIRECTORY` names where the sets are;
+* Prometheus reads `/actuator/prometheus` once `FILEMANAGEMENT_METRICS_TOKEN` holds a long random string. It is a secret: the
+  environment file, not the unit.
 
 ### Upgrading from 2.18.0 to 2.19.0 — webhooks
 
@@ -3603,6 +3627,7 @@ For full end-user instructions (Windows Explorer, Microsoft Office, macOS, Linux
 
 - [arch.md](arch.md) — how the application is built, and what the configuration keys do
 - [ims.md](ims.md) — Integrated Management System (IMS) module, Apache POI Word templates, workflows, and configuration
+- [monitoring.md](monitoring.md) — what the application watches about itself, its alerts, and its metrics for Prometheus
 - [webdav.md](webdav.md) — WebDAV network-drive end-user, Windows GPO, and reverse-proxy guide
 - [issues.md](issues.md) — known defects, including [45](issues.md) (`base-dir` concatenation)
 - [roadmap.md](roadmap.md) — where this is going; Phase 3 replaces MySQL with PostgreSQL and Phase 4

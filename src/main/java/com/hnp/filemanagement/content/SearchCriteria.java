@@ -8,7 +8,7 @@ import java.util.List;
  * {@link ContentSearchService} from what a person typed, every part already checked and in the form a
  * query compares - nothing here is text that reaches SQL as syntax.
  *
- * @param text           words in the text inside the files, or null
+ * @param text           words in the text inside the files or in their names, or null
  * @param nameKey        a fragment of the file's name, folded as names are and escaped for {@code LIKE}, or null
  * @param folderPath     a folder's materialised path ({@code /1/7/22/}): the files in it and below it, or null
  * @param metadata       the file's own document must hold each row - each row a list of documents, any one of
@@ -77,6 +77,12 @@ public record SearchCriteria(ContentQuery text, String nameKey, String folderPat
     public static SearchCriteria ofText(ContentQuery text, boolean allVersions) {
         return new SearchCriteria(text, null, null, List.of(), List.of(), List.of(), List.of(), null, null, allVersions,
                 Sort.RELEVANCE);
+    }
+
+    /** The same search for other words. */
+    SearchCriteria withText(ContentQuery other) {
+        return new SearchCriteria(other, nameKey, folderPath, metadata, folderMetadata, askedKeys, extensions, from, until,
+                allVersions, sort, uploaderPattern, minSizeBytes, maxSizeBytes, visibility, source);
     }
 
     public boolean hasText() {

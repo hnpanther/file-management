@@ -56,7 +56,9 @@ public enum EntityEnum {
     ImsFormSubmission("ims_form_submission"),
     AccessReview("access_review"),
     FolderWebhookRule("folder_webhook_rule"),
-    FileWebhookResponse("file_webhook_response")
+    FileWebhookResponse("file_webhook_response"),
+    RetentionRule("retention_rule"),
+    LegalHold("legal_hold")
     ;
 
 

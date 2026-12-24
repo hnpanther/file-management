@@ -102,7 +102,11 @@ class ContentSearchTest extends DatabaseSupport {
         assertThat(underTest.search(run, false, 0, 10, adminId).items().getFirst().pages())
                 .extracting(ContentSearchService.PageMatch::pageNumber).containsExactly(1, 2);
         assertThat(underTest.search(run + " بودجه مخزن", false, 0, 10, adminId).items())
-                .as("every word on one page").isEmpty();
+                .as("a word on page 1 and another on page 2: the file holds both (roadmap 11.7)").singleElement()
+                .satisfies(result -> assertThat(result.pages()).extracting(ContentSearchService.PageMatch::pageNumber)
+                        .containsExactly(1, 2));
+        assertThat(found(run + " \"بودجه مخزن\"")).as("a phrase stays within a page").isEmpty();
+        assertThat(found(run + " بودجه تجهیز")).as("every word is still required").isEmpty();
     }
 
     @Test
@@ -206,9 +210,10 @@ class ContentSearchTest extends DatabaseSupport {
         rows.add(new FileContentRepository.PageRow(1, 1, "PAGE", null, "TEXT", null, "ادامه " + run, ContentFolding.fold("ادامه " + run)));
         read(book.getId(), rows.toArray(FileContentRepository.PageRow[]::new));
         var result = underTest.search(run, false, 0, 10, adminId).items().getFirst();
-        assertThat(result.pages()).extracting(ContentSearchService.PageMatch::pageNumber).containsExactly(1, 2);
-        assertThat(result.hit().pages()).isEqualTo(5);
-        assertThat(result.morePages()).isEqualTo(3);
+        assertThat(result.pages()).as("page 1's two parts are one page").extracting(ContentSearchService.PageMatch::pageNumber)
+                .containsExactly(1, 2, 3);
+        assertThat(result.matchedPages()).isEqualTo(5);
+        assertThat(result.morePages()).isEqualTo(2);
 
         List<Integer> all = new ArrayList<>();
         for (int i = 0; i < 5; i++) {
@@ -229,32 +234,33 @@ class ContentSearchTest extends DatabaseSupport {
     }
 
     @Test
-    @DisplayName("the search is planned on the GIN index of the pages, never by reading them all")
+    @DisplayName("the search is planned on the indexes of the pages and of the names, never by reading them all")
     void plannedOnTheIndex() {
         FolderReadScope restricted = FolderReadScope.ofUser(adminId, false);
-        MapSqlParameterSource parameters = FileContentRepository.scoped(restricted)
-                .addValue("query", "'قرارداد':*").addValue("cap", PostgresContentSearch.MOST_PAGES_RANKED).addValue("limit", 21).addValue("offset", 0L);
         // As SearchIndexTest plans: only scans with an index condition left, so that a near-empty table
         // cannot be read whole - the question is whether the index can serve the search.
         jdbc.execute("SET LOCAL enable_seqscan = off");
         jdbc.execute("SET LOCAL enable_indexscan = off");
         jdbc.execute("SET LOCAL enable_indexonlyscan = off");
-        ContentQuery query = ContentQuery.of("قرارداد").orElseThrow();
-        String plan = String.join("\n", named.queryForList("EXPLAIN " + PostgresContentSearch.searchSql(
-                SearchCriteria.ofText(query, false), restricted, PostgresContentSearch.Path.WORDS_FIRST), parameters, String.class));
-        assertThat(plan).contains("ix_file_content_page_search");
-        assertThat(String.join("\n", named.queryForList("EXPLAIN " + PostgresContentSearch.searchSql(
-                SearchCriteria.ofText(query, true), FolderReadScope.everything(), PostgresContentSearch.Path.WORDS_FIRST),
-                parameters, String.class))).contains("ix_file_content_page_search");
+        ContentQuery query = ContentQuery.of("قرارداد اجاره").orElseThrow();
+        for (FolderReadScope scope : List.of(restricted, FolderReadScope.everything())) {
+            SearchCriteria criteria = SearchCriteria.ofText(query, false);
+            MapSqlParameterSource parameters = ContentSearchSql.parameters(criteria, scope).addValue("limit", 21).addValue("offset", 0L);
+            assertThat(String.join("\n", named.queryForList("EXPLAIN " + ContentSearchSql.search(criteria, scope,
+                    new ContentSearchSql.Plan(ContentSearchSql.Path.WORDS_FIRST, List.of(0, 1))), parameters, String.class)))
+                    .as("the words through theirs, the names through theirs")
+                    .contains("ix_file_content_page_search", "ix_file_details_search_name_trgm");
+        }
     }
 
     @Test
-    @DisplayName("a word on more pages than are ranked is answered from the newest of them, and says so; a selective one is not")
+    @DisplayName("a word few pages hold is looked up, and its answer is whole")
     void broadIsBounded() {
         FileDetailsDTO file = upload("probe.txt", folderA);
         read(file.getId(), page(0, "WHOLE", run + " انتخابی"));
         PostgresContentSearch engine = new PostgresContentSearch(named);
-        assertThat(engine.isBroad(ContentQuery.of(run).orElseThrow())).isFalse();
+        assertThat(engine.planOf(SearchCriteria.ofText(ContentQuery.of(run).orElseThrow(), false), FolderReadScope.everything()))
+                .isEqualTo(new ContentSearchSql.Plan(ContentSearchSql.Path.WORDS_FIRST, List.of(0)));
         var results = underTest.search(run, false, 0, 10, adminId);
         assertThat(results.limited()).isFalse();
         assertThat(results.items()).singleElement().satisfies(r -> assertThat(r.hit().limited()).isFalse());

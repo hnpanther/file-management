@@ -147,6 +147,7 @@ public class TrashPurge {
         Purged total = new Purged(0, 0, 0);
         Set<Integer> failed = new HashSet<>();
         int left = properties.purgeBatch();
+        int keptBack = 0;
         while (left > 0) {
             List<Integer> due = entries.findDeletedBefore(before, PageRequest.of(0, Math.min(left, 100) + failed.size()))
                     .stream().filter(id -> !failed.contains(id)).limit(left).toList();
@@ -160,6 +161,13 @@ public class TrashPurge {
                             .map(entry -> purgeEntry(entry, entry.getDeletedBy(), AUTOMATIC))
                             .orElse(new Purged(0, 0, 0)));
                     total = total.plus(purged);
+                } catch (DependencyResourceException kept) {
+                    // Referenced, on hold or still to be kept (TrashPurgeGuard): not this night's work, so not of its
+                    // batch either - or as many held entries as a batch would keep every other from being purged.
+                    left++;
+                    keptBack++;
+                    failed.add(id);
+                    logger.debug("recycle bin entry id={} is kept: {}", id, kept.getMessage());
                 } catch (RuntimeException e) {
                     failed.add(id);
                     logger.error("purging recycle bin entry id={} failed; left for the next run", id, e);
@@ -167,8 +175,9 @@ public class TrashPurge {
             }
         }
         if (total.entries() > 0 || !failed.isEmpty()) {
-            logger.info("recycle bin: {} entr(ies) older than {} day(s) purged, {} file(s), {} byte(s); {} failed",
-                    total.entries(), properties.retentionDays(), total.files(), total.bytes(), failed.size());
+            logger.info("recycle bin: {} entr(ies) older than {} day(s) purged, {} file(s), {} byte(s); {} kept, {} failed",
+                    total.entries(), properties.retentionDays(), total.files(), total.bytes(), keptBack,
+                    failed.size() - keptBack);
         }
         return total;
     }

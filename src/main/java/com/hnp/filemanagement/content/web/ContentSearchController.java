@@ -20,8 +20,8 @@ import java.util.List;
 import java.util.stream.Stream;
 
 /**
- * Search (roadmap 11.2, 12.8): a GET form, so a search is a link that can be kept - words in the text
- * inside the files, a fragment of the name, a folder and those below it, the file's metadata and a
+ * Search (roadmap 11.2, 11.7, 12.8): a GET form, so a search is a link that can be kept - words anywhere in a
+ * file, in its text or its name, a fragment of the name alone, a folder and those below it, the file's metadata and a
  * folder's above it, kinds, dates, every version or the latest. Each result is a file's revision with
  * its folder's trail, the pages its words are on with a snippet of each, a link that opens a PDF at
  * that page, and what its metadata holds for the keys asked. Only files in folders the person may
@@ -95,7 +95,7 @@ public class ContentSearchController {
         // Every part asked, for the pager's links - the page number alone added to them. Encoded by hand:
         // a URI template would take a metadata document's braces for variables.
         StringBuilder link = new StringBuilder("?sort=").append(encoded(order));
-        String[][] parts = {{"q", q}, {"name", name}, {"metadata", metadata}, {"folderMetadata", folderMetadata},
+        String[][] parts = {{"name", name}, {"metadata", metadata}, {"folderMetadata", folderMetadata},
                 {"type", kinds}, {"from", from}, {"to", to}, {"folder", folder == null ? null : String.valueOf(folder)},
                 {"all", allVersions ? "1" : null}, {"period", chosenPeriod}, {"uploader", chosenUploader},
                 {"minSizeKb", minSizeKb == null ? null : String.valueOf(minSizeKb)},
@@ -106,7 +106,8 @@ public class ContentSearchController {
                 link.append('&').append(part[0]).append('=').append(encoded(part[1]));
             }
         }
-        model.addAttribute("pageQuery", link.toString());
+        String withoutTheWords = link.toString();
+        model.addAttribute("pageQuery", withoutTheWords + wordsOf(q));
 
         // The advanced part of the form is open when any of its fields was used.
         boolean advanced = folder != null || !kinds.isBlank() || minSizeKb != null || maxSizeKb != null
@@ -122,15 +123,21 @@ public class ContentSearchController {
         globalGeneralLogging.detail("search page=" + page + (folder == null ? "" : " folder=" + folder)
                 + (allVersions ? " (every version)" : ""));
         try {
-            model.addAttribute("results", contentSearchService.search(new ContentSearchService.SearchRequest(
+            ContentSearchService.Results results = contentSearchService.search(new ContentSearchService.SearchRequest(
                     q, name, folder, metadata, folderMetadata, types, from, to, allVersions, order,
                     chosenPeriod, chosenUploader, minSizeKb, maxSizeKb, chosenVisibility, chosenSource),
-                    page, null, userDetails.getId()));
+                    page, null, userDetails.getId());
+            model.addAttribute("results", results);
+            model.addAttribute("didYouMeanQuery", withoutTheWords + wordsOf(results.didYouMean()));
         } catch (InvalidDataException e) {
             globalGeneralLogging.detail("InvalidDataException:" + e.getMessage());
             model.addAttribute("message", messages.get(e.getMessageCode().orElse("contentSearch.empty"), e.getMessageArguments()));
         }
         return VIEW;
+    }
+
+    private static String wordsOf(String q) {
+        return q == null || q.isBlank() ? "" : "&q=" + encoded(q);
     }
 
     private static String encoded(String value) {

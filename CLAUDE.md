@@ -14,6 +14,7 @@ follow it. This file adds only the points worth repeating for an AI assistant wo
 | What is it becoming? | [docs/target-architecture.md](docs/target-architecture.md) |
 | In what order, and what is next? | [docs/roadmap.md](docs/roadmap.md) — start at "Where things stand, and what comes next" |
 | How is it deployed and backed up? | [docs/deployment.md](docs/deployment.md) |
+| What is watched, who is told, and what does Prometheus read? | [docs/monitoring.md](docs/monitoring.md) |
 | How are the files moved to the object store, and back? | [docs/storage-copy.md](docs/storage-copy.md) |
 | What does an integration (APEX) call, and how does it move to the external ids? | [docs/api-v1.md](docs/api-v1.md) |
 | What does an S3 client call, and how is it signed? | [docs/api-s3.md](docs/api-s3.md) |
@@ -145,6 +146,20 @@ follow it. This file adds only the points worth repeating for an AI assistant wo
   `PostgresContentSearch.conditions` that an index serves, a parameter masked in `GlobalGeneralLogging`
   if a person typed it, and a case in `AdvancedSearchScaleTest`; a revision's pages are read through
   `PAGES_OF_ONE` (the key, behind a fence), never joined to the pages as a set.
+* **A search's words are units, each required anywhere in the revision or in its name** (roadmap 11.7, `ContentQuery`), not on one
+  page; how Persian writes a word is `PersianForms`, asked and never stored. **A change to the folding** (`SearchKey`,
+  `ContentFolding`) raises `ContentIndexer.VERSION` - the pages are worked through again behind it - and brings a migration for the names'
+  stored keys. A way of answering a search (`ContentSearchSql.Path`) must answer as the others do: `ContentSearchPathsTest`. A suggested
+  word is shown only after a search in the reader's own scope found it.
+* **What is kept is not deleted** (roadmap 13.5, package `retention`): a new way to delete, purge, move, restore or reclass a file or a
+  folder asks `RetentionProtection` before it writes; it refuses administrators too. `RetainedException` is a 409 - a new surface answers it
+  as its clients expect (S3 `AccessDenied`). A new way is a case in `RetentionTest`.
+* **Renaming, moving or deleting a folder asks for write on its parent** (issue 111): `FolderAccessService.requireChangeAccess`, and a page
+  offers them by `changeable`, never by write on the folder itself.
+* **A thing to watch is a `SystemCheck`** (roadmap 13.8, `monitoring/check`): cheap, changing nothing, its title
+  `monitoring.check.<key>`; the page, the alerts and the metrics follow by themselves. No monitoring setting stops the start, no metric
+  names a file or a person, and the metrics token is never logged. Every store is wrapped by `TimedBlobStore` in `BlobStoreConfig`:
+  test a bean against the port, never with `instanceof` the backend.
 * **A report counts over the reader's folders, in one statement** (2.16.0, package `report`):
   `ReportRepository`'s `with` / `readable` (the readable folders, `seen`, asked once per folder), never
   a figure counted in Java over rows read whole; `planFor` first. A month is a Jalali month

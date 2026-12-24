@@ -435,12 +435,16 @@ class ImsWorkflowFixesTest extends DatabaseSupport {
         var listing = explorer.contentOf(folder.getId(), 0, 20, admin.getId());
         assertThat(listing.writable()).isFalse();
         assertThat(listing.manageable()).isFalse();
+        assertThat(listing.changeable()).isFalse();
         assertThat(listing.readable()).isTrue();
         var version = templates.listVersions(template.externalId(), admin.getId()).getFirst();
         templates.attachWordTemplate(version.externalId(), "form.docx",
                 ImsContent.of(templates.generateStarterDocx(version.externalId(), admin.getId())), null, admin.getId());
         var access = folderAccessService.accessFor(admin.getId());
         assertThatThrownBy(() -> folderAccessService.requireWriteAccess(access, folder))
+                .isInstanceOf(AccessDeniedException.class);
+        // The IMS's own top folder too, whose parent is outside it (issue 111).
+        assertThatThrownBy(() -> folderAccessService.requireChangeAccess(access, folderRepository.findById(imsRootId).orElseThrow()))
                 .isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(() -> folderAccessService.requireWriteAccess(access, folderRepository.findById(imsRootId).orElseThrow()))
                 .isInstanceOf(AccessDeniedException.class);

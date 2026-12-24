@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.file.domain;
 
+import com.hnp.filemanagement.retention.RetentionProtection;
 import com.hnp.filemanagement.folder.domain.FolderReadScope;
 import com.hnp.filemanagement.audit.domain.ActionHistoryService;
 import com.hnp.filemanagement.folder.domain.FolderAccessService;
@@ -136,6 +137,8 @@ public class FileService {
      */
     public static final int PRIVATE = 0;
 
+    private final RetentionProtection retention;
+    private final FileMetrics fileMetrics;
     private final FileInfoRepository fileInfoRepository;
     private final FileDetailsRepository fileDetailsRepository;
     private final UserRepository userRepository;
@@ -178,7 +181,11 @@ public class FileService {
                        FileLockService fileLockService,
                        com.hnp.filemanagement.webhook.FolderWebhookService folderWebhookService,
                        EntityManager entityManager,
-                       ObsoleteRevisions obsoleteRevisions) {
+                       ObsoleteRevisions obsoleteRevisions,
+                       RetentionProtection retention,
+                       FileMetrics fileMetrics) {
+        this.retention = retention;
+        this.fileMetrics = fileMetrics;
         this.fileInfoRepository = fileInfoRepository;
         this.fileDetailsRepository = fileDetailsRepository;
         this.userRepository = userRepository;
@@ -626,6 +633,7 @@ public class FileService {
         folderAccessService.requireWriteAccess(access, fileInfo);
         folderAccessService.requireWriteAccess(access, target);
         fileLockService.requireNotLockedByOther(fileInfo, principalId);
+        retention.requireFileMayMoveTo(fileInfoId, target.getPath());
         if (isDuplicate(fileInfo.getFileName(), target.getId())) {
             throw new DuplicateResourceException("file with name=" + fileInfo.getFileName()
                     + " already exists in folder id=" + target.getId());
@@ -1184,6 +1192,7 @@ public class FileService {
         // Every new revision - the form, v1, v2 and S3 alike, every one of them stored here - is queued
         // for its contents to be read (roadmap 11.2), in this transaction: rolled back, it is not queued.
         contentQueue.enqueue(fileDetails.getId());
+        fileMetrics.uploaded(stored.sizeBytes());
     }
 
     private static void requireValidState(int newState) {

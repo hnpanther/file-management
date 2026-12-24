@@ -237,18 +237,21 @@ class FolderManagementTest extends DatabaseSupport {
                 .andExpect(status().isCreated());
 
         // writable is about filing documents, which any folder below the root takes since V2.9;
-        // manageable is about the folder itself. The WRITE grant on the sub-category reaches both.
+        // manageable is about making folders in it. The WRITE grant on the sub-category reaches both. changeable is
+        // about its own name and place, which are its parent's (issue 111): the granted folder's are not theirs.
         mockMvc.perform(get("/resource/folders/children").param("folderId", String.valueOf(chain.subCategoryId()))
                         .with(user(principal(restrictedId, PermissionEnum.REST_GET_FOLDER_CONTENT))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.writable").value(true))
                 .andExpect(jsonPath("$.manageable").value(true))
+                .andExpect(jsonPath("$.changeable").value(false))
                 .andExpect(jsonPath("$.canHoldFolders").value(true));
         mockMvc.perform(get("/resource/folders/children").param("folderId", String.valueOf(chain.tagId()))
                         .with(user(principal(restrictedId, PermissionEnum.REST_GET_FOLDER_CONTENT))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.writable").value(true))
-                .andExpect(jsonPath("$.manageable").value(true));
+                .andExpect(jsonPath("$.manageable").value(true))
+                .andExpect(jsonPath("$.changeable").value(true));
         mockMvc.perform(get("/resource/folders/children").param("folderId", String.valueOf(otherSub.getId()))
                         .with(user(principal(restrictedId, PermissionEnum.REST_GET_FOLDER_CONTENT))))
                 .andExpect(status().isOk())

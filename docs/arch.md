@@ -69,8 +69,10 @@ com.hnp.filemanagement
 │               port/ and adapter/ (checked by ImsModuleBoundaryTest); core/ (org units, standards,
 │               lookups, numbering, links), audit/ (ISO 19011), capa/ (ISO 9001 §10.2), and
 │               document/ (controlled documents, versioned form builder & pure-Java .docx engine)
+├── monitoring/ what the application watches about itself, its alerts and metrics (13.8, docs/monitoring.md)
 ├── notification/ shared in-app notification inbox (13.3 + 8.15)
 ├── report/     the reports on the files (2.16.0): their statements, the daily count, the pages, CSV
+├── retention/  how long files are kept, legal holds, the disposal list (13.5): asked by every delete and move
 ├── settings/   the general settings page and its app_setting rows
 ├── storage/    the BlobStore port, its filesystem and S3 adapters, the storage write journal,
 │               sweeper, checksum backfill, and periodic SHA-256 integrity scrubber (13.2)
@@ -164,8 +166,8 @@ spaces, inner dots and Persian are fine).
 ### Managing the tree
 
 `FolderService` is the one writer of `folder`: `create(parentId, …)`, `rename`, `move`,
-`delete`, each needing `WRITE` on the folder concerned (the parent for a create and a delete,
-both parents for a move) and each writing an `action_history` row. A rename changes names,
+`delete`, each needing `WRITE` on the parent (both parents for a move): a folder's name and place are its
+parent's (`FolderAccessService.requireChangeAccess`, issue 111) and each writing an `action_history` row. A rename changes names,
 labels and — at the top level — the group; a move rewrites `parent`, `depth` and `path` for the
 whole subtree in one transaction, refuses the folder's own subtree, the depth limit and a taken
 sibling name, and carries the tag group across (a folder moved to the top level keeps the group
@@ -317,10 +319,20 @@ Tika (deploy/tika, a host of its own) and searched page by page (roadmap Phase 1
   a name and reduced to letters and digits, so matching depends on no locale; `search_vector` its
   generated `tsvector` (`simple`), GIN-indexed.
 * **Searching** (`ContentSearchService` over the `ContentSearch` port, `PostgresContentSearch`) - the
-  query made of folded words only (`ContentQuery`: each a prefix, all required, a quoted part a
-  phrase, every word on one page); the reader's grants in the query (`GrantedFolderPath`), the latest
-  version unless every one is asked for, both **before** any bound. Snippets cut in Java from the text
+  query made of folded words only (`ContentQuery`: units, each required **somewhere in the revision** - on any of its
+  pages or in its name (11.7); a word a prefix, a quoted part a phrase within one page); the reader's grants in the
+  query (`GrantedFolderPath`), the latest version unless every one is asked for, both **before** any bound. A name that
+  matches ranks first, then a page holding every word. Snippets cut in Java from the text
   as read (`Snippets`), the words found marked through the folded text's map, written with `th:text`.
+* **Persian forms** (`PersianForms`, 11.7) - asked by the query, never stored: a plural as its singular, an ending after a
+  space or a half-space, two neighbouring words as one. `ۀ` and `ة` are folded to `ه`, in the pages and in the names alike.
+* **After the reading** (`ContentIndexer`, `V3.36`, 11.7) - each revision's text folded by today's rules and its words
+  collected into `content_lexicon`, from the text already stored, for 20 seconds of each minute at most. `file_content.indexed`
+  holds the `VERSION` it was done by: a change of the folding raises `VERSION`, and the archive is worked through
+  again while the application runs. Until its turn a revision is searched as it was folded before.
+* **"Did you mean"** (`SpellingSuggestions`, 11.7) - for a search that found little, the nearest words of the lexicon by
+  trigram, offered and never searched unasked - and only when a search for those very words finds something in the reader's
+  own scope: a suggestion tells of no document they may not open.
 * **The advanced search** (2.16.0, roadmap 12.8) - beside the words, any of: a folder and those below
   it (the range of its `path`, `ix_folder_path`), a fragment of the name (the file list's folded key,
   its trigram index), the file's metadata and a folder's above it (`MetadataConditions`: a key a
@@ -328,19 +340,22 @@ Tika (deploy/tika, a host of its own) and searched page by page (roadmap Phase 1
   indexes; a described folder only if the reader may read it - no oracle), kinds, days (Gregorian,
   ISO, in the application's zone, the last included), and the order (best match, newest, oldest).
   `SearchCriteria` carries them; `PostgresContentSearch.conditions` makes each an indexed condition on
-  the revision, and `pathOf` picks one of four ways with two probes stopped at their bound:
+  the revision, and `planOf` picks one of five ways with two probes stopped at their bound (the statements are
+  `ContentSearchSql`'s, and `ContentSearchPathsTest` asks every way the same question and wants the same answer):
 
   | The words | The rest | The way |
   |---|---|---|
   | none | anything | `FILES_ONLY` - the revisions alone, newest first, no pages |
   | on at most 20,000 pages | anything | `WORDS_FIRST` - the words' GIN index behind a planning fence |
   | on more | at most 2,000 revisions | `FILES_FIRST` - those revisions, then each one's pages through the key |
-  | on more | more, or nothing | `NEWEST_PAGES` - the newest revisions walked back, each one's pages through the key, until 20,000 pages; said (`limited`) |
+  | on more | more, or nothing; by date, size or name | `IN_ORDER` - the revisions walked in the order asked, each tested until the page is full: nothing ranked, nothing left out |
+  | on more | more, or nothing; best match | `NEWEST_PAGES` - the newest revisions walked back, each one's pages through the key, until 20,000 pages; said (`limited`) |
 
   A revision's pages are read through the page key behind a fence (`PAGES_OF_ONE`), never joined as
   a set - joined, the planner scanned every page to keep a few. Measured at 100,000 pages and 10,000
-  described files (`AdvancedSearchScaleTest`): 14-45 ms without words, 28-44 the words first, up to
-  240 the files first, 311 the newest pages. The folder chooser offers, by name, the folders the
+  described files on 2026-12-24 (`AdvancedSearchScaleTest`, `ContentSearchScaleTest`): 16 to 595 ms for the advanced
+  ones; a rare word 56-173 ms, a word on 1% of the pages 90-135, on every page 584-761 by best match and 137-215 in an
+  order, "did you mean" among 500,000 words 560. The folder chooser offers, by name, the folders the
   reader may walk into (`folderChoices` over `FolderSearchRepository.visibleMatches`: access in the
   statement, the folder named exactly first, a sibling of the same label told apart by its name), with
   their trails - a folder chosen outside the grants is no results, and the page shows no name for it.
@@ -634,6 +649,10 @@ none of the three.
 
 What follows from the table:
 
+* **Retention and legal hold are asked first** (13.5, `RetentionProtection`): a delete - of a file, a revision, a folder - and a
+  purge are refused while a rule or a hold keeps anything of it; so are a move out of a held folder, and a move, a restore
+  elsewhere or a change of class that would take a file out from under the rule that keeps it. With no rule and no hold,
+  each asks one statement ([access.md](access.md#retention-and-legal-hold)).
 * **Nothing is removed but by a purge** (2.18.0, roadmap 13.1). Every delete is a move into the recycle bin -
   a folder of its own outside the tree (id 0, `/0/`), which no grant reaches and every list leaves out
   ([access.md](access.md#the-recycle-bin)) - and the rows and bytes of what was deleted stay until a purge, by hand
@@ -878,8 +897,9 @@ the folder from environment variables and never holds a credential in the file.
   parts read as one body (`S3PartsBody`) - no second path for a file to be stored by.
 
 * **`@Order(0)` `actuatorSecurityFilterChain`** — `securityMatcher("/actuator/**")`, stateless,
-  permits `/actuator/health`, `/actuator/health/**` and `/actuator/info` and refuses everything else
-  under `/actuator` whether or not it is exposed (roadmap 9.5).
+  permits `/actuator/health`, `/actuator/health/**` and `/actuator/info`, asks `/actuator/prometheus` for the metrics token
+  (`MetricsAuthorizationManager`, 13.8), and refuses everything else under `/actuator` with a plain 403, whether or not it is
+  exposed (roadmap 9.5).
 * **`@Order(1)` `apiSecurityFilterChain`** — `securityMatcher("/api/**")`, CSRF off, CORS off,
   `SessionCreationPolicy.STATELESS`. `ApiKeyAuthenticationFilter` is the only way in (issue 130): a request carrying `Authorization: Bearer fmk_…` is resolved through
   `ApiKeyService.authenticate` (hash comparison, enabled, not revoked, not expired) into a principal
@@ -1525,6 +1545,7 @@ schema at startup but never modifies it.
 | `filemanagement.reports.capacity-gb` | `0` | `ReportService`: the space given to the files; the growth report projects when it is full (2.16.0) |
 | `filemanagement.reports.snapshot-enabled` | `true` | `StorageSnapshotJob`: each top-level folder counted once a day into `storage_snapshot` |
 | `filemanagement.reports.cache-minutes` | `5` | `ReportCache`: how long a report is kept for the same reader and question (0 - 60) |
+| `filemanagement.monitoring.*` | on; no metrics token; no backup directory | `SystemMonitor` and its checks, `MetricsAuthorizationManager`: every one in [monitoring.md](monitoring.md) |
 | `filemanagement.storage.sweep-enabled` | `true` | `StorageSweeper`: whether the scheduled sweep of unfinished byte writes runs. Off leaves the notes for an operator to settle by hand |
 | `filemanagement.storage.sweep-every-minutes` | `15` | how often it runs. Read by the `@Scheduled` annotation from the raw property, because an annotation is resolved before any binding happens |
 | `filemanagement.storage.unfinished-after-minutes` | `60` | how old a byte write must be before it is treated as abandoned; longer than any upload could possibly take |

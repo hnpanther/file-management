@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.folder.domain;
 
+import com.hnp.filemanagement.retention.RetentionProtection;
 import com.hnp.filemanagement.audit.domain.ActionEnum;
 import com.hnp.filemanagement.audit.domain.ActionHistoryService;
 import com.hnp.filemanagement.audit.domain.EntityEnum;
@@ -71,6 +72,7 @@ public class FolderClassAssignment {
     private final Clock clock;
 
     private final FolderClassLock folderClassLock;
+    private final RetentionProtection retention;
 
     private final AtomicBoolean running = new AtomicBoolean();
     private volatile Run last;
@@ -80,7 +82,8 @@ public class FolderClassAssignment {
                                  FolderAccessService folderAccessService,
                                  UserRepository userRepository, ActionHistoryService actionHistoryService,
                                  NamedParameterJdbcTemplate jdbc, TransactionTemplate transactions, Clock clock,
-                                 FolderClassLock folderClassLock) {
+                                 FolderClassLock folderClassLock, RetentionProtection retention) {
+        this.retention = retention;
         this.folderClassLock = folderClassLock;
         this.folderRepository = folderRepository;
         this.folderClassRepository = folderClassRepository;
@@ -139,6 +142,8 @@ public class FolderClassAssignment {
         if (java.util.Objects.equals(beforeId, classId)) {
             return new Assigned(0);
         }
+        // A rule of the class it has may still keep files below it (roadmap 13.5).
+        retention.requireClassMayBecome(folderId, folder.getPath(), classId);
         folder.setFolderClass(after);
         folder.setUpdatedBy(userRepository.getReferenceById(principalId));
         // From the database, not from entities this transaction may have read before (Folder#classPath).

@@ -179,8 +179,9 @@
                     <!--
                       Managing the tree (Phase 7 step 4; any depth since V2.9): a new child while
                       the depth limit allows one, a rename, a move, and a delete of an empty
-                      folder. Shown where the caller holds WRITE on the folder on screen; each
-                      endpoint checks its own permission.
+                      folder. The new child is shown where the caller holds WRITE on the folder on
+                      screen (manageable), the other three where they hold it on its parent
+                      (changeable, issue 111); each endpoint checks its own permission.
                     -->
                     <button type="button" class="btn btn-secondary btn-sm" x-cloak
                             x-show="manageable && canHoldFolders"
@@ -190,21 +191,21 @@
                         <span th:text="#{explorer.manage.newFolder}">پوشهٔ جدید</span>
                     </button>
                     <button type="button" class="btn btn-secondary btn-sm" x-cloak
-                            x-show="manageable && folder && !isSystemFolder(folder)"
+                            x-show="changeable"
                             @click="openManage('rename')"
                             sec:authorize="hasAuthority('REST_RENAME_FOLDER') || hasAuthority('ADMIN')">
                         <i class="bi bi-pencil" aria-hidden="true"></i>
                         <span th:text="#{explorer.manage.rename}">تغییر نام</span>
                     </button>
                     <button type="button" class="btn btn-secondary btn-sm" x-cloak
-                            x-show="manageable && folder && !isSystemFolder(folder)"
+                            x-show="changeable"
                             @click="openMove()"
                             sec:authorize="hasAuthority('REST_MOVE_FOLDER') || hasAuthority('ADMIN')">
                         <i class="bi bi-arrows-move" aria-hidden="true"></i>
                         <span th:text="#{explorer.manage.move}">انتقال</span>
                     </button>
                     <button type="button" class="btn btn-secondary btn-sm" x-cloak
-                            x-show="manageable && folder && !isSystemFolder(folder) && !filter && totalHeld() === 0"
+                            x-show="changeable && !filter && totalHeld() === 0"
                             @click="deleteFolder()"
                             sec:authorize="hasAuthority('REST_DELETE_FOLDER') || hasAuthority('ADMIN')">
                         <i class="bi bi-trash" aria-hidden="true"></i>
@@ -216,7 +217,7 @@
                       subtree without being told what is in it.
                     -->
                     <button type="button" class="btn btn-secondary btn-sm" x-cloak
-                            x-show="manageable && folder && !isSystemFolder(folder) && !filter && totalHeld() > 0"
+                            x-show="changeable && !filter && totalHeld() > 0"
                             @click="deleteTree()"
                             sec:authorize="hasAuthority('REST_DELETE_FOLDER_TREE') || hasAuthority('ADMIN')">
                         <i class="bi bi-trash" aria-hidden="true"></i>
@@ -871,6 +872,7 @@
             readable: true,
             writable: false,
             manageable: false,
+            changeable: false,
             canHoldFolders: false,
             currentFolderId: null,
 
@@ -998,6 +1000,7 @@
                 this.readable = content.readable;
                 this.writable = content.writable;
                 this.manageable = content.manageable;
+                this.changeable = content.changeable;
                 this.canHoldFolders = content.canHoldFolders;
                 this.manage.mode = null;
                 this.move.open = false;
@@ -1347,11 +1350,6 @@
                     return "bi-person-fill";
                 }
                 return entry.folderCount > 0 ? "bi-folder-fill" : "bi-folder2";
-            },
-
-            /** The kinds nobody renames, moves or deletes by hand: the root, Profiles, a personal folder. */
-            isSystemFolder(folder) {
-                return folder.kind === "ROOT" || folder.kind === "PROFILES" || folder.kind === "USER_HOME";
             },
 
             /** Whether the form on screen is about a top-level folder, which is what carries a tag group. */

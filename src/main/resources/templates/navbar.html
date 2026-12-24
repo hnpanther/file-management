@@ -290,7 +290,7 @@
                 </div>
             </section>
 
-            <section sec:authorize="hasAuthority('GET_ALL_USER_PAGE') || hasAuthority('GET_ALL_ROLE_PAGE') || hasAuthority('GET_ALL_API_KEY_PAGE') || hasAuthority('ACCESS_REPORT_PAGE') || hasAuthority('UPLOAD_POLICY_PAGE') || hasAuthority('CONTENT_KIND_PAGE') || hasAuthority('TAG_GROUP_PAGE') || hasAuthority('FOLDER_CLASSES_PAGE') || hasAuthority('GENERAL_SETTINGS_PAGE') || hasAuthority('LOCKED_SIGN_INS_PAGE') || hasAuthority('ONLINE_USERS_PAGE') || hasAuthority('SIGN_IN_HISTORY_PAGE') || hasAuthority('CONTENT_EXTRACTION_PAGE') || hasAuthority('WEBHOOKS_PAGE') || hasAuthority('ADMIN')"
+            <section sec:authorize="hasAuthority('GET_ALL_USER_PAGE') || hasAuthority('GET_ALL_ROLE_PAGE') || hasAuthority('GET_ALL_API_KEY_PAGE') || hasAuthority('ACCESS_REPORT_PAGE') || hasAuthority('UPLOAD_POLICY_PAGE') || hasAuthority('CONTENT_KIND_PAGE') || hasAuthority('TAG_GROUP_PAGE') || hasAuthority('FOLDER_CLASSES_PAGE') || hasAuthority('GENERAL_SETTINGS_PAGE') || hasAuthority('LOCKED_SIGN_INS_PAGE') || hasAuthority('ONLINE_USERS_PAGE') || hasAuthority('SIGN_IN_HISTORY_PAGE') || hasAuthority('CONTENT_EXTRACTION_PAGE') || hasAuthority('WEBHOOKS_PAGE') || hasAuthority('RETENTION_PAGE') || hasAuthority('MONITORING_PAGE') || hasAuthority('ADMIN')"
                      class="flex flex-col gap-0.5">
                 <h3 class="app-nav-heading" th:text="#{nav.section.access}">کاربران و دسترسی‌ها</h3>
                 <a sec:authorize="hasAuthority('GET_ALL_USER_PAGE') || hasAuthority('ADMIN')"
@@ -347,6 +347,16 @@
                    th:href="@{/settings/folder-classes}" class="app-nav-link">
                     <i class="bi bi-diagram-3 app-nav-icon" aria-hidden="true"></i>
                     <span th:text="#{nav.access.folderClasses}">طبقه‌های پوشه</span>
+                </a>
+                <a sec:authorize="hasAuthority('RETENTION_PAGE') || hasAuthority('ADMIN')"
+                   th:href="@{/settings/retention}" class="app-nav-link">
+                    <i class="bi bi-hourglass-split app-nav-icon" aria-hidden="true"></i>
+                    <span th:text="#{nav.access.retention}">مدت نگهداری و منع حذف</span>
+                </a>
+                <a sec:authorize="hasAuthority('MONITORING_PAGE') || hasAuthority('ADMIN')"
+                   th:href="@{/settings/monitoring}" class="app-nav-link">
+                    <i class="bi bi-activity app-nav-icon" aria-hidden="true"></i>
+                    <span th:text="#{nav.access.monitoring}">پایش سامانه</span>
                 </a>
                 <a sec:authorize="hasAuthority('GENERAL_SETTINGS_PAGE') || hasAuthority('ADMIN')"
                    th:href="@{/settings/general}" class="app-nav-link">

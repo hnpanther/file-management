@@ -37,6 +37,19 @@ class SnippetsTest {
     }
 
     @Test
+    @DisplayName("a word in the form the page has it: a plural for its singular, two words for one and one for two")
+    void theOtherForms() {
+        assertThat(marked("کتاب خانه‌های شهر", "کتاب‌خانه")).containsExactly("کتاب خانه‌های");
+        assertThat(marked("کتابخانهٔ شهر", "کتاب خانه")).containsExactly("کتابخانهٔ");
+        assertThat(marked("متن قرارداد و قراردادی دیگر", "قراردادها")).containsExactly("قرارداد");
+        assertThat(marked("کتاب ها رسید", "کتاب ها")).containsExactly("کتاب");
+    }
+
+    private static List<String> marked(String text, String typed) {
+        return Snippets.of(text, terms(typed)).segments().stream().filter(Snippets.Segment::match).map(Snippets.Segment::text).toList();
+    }
+
+    @Test
     @DisplayName("a long page: the snippet is around the first word found, cut at words, said to go on both ways")
     void aWindow() {
         String text = "آغاز ".repeat(200) + "مخزن تحت فشار " + "پایان ".repeat(200);

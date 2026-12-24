@@ -50,4 +50,8 @@ public interface FolderClassRepository extends JpaRepository<FolderClass, Intege
                    OR EXISTS (SELECT 1 FROM FolderClassChild ch WHERE ch.folderClass = c AND ch.childClass.id = :classId))
             """)
     boolean isNamedByAnotherClass(@Param("classId") int classId);
+
+    /** Whether a retention rule is of this class (roadmap 13.5). */
+    @Query(nativeQuery = true, value = "SELECT EXISTS (SELECT 1 FROM retention_rule WHERE class_id = :classId)")
+    boolean isNamedByARetentionRule(@Param("classId") int classId);
 }

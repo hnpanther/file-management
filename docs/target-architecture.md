@@ -322,10 +322,12 @@ one table. No exception message ever reaches a client verbatim (issue 15).
   `/info` (build + git metadata).
 * Custom health indicators for the database **and** the configured `BlobStore` — a full disk or an
   unreachable bucket must fail readiness (issue 41). The actuator and its readiness group exist
-  since 9.5; the `BlobStore` indicator comes with Phase 4.
+  since 9.5, the `BlobStore` indicator since 2.7.3 (issue 104), the metrics and alerts since 13.8
+  ([monitoring.md](monitoring.md)).
 * Structured JSON logging to stdout in containers; the `D:/files/logs` appender becomes a
   profile-scoped, property-driven option (issue 40).
-* Micrometer timers on upload, download and blob-store operations, tagged by backend.
+* Micrometer timers on upload, download and blob-store operations, tagged by backend - **done** (13.8): requests by route,
+  `TimedBlobStore` by operation and backend.
 
 ## Configuration
 

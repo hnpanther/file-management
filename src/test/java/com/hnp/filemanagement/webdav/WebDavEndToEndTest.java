@@ -80,6 +80,8 @@ class WebDavEndToEndTest extends DatabaseSupport {
 
     private static final String RAW_PASS = "StrongPass#2026!";
 
+    @Autowired
+    private com.hnp.filemanagement.retention.LegalHolds legalHolds;
     @Autowired private AppSettingService settings;
     @Autowired private MockMvc mockMvc;
     @Autowired private UserRepository userRepository;
@@ -177,6 +179,24 @@ class WebDavEndToEndTest extends DatabaseSupport {
         mockMvc.perform(delete(base + "/Executive").with(auth)).andExpect(status().isNotFound());
         mockMvc.perform(get(file).with(auth)).andExpect(status().isOk()).andExpect(content().string("must remain"));
         assertThat(folderRepository.existsById(secretFolder.getId())).isTrue();
+    }
+
+    @Test
+    @DisplayName("What a legal hold keeps is a 409 to a DELETE and to a MOVE out of its folder, and stays where it is")
+    void aHeldFileIsNotDeleted() throws Exception {
+        String base = "/dav/" + sharedRoot.getName();
+        var owner = httpBasic(admin.getUsername(), RAW_PASS);
+        String file = base + "/Policies/held.txt";
+        mockMvc.perform(put(file).content("evidence").with(owner)).andExpect(status().isCreated());
+        int hold = legalHolds.place("case", "reason", admin.getId());
+        legalHolds.holdFolder(hold, readOnlyFolder.getId(), admin.getId());
+        mockMvc.perform(delete(file).with(owner)).andExpect(status().isConflict());
+        mockMvc.perform(delete(base + "/Policies").with(owner)).andExpect(status().isConflict());
+        mockMvc.perform(dav("MOVE", file).header("Destination", "http://localhost" + base + "/Executive/held.txt").with(owner))
+                .andExpect(status().isConflict());
+        mockMvc.perform(get(file).with(owner)).andExpect(status().isOk()).andExpect(content().string("evidence"));
+        legalHolds.release(hold, "over", admin.getId());
+        mockMvc.perform(delete(file).with(owner)).andExpect(status().isNoContent());
     }
 
     @Test

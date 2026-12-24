@@ -177,7 +177,7 @@ is `IncompleteBody` and stores nothing, whether or not its hash was signed (`S3M
 `rclone delete` send it. Up to **1000** `<Object>`s, each a `<Key>` and optionally a `<VersionId>`; each
 deleted as its own `DELETE` would delete it - the same capabilities, grants and records - and **in a
 transaction of its own**, so one refused does not keep the others. The answer lists each as
-`<Deleted>` or as an `<Error>` with its code (`AccessDenied`, `FolderNotEmpty`, `InvalidArgument`,
+`<Deleted>` or as an `<Error>` with its code (`AccessDenied`, `FolderNotEmpty`, `FileCheckedOut`, `InvalidArgument`,
 `ServiceUnavailable`); with `<Quiet>true</Quiet>`, the errors only. A key that names nothing is
 `Deleted`, as in S3. The body's hash is checked against its signature as an upload's is, and it is
 read with no DTD and no entity (a `<!DOCTYPE` is refused), at most 2 MiB.
@@ -223,10 +223,11 @@ S3's XML (`<Error><Code>…</Code><Message>…</Message><Resource>…</Resource>
 | 403 | `SignatureDoesNotMatch` | a wrong secret, or a request changed after it was signed |
 | 403 | `InvalidAccessKeyId` | no such S3 key, or one disabled, revoked or expired |
 | 403 | `RequestTimeTooSkewed`, `AccessDenied` (expired URL) | the clock, or a pre-signed URL past its time |
-| 403 | `AccessDenied` | no grant or no capability for what was asked |
+| 403 | `AccessDenied` | no grant or no capability for what was asked; or a delete of what a retention rule or a legal hold keeps (after 2.19.0) - a new version is still taken |
 | 404 | `NoSuchBucket`, `NoSuchKey`, `NoSuchUpload` | |
 | 400 | `InvalidPart`, `InvalidPartOrder`, `BadDigest` | a multipart completion naming a part not sent or out of order; a part not matching its `Content-MD5` |
 | 409 | `FolderNotEmpty` | a folder deleted with something in it |
+| 409 | `FileCheckedOut` | a `PUT`, a `DELETE` or a multipart completion of a file somebody else has checked out ([issue 149](issues.md#149-a-file-checked-out-by-somebody-else-answers-500-on-the-s3-surface--s3)): nothing was stored or deleted, the parts of an upload are kept; send it again once the file is checked in. This server's own code, not S3's |
 | 412 | `PreconditionFailed` | `If-None-Match: *` and the title is there |
 | 400 | `EntityTooLarge` | above the server's upload cap, or the lower one an administrator set for S3 (as S3 answers it); of a multipart upload, its parts together |
 | 400 | `MetadataTooLarge` | more than 2 KB of `x-amz-meta-*` |

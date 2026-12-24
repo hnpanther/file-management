@@ -370,7 +370,8 @@ screen **is** the choice, updated on every step: `chosen` (`{id, title, path}`, 
 root is on screen and the caller does not take it) and a `folder-chosen` event on the root
 element, which the upload form binds to its hidden input and the explorer's move panel to its
 target - no separate "choose" click. `selectRoot` says whether `Home` may be chosen (a folder
-move's target may be the root; an upload's or a file move's may not).
+move's target may be the root; an upload's or a file move's may not). Where the choice commits to something - a retention
+rule, a legal hold - it is `false` too: with it, a form sent with nothing picked would mean everything.
 
 ### Detail pages
 
@@ -389,7 +390,8 @@ login treatment.
 
 - The sidebar becomes an offcanvas drawer below Tailwind's `lg` breakpoint and remains keyboard
   accessible; the top bar stays fixed at every width.
-- Tables scroll horizontally on narrow displays; meaningful column content is not hidden to force a fit.
+- Tables scroll horizontally on narrow displays; meaningful column content is not hidden to force a fit. A table of three or four
+  short columns adds `table-compact` (retention, legal holds, monitoring): narrower before it scrolls, its badges on one line.
 - Empty results render outside the wide table so the message remains fully visible on mobile.
 - Side filters move before result content on narrow displays.
 - Touch targets are approximately 44px high or larger.
@@ -467,15 +469,22 @@ URL. A checkbox that is not ticked is not posted, so the controller reads absenc
 box is rendered disabled for someone who may see the page but not save it, and the save button
 is not rendered at all for them.
 
+### Retention, legal holds and monitoring
+
+`settings/retention.html`, `legal-holds.html`, `legal-hold.html`, `disposal.html` and `monitoring.html`: a list, and a form only for who may
+change it. A file's own page says what keeps it (the rule and until when, or the hold's title), and the explorer offers rename, move
+and delete where they would be taken (`changeable`); what cannot be known beforehand - a rule over a folder's files - is refused with a
+sentence naming the rule or the hold. Nothing that can delete is a single click: the disposal list asks first.
+
 ### Managing folders from the explorer
 
 The explorer (`file-management/files/file-explorer.html`) is where the tree is edited, since
 Phase 7 step 4 removed the taxonomy pages. Four controls sit in the content pane's toolbar,
 each rendered only for a permission (`sec:authorize` on `REST_CREATE_FOLDER`,
 `REST_RENAME_FOLDER`, `REST_MOVE_FOLDER`, `REST_DELETE_FOLDER`) and shown only when the folder
-on screen reports `manageable` (the caller holds `WRITE` on it) and the operation applies:
-*new folder* while `canHoldFolders` (the depth limit is not reached), *rename* and *move* on
-anything but the root, *delete* on an empty folder that is not the root, and - for a holder of
+on screen allows it: *new folder* where it is `manageable` (the caller holds `WRITE` on it) and
+`canHoldFolders` (the depth limit is not reached); *rename*, *move* and - on an empty folder -
+*delete* where it is `changeable` (the caller holds `WRITE` on its parent, and it is no system folder), and - for a holder of
 `REST_DELETE_FOLDER_TREE` - *delete with contents* on a full one (roadmap 10.3). No disabled
 buttons stand in for what a person cannot do. The tree delete first reads the folder's details
 and asks with the totals in the question - "this folder with N folders and M files inside it
@@ -497,7 +506,7 @@ and the overlay clear both.
 
 **System folders in the explorer** (roadmap 10.4): `Profiles` (kind `PROFILES`, a people icon)
 and a personal folder (`USER_HOME`, a person icon) get no rename, move or delete button
-(`isSystemFolder`), `Profiles` gets no "new folder" or "upload here" either, and a folder with
+(the server's `changeable` is false for them), `Profiles` gets no "new folder" or "upload here" either, and a folder with
 a quota shows `used / quota` in its details pane (`explorer.details.quota`).
 
 **Downloading from the explorer** (roadmap 10.2) needs no visit to the file page. Every file

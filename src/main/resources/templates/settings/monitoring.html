@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl"
+      xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:th="http://www.thymeleaf.org">
+<head>
+    <th:block th:replace="~{fragments.html :: head-assets}"></th:block>
+    <title th:text="#{monitoring.pageTitle}">پایش سامانه | سامانه مدیریت اسناد</title>
+</head>
+<!-- What the application watches about itself (roadmap 13.8): MonitoringController, over SystemMonitor and SystemAlerts. -->
+<body>
+<div th:replace="~{navbar.html :: navbar}"></div>
+
+<main class="container-fluid app-content">
+    <header class="page-header">
+        <div>
+            <h1 class="page-title" th:text="#{monitoring.title}">پایش سامانه</h1>
+            <p class="text-sm text-ink-500" th:text="#{monitoring.intro}"></p>
+            <p class="text-sm text-ink-500" id="metrics-state"
+               th:text="${metricsReadable} ? #{monitoring.metrics.on} : #{monitoring.metrics.off}"></p>
+        </div>
+    </header>
+
+    <div th:unless="${enabled}" class="alert alert-warning" id="monitoring-off" th:text="#{monitoring.disabled}"></div>
+
+    <section class="card mb-4" aria-labelledby="open-title">
+        <div class="card-body">
+            <h2 id="open-title" class="text-base font-semibold" th:text="#{monitoring.open}">هشدارهای باز</h2>
+            <div th:if="${#lists.isEmpty(open)}" class="empty-state" th:text="#{monitoring.open.none}"></div>
+            <div th:unless="${#lists.isEmpty(open)}" class="overflow-x-auto">
+                <table class="table table-compact" id="open-alerts">
+                    <thead>
+                    <tr>
+                        <th th:text="#{monitoring.column.severity}">شدت</th>
+                        <th th:text="#{monitoring.column.what}">موضوع</th>
+                        <th th:text="#{monitoring.column.detail}">شرح</th>
+                        <th th:text="#{monitoring.column.raised}">آغاز</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr th:each="a : ${open}">
+                        <td><span class="badge" th:classappend="${a.severity().name() == 'CRITICAL' ? 'badge-danger' : 'badge-warning'}"
+                                  th:text="${@reportFormat.label('monitoring.severity.' + a.severity().name())}"></span></td>
+                        <td th:text="${@reportFormat.label('monitoring.check.' + a.check())}"></td>
+                        <td th:text="${a.detail()}"></td>
+                        <td class="technical" dir="ltr" th:text="${@jalali.format(a.raisedAt())}"></td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+
+    <section class="card mb-4" aria-labelledby="now-title">
+        <div class="card-body">
+            <h2 id="now-title" class="text-base font-semibold" th:text="#{monitoring.now}">وضعیت اکنون</h2>
+            <p th:if="${look == null and enabled}" class="empty-state" th:text="#{monitoring.notYet}"></p>
+            <th:block th:if="${look != null}">
+                <p class="text-sm text-ink-500" th:text="#{monitoring.lastLook(${@jalali.format(look.at())})}"></p>
+                <dl id="monitoring-now" class="mt-3 grid gap-4">
+                    <div th:each="s : ${look.sections()}" th:id="${'check-' + s.key()}">
+                        <dt class="font-semibold" th:text="${@reportFormat.label('monitoring.check.' + s.key())}"></dt>
+                        <dd th:each="r : ${s.readings()}" class="mt-1 flex flex-wrap items-center gap-2" th:with="state=${r.state().name()}">
+                            <span class="badge" th:classappend="${state == 'OK' ? 'badge-success' : (state == 'CRITICAL' ? 'badge-danger' : (state == 'WARNING' ? 'badge-warning' : 'badge-secondary'))}"
+                                  th:text="${@reportFormat.label('monitoring.state.' + state)}"></span>
+                            <span th:text="${r.text()}"></span>
+                        </dd>
+                    </div>
+                </dl>
+            </th:block>
+        </div>
+    </section>
+
+    <section class="card" aria-labelledby="closed-title">
+        <div class="card-body">
+            <h2 id="closed-title" class="text-base font-semibold" th:text="#{monitoring.closed}">هشدارهای پایان‌یافته</h2>
+            <div th:if="${#lists.isEmpty(closed)}" class="empty-state" th:text="#{monitoring.closed.none}"></div>
+            <div th:unless="${#lists.isEmpty(closed)}" class="overflow-x-auto">
+                <table class="table table-compact" id="closed-alerts">
+                    <thead>
+                    <tr>
+                        <th th:text="#{monitoring.column.what}">موضوع</th>
+                        <th th:text="#{monitoring.column.detail}">شرح</th>
+                        <th th:text="#{monitoring.column.raised}">آغاز</th>
+                        <th th:text="#{monitoring.column.closed}">پایان</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr th:each="a : ${closed}">
+                        <td th:text="${@reportFormat.label('monitoring.check.' + a.check())}"></td>
+                        <td th:text="${a.detail()}"></td>
+                        <td class="technical" dir="ltr" th:text="${@jalali.format(a.raisedAt())}"></td>
+                        <td class="technical" dir="ltr" th:text="${@jalali.format(a.closedAt())}"></td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+</main>
+
+<th:block th:replace="~{fragments.html :: scripts}"></th:block>
+</body>
+</html>

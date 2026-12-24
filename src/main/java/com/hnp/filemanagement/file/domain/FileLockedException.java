@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.file.domain;
 
+import com.hnp.filemanagement.shared.exception.LocalizedRefusal;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.ResponseStatus;
 
@@ -11,7 +12,7 @@ import java.util.Optional;
  * another user (roadmap 13.4). Maps to HTTP {@code 409 Conflict}.
  */
 @ResponseStatus(code = HttpStatus.CONFLICT)
-public class FileLockedException extends RuntimeException {
+public class FileLockedException extends RuntimeException implements LocalizedRefusal {
 
     private final int fileId;
     private final String lockedByUsername;
@@ -41,10 +42,12 @@ public class FileLockedException extends RuntimeException {
         return expiresAt;
     }
 
+    @Override
     public Optional<String> getMessageCode() {
         return Optional.ofNullable(messageCode);
     }
 
+    @Override
     public Object[] getMessageArguments() {
         return messageArguments.clone();
     }

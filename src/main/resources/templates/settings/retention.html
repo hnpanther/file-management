@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl"
+      xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+    <th:block th:replace="~{fragments.html :: head-assets}"></th:block>
+    <title th:text="#{retention.pageTitle}">مدت نگهداری | سامانه مدیریت اسناد</title>
+</head>
+<!-- The retention rules (roadmap 13.5): RetentionRuleController, over RetentionRules. -->
+<body>
+<div th:replace="~{navbar.html :: navbar}"></div>
+
+<main class="container-fluid app-content">
+    <header th:replace="~{settings/retention-fragments :: header('rules')}"></header>
+
+    <section class="card mb-5" aria-labelledby="form-title"
+             sec:authorize="hasAuthority('MANAGE_RETENTION_RULES') || hasAuthority('ADMIN')">
+        <div class="card-body">
+            <h2 id="form-title" class="mb-3 text-base font-semibold"
+                th:text="${form.id() == null} ? #{retention.rule.add} : #{retention.rule.edit}">قانون تازه</h2>
+            <form th:action="${form.id() == null} ? @{/settings/retention} : @{/settings/retention/{id}(id=${form.id()})}"
+                  method="post" id="retentionRuleForm" th:object="${form.draft()}">
+                <div class="grid gap-5 lg:grid-cols-3">
+                    <div class="form-group">
+                        <label for="title" th:text="#{retention.field.title}">عنوان</label>
+                        <input id="title" name="title" th:value="*{title()}" class="form-control" type="text" required maxlength="200">
+                    </div>
+                    <div class="form-group">
+                        <label for="amount" th:text="#{retention.field.keep}">مدت نگهداری</label>
+                        <div class="flex gap-2">
+                            <input id="amount" name="amount" th:value="*{amount()}" class="form-control technical" dir="ltr"
+                                   type="number" min="1" max="1200" required>
+                            <select name="unit" class="form-control !w-auto" th:attr="aria-label=#{retention.field.unit}">
+                                <option th:each="u : ${ {'YEARS', 'MONTHS'} }" th:value="${u}" th:text="#{'retention.unit.' + ${u}}"
+                                        th:selected="${form.draft().unit() != null and form.draft().unit().name() == u}">سال</option>
+                            </select>
+                        </div>
+                        <p class="form-text" th:text="#{retention.field.keepHint}">از روز ثبت هر نسخه.</p>
+                    </div>
+                    <div class="form-group">
+                        <label for="classId" th:text="#{retention.field.class}">نوع پوشه (طبقه)</label>
+                        <select id="classId" name="classId" class="form-control">
+                            <option value="" th:text="#{retention.field.anyClass}">همه</option>
+                            <option th:each="c : ${classes}" th:value="${c.id()}" th:text="${c.title()}"
+                                    th:selected="${form.draft().classId() != null and form.draft().classId() == c.id()}">طبقه</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-group destination-section"
+                     th:attr="data-initial-id=${form.draft().folderId()},data-initial-title=${form.folderTitle()}"
+                     x-data="folderChooser({
+                        url: $el.dataset.foldersUrl,
+                        initialId: $el.dataset.initialId,
+                        initialPath: $el.dataset.initialTitle ? [{ title: $el.dataset.initialTitle }] : [],
+                        rootTitle: $el.dataset.rootTitle,
+                        selectRoot: false,
+                        copy: { loadFailed: $el.dataset.loadFailed, more: $el.dataset.more }
+                     })"
+                     th:data-folders-url="@{/resource/folders/children}"
+                     th:data-root-title="#{explorer.root}"
+                     th:data-load-failed="#{explorer.loadFailed}"
+                     th:data-more="#{explorer.tree.more}">
+                    <label th:text="#{webhook.field.folder}">پوشه</label>
+                    <input type="hidden" name="folderId" :value="chosen ? chosen.id : ''">
+                    <div th:replace="~{fragments.html :: folder-chooser}"></div>
+                    <p class="form-text" th:text="#{retention.field.folderHint}">با همهٔ زیرپوشه‌ها.</p>
+                </div>
+                <div class="form-group">
+                    <label for="note" th:text="#{retention.field.note}">یادداشت</label>
+                    <textarea id="note" name="note" class="form-control" rows="2" maxlength="1000" th:text="*{note()}"></textarea>
+                </div>
+                <div class="form-actions">
+                    <button type="submit" class="btn btn-primary">
+                        <i class="bi bi-check2" aria-hidden="true"></i>
+                        <span th:text="#{action.save}">ذخیره</span>
+                    </button>
+                    <a th:if="${form.id() != null}" th:href="@{/settings/retention}" class="btn btn-outline-secondary"
+                       th:text="#{explorer.manage.cancel}">انصراف</a>
+                </div>
+            </form>
+        </div>
+    </section>
+
+    <section class="card" aria-labelledby="list-title">
+        <div class="card-body">
+            <h2 id="list-title" class="text-base font-semibold" th:text="#{retention.tab.rules}">قانون‌ها</h2>
+            <div th:if="${#lists.isEmpty(rules)}" class="empty-state" th:text="#{retention.rule.none}">قانونی نیست.</div>
+            <div th:unless="${#lists.isEmpty(rules)}" class="overflow-x-auto">
+                <table class="table table-compact" id="retention-rules">
+                    <thead>
+                    <tr>
+                        <th th:text="#{retention.field.title}">عنوان</th>
+                        <th th:text="#{retention.field.keep}">مدت</th>
+                        <th th:text="#{retention.column.covers}">کجا</th>
+                        <th th:text="#{field.actions}">عملیات</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr th:each="r : ${rules}">
+                        <td>
+                            <div class="font-semibold" th:text="${r.title()}"></div>
+                            <div th:if="${r.note() != null}" class="text-sm text-ink-500" th:text="${r.note()}"></div>
+                        </td>
+                        <td class="text-nowrap" th:text="${r.years() != null} ? #{retention.years(${r.years()})} : #{retention.months(${r.keepMonths()})}"></td>
+                        <td>
+                            <div th:if="${r.folderId() != null}" th:text="${r.folderTitle()}"></div>
+                            <div th:if="${r.classId() != null}" class="text-sm text-ink-500" th:text="#{retention.ofClass(${r.classTitle()})}"></div>
+                        </td>
+                        <td>
+                            <div class="flex flex-wrap gap-2" sec:authorize="hasAuthority('MANAGE_RETENTION_RULES') || hasAuthority('ADMIN')">
+                                <a th:href="@{/settings/retention/{id}(id=${r.id()})}" class="btn btn-outline-secondary btn-sm">
+                                    <i class="bi bi-pencil" aria-hidden="true"></i>
+                                    <span th:text="#{action.edit}">ویرایش</span>
+                                </a>
+                                <form th:action="@{/settings/retention/{id}/delete(id=${r.id()})}" method="post" class="inline">
+                                    <button type="submit" class="btn btn-danger btn-sm" th:attr="data-confirm=#{retention.rule.deleteConfirm}">
+                                        <i class="bi bi-trash" aria-hidden="true"></i>
+                                        <span th:text="#{action.delete}">حذف</span>
+                                    </button>
+                                </form>
+                            </div>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+</main>
+
+<th:block th:replace="~{fragments.html :: scripts}"></th:block>
+</body>
+</html>

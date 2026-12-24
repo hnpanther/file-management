@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl"
+      xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+    <th:block th:replace="~{fragments.html :: head-assets}"></th:block>
+    <title th:text="#{retention.pageTitle}">مدت نگهداری | سامانه مدیریت اسناد</title>
+</head>
+<!-- The legal holds (roadmap 13.5): LegalHoldController, over LegalHolds; the released ones stay listed. -->
+<body>
+<div th:replace="~{navbar.html :: navbar}"></div>
+
+<main class="container-fluid app-content">
+    <header th:replace="~{settings/retention-fragments :: header('holds')}"></header>
+
+    <section class="card mb-5" aria-labelledby="form-title"
+             sec:authorize="hasAuthority('MANAGE_LEGAL_HOLDS') || hasAuthority('ADMIN')">
+        <div class="card-body">
+            <h2 id="form-title" class="mb-3 text-base font-semibold" th:text="#{retention.hold.add}">منع حذف تازه</h2>
+            <form th:action="@{/settings/retention/holds}" method="post" id="legalHoldForm">
+                <div class="grid gap-5 lg:grid-cols-2">
+                    <div class="form-group">
+                        <label for="title" th:text="#{retention.field.title}">عنوان</label>
+                        <input id="title" name="title" th:value="${typedTitle}" class="form-control" type="text" required maxlength="200">
+                    </div>
+                    <div class="form-group">
+                        <label for="reason" th:text="#{retention.field.reason}">علت</label>
+                        <input id="reason" name="reason" th:value="${typedReason}" class="form-control" type="text" required maxlength="1000">
+                    </div>
+                </div>
+                <div class="form-actions">
+                    <button type="submit" class="btn btn-primary">
+                        <i class="bi bi-check2" aria-hidden="true"></i>
+                        <span th:text="#{retention.hold.create}">ساختن و انتخاب پوشه‌ها</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </section>
+
+    <section class="card" aria-labelledby="list-title">
+        <div class="card-body">
+            <h2 id="list-title" class="text-base font-semibold" th:text="#{retention.tab.holds}">منع حذف</h2>
+            <div th:if="${#lists.isEmpty(holds)}" class="empty-state" th:text="#{retention.hold.none}">موردی نیست.</div>
+            <div th:unless="${#lists.isEmpty(holds)}" class="overflow-x-auto">
+                <table class="table table-compact" id="legal-holds">
+                    <thead>
+                    <tr>
+                        <th th:text="#{retention.field.title}">عنوان</th>
+                        <th th:text="#{field.state}">وضعیت</th>
+                        <th th:text="#{retention.column.items}">موارد</th>
+                        <th th:text="#{retention.column.placed}">ثبت</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr th:each="h : ${holds}">
+                        <td>
+                            <a class="font-semibold" th:href="@{/settings/retention/holds/{id}(id=${h.id()})}" th:text="${h.title()}"></a>
+                            <div class="text-sm text-ink-500" th:text="${h.reason()}"></div>
+                        </td>
+                        <td><span class="badge" th:classappend="${h.active()} ? 'badge-warning' : 'badge-success'"
+                                  th:text="${h.active()} ? #{retention.hold.standing} : #{retention.hold.isReleased}"></span></td>
+                        <td th:text="${@reportFormat.count(h.items())}"></td>
+                        <td class="text-sm"><span class="technical" dir="ltr" th:text="${@jalali.format(h.placedAt())}"></span>
+                            <span th:text="${h.placedBy()}"></span></td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+</main>
+
+<th:block th:replace="~{fragments.html :: scripts}"></th:block>
+</body>
+</html>

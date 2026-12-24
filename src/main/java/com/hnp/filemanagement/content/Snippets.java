@@ -69,7 +69,7 @@ public final class Snippets {
 
     /**
      * Where in {@code text} the words are, as [start, end) of the original: a folded word that is a
-     * term, or begins with one that is a prefix, marked whole.
+     * term, or begins with one that is a prefix, marked whole - and words in sequence, for a term of several.
      */
     private static List<int[]> matches(String text, ContentFolding.Folded folded, List<ContentQuery.Term> terms) {
         List<int[]> found = new ArrayList<>();
@@ -77,22 +77,33 @@ public final class Snippets {
         int[] origin = folded.origin();
         int i = 0;
         while (i < f.length()) {
-            int end = f.indexOf(' ', i);
-            if (end < 0) {
-                end = f.length();
-            }
-            String word = f.substring(i, end);
+            int end = i;
             for (ContentQuery.Term term : terms) {
-                if (term.prefix() ? word.startsWith(term.folded()) : word.equals(term.folded())) {
-                    int from = origin[i];
-                    int to = end < f.length() ? endOfOriginal(text, origin[end - 1]) : endOfOriginal(text, origin[f.length() - 1]);
-                    found.add(new int[]{from, to});
-                    break;
-                }
+                end = Math.max(end, endOf(f, i, term));
+            }
+            if (end > i) {
+                found.add(new int[]{origin[i], endOfOriginal(text, origin[end - 1])});
+            } else {
+                end = wordEndIn(f, i);
             }
             i = end + 1;
         }
         return found;
+    }
+
+    /** Where the term ends in the folded text when it stands at {@code i}, the start of a word; {@code i} when it does not. */
+    private static int endOf(String folded, int i, ContentQuery.Term term) {
+        if (!folded.startsWith(term.folded(), i)) {
+            return i;
+        }
+        int end = i + term.folded().length();
+        int wordEnd = wordEndIn(folded, end);
+        return term.prefix() || wordEnd == end ? wordEnd : i;
+    }
+
+    private static int wordEndIn(String folded, int from) {
+        int end = folded.indexOf(' ', from);
+        return end < 0 ? folded.length() : end;
     }
 
     /** The end of the character of the original at {@code index}, and of what joins it (marks, the half-space). */

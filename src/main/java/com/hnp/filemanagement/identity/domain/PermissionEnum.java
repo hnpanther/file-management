@@ -481,7 +481,29 @@ public enum PermissionEnum {
     ACCESS_REPORT_PAGE,
 
     // AccessReportController @PostMapping("/settings/access/reviews") — record periodic access review sign-off
-    ACCESS_REPORT_REVIEW
+    ACCESS_REPORT_REVIEW,
+
+    // ===================================================================================================
+    // Retention and legal hold (roadmap 13.5) ===========================================================
+
+    // RetentionRuleController @GetMapping("/settings/retention"), LegalHoldController @GetMapping("/settings/retention/holds",
+    // "/settings/retention/holds/{id}"), DisposalController @GetMapping("/settings/retention/disposal")
+    RETENTION_PAGE,
+
+    // RetentionRuleController @PostMapping("/settings/retention", "/settings/retention/{id}", "/settings/retention/{id}/delete")
+    MANAGE_RETENTION_RULES,
+
+    // LegalHoldController @PostMapping("/settings/retention/holds/**", "/files/file-info/{id}/hold")
+    MANAGE_LEGAL_HOLDS,
+
+    // DisposalController @PostMapping("/settings/retention/disposal")
+    DISPOSE_FILES,
+
+    // ===================================================================================================
+    // Monitoring (roadmap 13.8) =========================================================================
+
+    // MonitoringController @GetMapping("/settings/monitoring") - and who holds it is told of every alert (SystemAlerts)
+    MONITORING_PAGE
 
     // ===================================================================================================
 

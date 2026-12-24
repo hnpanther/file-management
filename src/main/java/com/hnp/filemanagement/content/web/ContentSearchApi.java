@@ -19,7 +19,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Files by the text in them, on API v1 (roadmap 11.2): the same search as the page - only files the
+ * Files by the text in them and their names, on API v1 (roadmap 11.2): the same search as the page - only files the
  * caller may read, each result with the pages it matched on and a snippet of each, the latest
  * version of a file unless {@code allVersions=true} - and, since 12.8, narrowed by a fragment of the
  * name, a folder and those below it, the file's metadata or a folder's above it, kinds and dates,
@@ -32,12 +32,13 @@ public class ContentSearchApi {
 
     /**
      * A result: the file, the revision that matched, the trail of folders it is in (the root left out),
-     * its matching pages when words were asked, and what its metadata holds for the keys asked.
+     * its matching pages when words were asked, what its metadata holds for the keys asked, and
+     * {@code nameMatched}: the file's name alone holds every word - {@code matchedPages} may then be 0.
      */
     public record Hit(String fileId, int fileNumber, String fileName, String fileDetailsId, int fileDetailsNumber,
                       int version, boolean latestVersion, String extension, int folderId, String folderName,
                       List<String> folderTrail, int matchedPages, List<PageHit> pages, Map<String, String> metadata,
-                      Instant createdAt, long fileSize, String createdBy, boolean publicVisible) {
+                      Instant createdAt, long fileSize, String createdBy, boolean publicVisible, boolean nameMatched) {
     }
 
     /**
@@ -50,9 +51,10 @@ public class ContentSearchApi {
 
     /**
      * A page of results; {@code limited} when the words are on more pages than a search ranks - the
-     * results then come from the newest of them, and another word narrows the search.
+     * best match is then the best of the newest of them, and another word narrows the search; {@code didYouMean}
+     * other words to ask for when these found little, or null.
      */
-    public record Page(List<Hit> items, int page, int size, boolean hasNext, boolean limited) {
+    public record Page(List<Hit> items, int page, int size, boolean hasNext, boolean limited, String didYouMean) {
     }
 
     private final ContentSearchService contentSearchService;
@@ -99,10 +101,10 @@ public class ContentSearchApi {
             result.metadata().forEach(value -> values.put(value.key(), value.value()));
             hits.add(new Hit(hit.fileExternalId(), hit.fileId(), hit.fileName(), hit.fileDetailsExternalId(),
                     hit.fileDetailsId(), hit.version(), hit.version() == hit.lastVersion(), hit.fileExtension(),
-                    hit.folderId(), hit.folderName(), result.trail(), hit.pages(), pages, values,
-                    hit.createdAt(), hit.fileSize(), hit.createdBy(), hit.publicVisible()));
+                    hit.folderId(), hit.folderName(), result.trail(), result.matchedPages(), pages, values,
+                    hit.createdAt(), hit.fileSize(), hit.createdBy(), hit.publicVisible(), hit.nameMatched()));
         }
-        return new Page(hits, results.page(), results.size(), results.hasNext(), results.limited());
+        return new Page(hits, results.page(), results.size(), results.hasNext(), results.limited(), results.didYouMean());
     }
 
     private static PageHit pageHit(ContentSearchService.PageMatch match) {

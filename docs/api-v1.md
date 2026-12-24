@@ -247,7 +247,7 @@ Only files the caller may read are found - a key, only in its own folders.
 
 | Parameter | |
 |---|---|
-| `q` | the words: every one required, each matched as the beginning of a word (`کتاب` finds `کتاب‌ها`), all on one page; a part in double quotes is a phrase, its words in that order. Arabic `ي`/`ك`, Persian or Arabic digits and the half-space make no difference. At most 200 characters, 12 words |
+| `q` | the words: every one required, each somewhere in the file - on any of its pages, or in its name - as the beginning of a word (`کتاب` finds `کتاب‌ها`); a plural finds its singular, and `کتاب خانه` finds `کتابخانه`. A part in double quotes is a phrase: its words in that order, on one page, in no other form. Arabic `ي`/`ك`, `ة`/`ۀ`, Persian or Arabic digits and the half-space make no difference. At most 200 characters, 12 words |
 | `name` | a fragment of the file's name, compared as the file list compares it (2.16.0): case, the half-space and Arabic letters make no difference, `%` and `_` are characters |
 | `folderId` | the folder, by number, **and every folder below it** (2.16.0). A folder the caller may not read is no results, as one that does not exist is |
 | `metadata` | a JSON object the revision's metadata must hold (2.16.0) - each key with that value exactly; `"1500"` finds `1500` and the other way round, `"true"` the boolean; a key `a.b` finds `{"a.b": ...}` and `{"a": {"b": ...}}`. At most 10 keys; checked as an upload's metadata is |
@@ -265,14 +265,15 @@ answer is the files themselves, newest first, with no pages.
 ```json
 {"items": [{"fileId": "0b6f...", "fileNumber": 41, "fileName": "report", "fileDetailsId": "7c1e...",
             "fileDetailsNumber": 97, "version": 2, "latestVersion": true, "extension": "pdf",
-            "folderId": 12, "folderName": "P-1234", "folderTrail": ["ERP", "P-1234"], "matchedPages": 5,
+            "folderId": 12, "folderName": "P-1234", "folderTrail": ["ERP", "P-1234"], "nameMatched": false, "matchedPages": 5,
             "pages": [{"page": 3, "unit": "PAGE", "label": null, "source": "TEXT",
                        "snippet": "... بر اساس قرارداد اجاره شماره ...", "matches": [[12, 7]]}],
             "metadata": {"status": "signed"}}],
- "page": 0, "size": 20, "hasNext": false, "limited": false}
+ "page": 0, "size": 20, "hasNext": false, "limited": false, "didYouMean": null}
 ```
 
 * `pages` - the first three pages the file matched on, in page order; `matchedPages` counts them all.
+  A file found by its name alone has none: `nameMatched` is `true`, `pages` empty, `matchedPages` `0`.
   `unit` is `PAGE` (a PDF's page, from 1), `SLIDE`, `SHEET` (its name in `label`) or `WHOLE` (a document
   without pages, `page` 0). `source` says where the text came from: `TEXT`, `TEXT_REVERSED` (a text layer
   stored backwards, put right), `OCR` (recognised from the page's image - a word or two may be off), or
@@ -280,8 +281,10 @@ answer is the files themselves, newest first, with no pages.
 * `snippet` is a few lines of the page; `matches` the `[offset, length]` of each word found in it.
 * `folderTrail` - the folders from the top down to the file's (2.16.0). `metadata` - what the
   revision's metadata holds for the keys `metadata` asked, as text; `{}` when none was asked.
-* `limited: true` - the words are on more than 20,000 pages, and the results come from the newest of
-  them: add a word to narrow the search.
+* `limited: true` - with `sort=relevance`, the words are on more than 20,000 pages, and the results come from the newest of
+  them: add a word to narrow the search. In any other order nothing is left out.
+* `didYouMean` - when little was found, the same words with what looks misspelled put right, if a search for them finds
+  something the caller may read; otherwise `null`. It is offered, not searched.
 * A file is found only once its text has been read - minutes after an upload, longer for a long scan.
   `q` empty, or nothing in it a word: `400`.
 
@@ -327,6 +330,7 @@ whatever it is when the request is made.
 | Release | |
 |---|---|
 | after 2.19.0 | **an API key only**: HTTP Basic is refused on `/api/**`, v1 and v2. Give the client a key **before** the upgrade - nothing else in its requests changes |
+| after 2.19.0 | **the content search finds more**: words anywhere in the file and in its name, Persian plurals and `ة`/`ۀ`; `nameMatched` and `didYouMean` are new in its answer, and `matchedPages` may be `0`. **A `409` on a delete** now also means the file is kept by a retention rule or a legal hold: do not retry it |
 | 2.16.0 | **an upload policy of a key's own**: a key may be given its own kinds and sizes on its page; a key without one follows the system-wide policy as before. **The advanced search**: `content-search` takes `name`, `folderId`, `metadata`, `folderMetadata`, `type`, `from`, `to` and `sort`, `q` no longer required, and answers `folderTrail` and `metadata`. A client of 2.15.0's search is unaffected |
 | 2.15.0 | **search in contents**: `GET content-search` above - new, needs `API_SEARCH_FILE_CONTENTS`. Nothing else changes |
 | 2.13.0 | **metadata**: an optional `metadata` field on the upload, `metadata` in its answer; the metadata endpoints, conditioned writes and search above; `412` for a failed condition. Nothing else changes - a client that sends none is unaffected |

@@ -4,6 +4,7 @@ import com.hnp.filemanagement.file.domain.DownloadChannel;
 import com.hnp.filemanagement.file.domain.DownloadEvent;
 import com.hnp.filemanagement.file.domain.DownloadRecorder;
 import com.hnp.filemanagement.file.domain.FileDownloadDTO;
+import com.hnp.filemanagement.file.domain.FileMetrics;
 import com.hnp.filemanagement.identity.security.ActingApiKey;
 import com.hnp.filemanagement.identity.security.UserDetailsImpl;
 import com.hnp.filemanagement.shared.web.GlobalGeneralLogging;
@@ -36,10 +37,12 @@ public class DownloadAudit {
     private static final Logger logger = LoggerFactory.getLogger(DownloadAudit.class);
 
     private final DownloadRecorder downloadRecorder;
+    private final FileMetrics fileMetrics;
     private final Clock clock;
 
-    public DownloadAudit(DownloadRecorder downloadRecorder, Clock clock) {
+    public DownloadAudit(DownloadRecorder downloadRecorder, FileMetrics fileMetrics, Clock clock) {
         this.downloadRecorder = downloadRecorder;
+        this.fileMetrics = fileMetrics;
         this.clock = clock;
     }
 
@@ -53,6 +56,7 @@ public class DownloadAudit {
                 return;
             }
             UserDetailsImpl principal = GlobalGeneralLogging.currentPrincipal();
+            fileMetrics.downloaded(channel);
             downloadRecorder.record(new DownloadEvent(Instant.now(clock), channel,
                     download.getFileInfoId(), download.getFileDetailsId(), download.getFileName(),
                     download.getVersion(), download.getFolderId(),

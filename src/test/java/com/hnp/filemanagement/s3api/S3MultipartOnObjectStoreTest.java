@@ -2,6 +2,7 @@ package com.hnp.filemanagement.s3api;
 
 import com.hnp.filemanagement.storage.BlobStore;
 import com.hnp.filemanagement.storage.S3BlobStore;
+import com.hnp.filemanagement.storage.StoreBehind;
 import com.hnp.filemanagement.support.TestObjectStores;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -39,6 +40,6 @@ class S3MultipartOnObjectStoreTest extends S3MultipartTest {
     @Test
     @DisplayName("the store is the object store")
     void theStoreIsTheObjectStore() {
-        assertThat(blobStore).isInstanceOf(S3BlobStore.class);
+        assertThat(StoreBehind.of(blobStore)).isInstanceOf(S3BlobStore.class);
     }
 }

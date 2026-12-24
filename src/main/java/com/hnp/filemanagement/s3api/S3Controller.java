@@ -525,6 +525,10 @@ public class S3Controller {
             return new S3Xml.DeleteOutcome(object, null, null);
         } catch (org.springframework.security.access.AccessDeniedException e) {
             return new S3Xml.DeleteOutcome(object, S3Errors.Error.ACCESS_DENIED, S3Errors.Error.ACCESS_DENIED.message());
+        } catch (com.hnp.filemanagement.retention.RetainedException e) {
+            return new S3Xml.DeleteOutcome(object, S3Errors.Error.ACCESS_DENIED, e.getMessage());
+        } catch (com.hnp.filemanagement.file.domain.FileLockedException e) {
+            return new S3Xml.DeleteOutcome(object, S3Errors.Error.FILE_CHECKED_OUT, e.getMessage());
         } catch (S3ObjectService.FolderNotEmpty e) {
             return new S3Xml.DeleteOutcome(object, S3Errors.Error.FOLDER_NOT_EMPTY, S3Errors.Error.FOLDER_NOT_EMPTY.message());
         } catch (com.hnp.filemanagement.shared.exception.InvalidDataException e) {

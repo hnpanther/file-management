@@ -23,6 +23,7 @@ import com.hnp.filemanagement.identity.security.UserDetailsImpl;
 import com.hnp.filemanagement.shared.exception.DuplicateResourceException;
 import com.hnp.filemanagement.storage.BlobStore;
 import com.hnp.filemanagement.storage.S3BlobStore;
+import com.hnp.filemanagement.storage.StoreBehind;
 import com.hnp.filemanagement.support.DatabaseSupport;
 import com.hnp.filemanagement.support.FolderFixture;
 import com.hnp.filemanagement.support.TestData;
@@ -144,7 +145,7 @@ class S3ScenariosTest extends DatabaseSupport {
     @Test
     @DisplayName("the store is the object store")
     void theStoreIsTheObjectStore() {
-        assertThat(blobStore).isInstanceOf(S3BlobStore.class);
+        assertThat(StoreBehind.of(blobStore)).isInstanceOf(S3BlobStore.class);
         assertThat(objects()).isEmpty();
     }
 

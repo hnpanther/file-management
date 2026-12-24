@@ -51,6 +51,12 @@ which fills the new search columns. And on the same day: **the content security 
 ([13.24](#1324-the-csp-header-on-every-page--done-2026-12-23)), and **a limit for each way an upload comes in**
 ([13.22](#1322-upload-size-limits-by-channel--done-2026-12-23), `V3.35`).
 
+**Done on 2026-12-24, not released**: **a search that finds what is there** ([11.7](#what-the-search-still-misses--117-done-2026-12-24),
+`V3.36`), **retention and legal hold** ([13.5](#135-retention-and-legal-hold--done-2026-12-24), `V3.37`), **monitoring and alerts**
+([13.8](#138-monitoring-and-alerts--done-2026-12-24), `V3.38`), and who may rename a folder
+([issue 111](issues.md#111-write-access-on-a-folder-lets-its-holder-rename-the-folder-itself--s2)). What an operator does at the upgrade:
+[deployment.md](deployment.md#upgrading-from-2190-to-the-next-release--the-api-takes-a-key-only).
+
 **Next: deploy 2.17.0 - folder classes** ([Phase 14](#phase-14--folder-classes-a-type-on-each-folder-and-access-by-type-2170-agreed-2026-10-17),
 [deployment.md](deployment.md#upgrading-from-2161-to-2170--folder-classes)): one migration (`V3.17`) that gives no
 folder a class, so nothing changes at the upgrade; then, on the running service, the classes defined, PartyCompany
@@ -63,8 +69,17 @@ lexicon gate) is wanted.
 the IMS streams and the temporary disk is watched (done 2026-12-23); what is left is resumable uploads for the web and API.
 
 **Assessed on 2026-12-22**, no code and no release assigned: what the content search still misses and in which order to
-add it ([11.7](#what-the-search-still-misses--117-reviewed-2026-12-22-not-started)), and whether to grow towards
+add it - **done since, on 2026-12-24** ([11.7](#what-the-search-still-misses--117-done-2026-12-24)), and whether to grow towards
 managing content ([Phase 15](#phase-15--towards-managing-content-not-only-files--an-idea-assessed-2026-12-22-not-decided-not-started)).
+
+**High priority, set by the owner on 2026-12-24, not started**: **the Persian OCR model chosen in `deploy/tika/.env`, and a health
+check of the model's file itself** ([11.8](#reading-better--118-assessed-2026-12-24-not-started), step 2). Small, and it goes before the other
+steps of 11.8: today nothing says which model a host reads with, and an empty or broken model file is not noticed - every
+scan is then stored as Latin noise, with no error.
+
+**Assessed on 2026-12-24**, no code and no release assigned: reading the text of documents better
+([11.8](#reading-better--118-assessed-2026-12-24-not-started)), and whether it is a good source for a chat over the documents
+([Phase 16](#phase-16--a-chat-over-the-documents-rag--assessed-2026-12-24-not-decided-not-started)).
 
 **Planned on 2026-12-17**, two requests written up, no code: **the IMS specification** - audit and corrective
 action first, linked to the documents stored here, then the rest of an integrated management system - as Phase 8
@@ -4194,7 +4209,8 @@ number of statements whatever the reader's grants (`ListQueryCountTest`).
 | 11.4 | **The text layer's quality gate, by lexicon** ("A text layer that cannot be trusted") - what the function-word checks of 11.2 cannot see, a page partly scrambled: `content_lexicon` grown from the trustworthy documents read by 11.2 and 11.3, each PDF page scored against it, a document with a failed page read again with `EXTRACT_AND_OCR`, both readings indexed for a failed page. Its own release because it needs a lexicon, and the lexicon needs documents read: built on what 11.2 and 11.3 have read. (OCR itself moved into 11.2 on 2026-10-08.) | `content_lexicon` | 11.2, 11.3 |
 | 11.5 | **Drawings and diagrams**: first a sample of real drawings - which fonts their Persian is in (the SHX question); then DXF read directly, DWG through the converter, a mapping for each Persian SHX font found; Visio (`vsdx`, `vsd`) checked on real files | none | 11.2 |
 | 11.6 | **Only if needed**: OpenSearch behind `ContentSearch` - stems, typo tolerance, better ranking | none | 11.2 |
-| 11.7 | **Finding what is there** (reviewed 2026-12-22, not started): words anywhere in the file and its name in one box; the half-space, plural endings, `ۀ`/`ة`; "did you mean"; no ranking where the order is a date - all in PostgreSQL ("What the search still misses") | part 2: the folded text written again; part 3: a table of words | 11.2 |
+| 11.7 | **Finding what is there** (**done 2026-12-24**): words anywhere in the file and its name in one box; the half-space, plural endings, `ۀ`/`ة`; "did you mean"; no ranking where the order is a date - all in PostgreSQL ("What the search still misses") | part 2: the folded text written again; part 3: a table of words | 11.2 |
+| 11.8 | **Reading better** (assessed 2026-12-24, not started): headings and tables of Word, Excel and PowerPoint kept; the Persian model chosen in `deploy/tika/.env`; the newer Persian OCR engines measured on our own pages, and taken only if clearly better ("Reading better") | part 1: a column on `file_content_page` | 11.2 |
 
 11.1 and 11.2 ship together - the first useful release: the settings, the tables, the workers in both
 lanes, text documents and OCR, the search with its pages on the web and on API v1, behind the
@@ -4260,7 +4276,26 @@ Tika stopped, slow, and given a corrupt file; a cap that marks a row partial; fo
 results and snippets; `SearchIndexTest` cases for the GIN index; `ListQueryCountTest` for a results
 page.
 
-### What the search still misses — 11.7, reviewed 2026-12-22, **not started**
+### What the search still misses — 11.7, **done 2026-12-24**
+
+**As built** (`V3.36`; [arch.md](arch.md#searching-the-contents-of-files-2150)) - the review it came from is kept below:
+
+* **One box, the whole file** (step 1): each word is required somewhere in the revision - any page, or the file's name; a name that
+  matches ranks first, a page holding every word above pages holding some. A phrase stays within a page.
+* **Persian forms** (step 2) are asked by the query (`PersianForms`) and never stored, so a rule added later holds for what is
+  already read. `ۀ` and `ة` are folded to `ه`: the names in the migration, the pages' text behind it by `ContentIndexer`, in the
+  background, while the application runs.
+* **"Did you mean"** (step 3): from the words read (`content_lexicon`), and only when a search for the suggestion finds something
+  in the reader's own scope.
+* **An order that is not a ranking ranks nothing** (step 4): by date, size or name the files are walked in that order, so "oldest
+  first" now begins at the oldest there is.
+
+**Measured** on 100,000 pages (`ContentSearchScaleTest`): a rare word 56-173 ms, on 1% of the pages 90-135, on every page 137-215 in
+an order and **584-761 by best match, against 315 before** - names and whole files are asked now, where one page was. **Eight people
+at once cost about twice what they did** (`ContentLoadTest`, the release before and this one on the same machine one after the other):
+median 258 ms against 133, p95 830 against 530. If that is ever felt, the probes are the first place to look: each word is now counted
+on its own (`PostgresContentSearch.planOf`), where all of them were counted once. **Still not measured**: several hundred thousand pages, and a cold cache. **Still not found**: a word the OCR misread, unless "did you mean" is
+the way round - an edit distance in the search itself is 13.13.
 
 Asked by the owner: is the content search sound, and is it enough for a production archive of about 100 GB of files
 (a database of perhaps 2-3 GB)? **It is sound and fast enough; what it lacks is in what it finds, not in its speed.**
@@ -4308,6 +4343,85 @@ what failed.
 **OpenSearch (11.6) is still not wanted**: a server and an index to keep in step, for what steps 1-3 give nearly all of.
 Ask again if they are not enough, or if the archive grows past a few million pages. Each step gets its cases in
 `ContentSearchTest` and `ContentSearchScaleTest`, and keeps the reader's scope in the query, before any bound.
+
+### Reading better — 11.8, assessed 2026-12-24, **not started**
+
+Asked by the owner: what production has read so far aside, should the way text is extracted be improved, how, at what cost, and
+is it the right thing to do? **Yes, in two places; not by replacing the whole of it, and not with a GPU now.** A search forgives
+a misread word, since a document says most things more than once. An answer made from the text
+([Phase 16](#phase-16--a-chat-over-the-documents-rag--assessed-2026-12-24-not-decided-not-started)) does not: one wrong digit in an amount or a date is a
+wrong answer.
+
+**What is read today**, from the files measured above (six on 2026-10-05, fifteen on 2026-10-08):
+
+| Kind | Read |
+|---|---|
+| Word, Excel, a PDF with a sound text layer | every word right; **headings and the columns of tables are lost** - `TikaReading` makes a line of a heading and a space of a cell |
+| A printed scan | about nine words of ten, 4.5-5.5 s a page on 2 CPUs |
+| Handwriting | not at all |
+
+**The steps** - step 2 first, as the owner decided on 2026-12-24; then in this order:
+
+1. **Keep the structure of Word, Excel and PowerPoint.** Where Tika's XHTML has headings (`h1`-`h6`), tables, rows and cells, write them as
+   Markdown into a column of its own, beside `text`. `text`, `search_text` and the snippets stay as they are, so the search does not
+   change. First see on real files what Tika gives for each kind - a presentation's titles, merged cells. New files only; reading an older
+   Office file again needs no OCR, and is a choice made later. **Not in it**: the tables of a PDF, which Tika gives as lines of text.
+   *Cost*: code only. Of these steps it is worth the most to a chat, for the least.
+2. **Choose the Persian model in `.env`** - **high priority, the first to be done.** `tessdata_best` read 3-4 points more real words on two of three scans, for about 30% more time
+   ([the measurements](../deploy/tika/README.md#the-two-persian-models-and-fas-alone-measured)), yet it is a commented line in
+   `compose.yaml`: nobody sees which model a host runs. A variable names a directory holding the model instead:
+
+   ```yaml
+   # .env: TIKA_FAS_MODEL=best        ->  tessdata/best/fas.traineddata
+   - type: bind
+     source: ./tessdata/${TIKA_FAS_MODEL:-standard}/fas.traineddata
+     target: /usr/share/tesseract-ocr/5/tessdata/fas.traineddata
+     read_only: true
+     bind: { create_host_path: false }    # a name with no model is refused at the start
+   ```
+
+   `ocr.json` stays as it is (`fas+eng`): the file keeps its name inside the container, whichever model it is. With it: both models
+   put in place by a script that checks their SHA-256. A change takes `docker compose up -d tika-ocr`, and touches only what is read
+   after it. *Cost*: small.
+
+   **Tried on 2026-12-24**, on a throw-away Tika and a drawn image of three lines (Docker Desktop on Windows):
+
+   * With `best` in `.env`, a line of Persian with an amount and `PR-MNT-014` was read right, through Tika.
+   * A name with no model: the container did not start. Docker Desktop made an empty directory of that name on the host all the same, to be
+     deleted by hand; a Linux host is still to be tried.
+   * **A model file that was empty stopped nothing**: Tika answered, and the Persian came out as Latin noise (`jg .wyroS Slrosi`). So the
+     healthcheck has to check the file itself, its SHA-256 or at least its size: by its name it looks as it should.
+   * Of the three lines only the last came back, with either file. Whether that is this sparse drawing or how the page is cut up
+     (`pageSegMode` 1) is to be seen on real pages, in step 3.
+   * **Not tried**: the standard model chosen this way - the empty file was in its place, a mistake of the trial.
+
+   **It chooses among models of Tesseract's own format only**; the engines of step 3 are programs of their own.
+3. **Measure the newer Persian engines, then decide.** Two run on a CPU, inside the organisation, under Apache-2.0:
+
+   | Engine | What its author measured | Against Tesseract, there |
+   |---|---|---|
+   | [ParisaOCR](https://huggingface.co/givia/ParisaOCR) 0.2 | words found on 32 book pages 97.0%; on 74 harder printed pages 78.7% | 94.7%; 71.1% |
+   | [Ketab OCR](https://huggingface.co/iw4p/ketab-ocr) 1.7 | character error on IDPL-PFOD 3.39%, on scanned books 0.65-0.67% | 16.22% on IDPL-PFOD |
+
+   The figures are the authors' own, mostly of books - not of letters with stamps, forms, or Persian mixed with part numbers (ParisaOCR
+   misreads 4.8% of the characters of mixed lines). Neither reads handwriting. Both are young, and each is one small project.
+
+   **The measure**: 50-100 pages of production's own kinds - letters, minutes, forms, bilingual procedures, poor scans - typed out right by a
+   person; every engine on the same images; words right, **digits and codes counted apart**, tables looked at, seconds a page on the
+   Tika host. **The rule**: an engine replaces Tesseract only if it is clearly better on these pages and no worse on digits and on English;
+   otherwise Tesseract stays. Taken, it is a container of its own beside `tika-ocr` and a reader of its own in the application, chosen by
+   a setting - Tika still reads everything that is not a scan. *Cost*: the software is free; a person's one or two days for the
+   pages (an estimate); then the integration.
+4. **Large vision models** (PaddleOCR-VL, Qwen3-VL and their like): only if handwriting or scanned tables turn out to matter, and measured the
+   same way. They want a GPU for any speed; its price was not looked into. General ones are not better by being larger: on
+   Ketab OCR's whole pages PaddleOCR-VL 1.6 misread 20.7% of the characters, against its own 7.0%.
+
+**A cloud service is not proposed**: the documents would leave the organisation, and that Persian is read well was not
+confirmed for any. For the scale of it, [Mistral's OCR](https://invoiceextractor.ai/mistral-ocr-pricing) is listed at about $4 for a thousand
+pages, by third parties.
+
+**What is already read stays as it is.** Each page says where its text came from (`source`), so the pages of `OCR` and `BOTH` can be found and
+read again later - all, or the folders that matter.
 
 ### Open questions
 
@@ -4997,10 +5111,10 @@ needs underneath it, and are cheaper built first than inside it.
 | 13.2 | **A backup proven by a restore**, and a periodic check of every revision against its SHA-256 — **scrubber written** (`V3.24`, off by default in `application.properties`, manual trigger + report on `/reports/integrity`) | a backup never restored is a hope; a silent corruption is found only when the file is wanted | `storage_integrity_run`, `storage_integrity_finding` (`V3.24`) | 2-3 days, with Phase 4 |
 | 13.3 | **Notifications**: an inbox in the application, e-mail optional | a workflow without "this waits for you" does not move (Phase 8) | `notification` | 4-6 days |
 | 13.4 | **Check-out**: a file taken for editing by one person, a new version refused to the others until it is returned — **written** (`V3.25`, auto-expiring locks, sweeper, `CHECK_OUT_FILE`, `FORCE_UNLOCK_FILE`) | two people uploading the next version at once each overwrite the other's work; controlled documents require it | `file_info.checked_out_by/_at/_expires_at`, `lock_token`, `lock_reason` (`V3.25`) | 2-3 days |
-| 13.5 | **Retention and legal hold**: a document type kept N years and not deletable before; a hold that stops any delete; a disposal list when the time is up | ISO 9001 §7.5 / ISO 27001 records; personal data not kept longer than needed | `retention_rule`, `legal_hold` | 5-7 days |
+| 13.5 | **Retention and legal hold**: a document type kept N years and not deletable before; a hold that stops any delete; a disposal list when the time is up — **done** (`V3.37`, below) | ISO 9001 §7.5 / ISO 27001 records; personal data not kept longer than needed | `retention_rule`, `legal_hold` | 5-7 days |
 | 13.6 | **A virus scan of every upload** (ClamAV), as the content reading runs: a queue, its own worker, nothing waiting on it; a file found infected quarantined and its download closed | files arrive from many people and from the ERP, and go out to everyone else | `file_scan` (one row a revision) | 4-5 days |
 | 13.7 | **A report of who may reach what**: per folder, person, role and key - the verb and where it comes from; findings; a review signed off — **written** (`V3.30`, `/settings/access`, `ACCESS_REPORT_PAGE`, `ACCESS_REPORT_REVIEW`, privacy-safe Excel export) | every access review and audit asks it; today it is read off the role pages one by one | `access_review` (`V3.30`) | 4-5 days |
-| 13.8 | **Monitoring**: metrics out (Micrometer → Prometheus or what the operators use) and alerts - the disk, the reading queue and Tika, the error rate, a failed backup | today a problem is seen when somebody opens a page | none | 2-3 days |
+| 13.8 | **Monitoring**: metrics out (Micrometer → Prometheus or what the operators use) and alerts - the disk, the reading queue and Tika, the error rate, a failed backup — **done** (`V3.38`, below) | today a problem is seen when somebody opens a page | `system_alert` (`V3.38`) | 2-3 days |
 | 13.9 | **Word, Excel and PowerPoint seen in the browser**: converted to PDF by LibreOffice (Gotenberg) in the background, kept beside the revision, shown by the PDF viewer already there | asked for; the one common kind still downloaded to be read | a derived object per revision | 5-7 days |
 | 13.10 | **Two-factor sign-in** (TOTP) for the accounts signed in here rather than through Active Directory - `Admin` above all; and the rotation of the credentials still in the git history ([issue 11](issues.md#11-credentials-and-infrastructure-details-are-committed--s1)) | the accounts that can change everything have a password alone | `app_user.totp_secret` (encrypted) | 3-4 days |
 | 13.11 | **Day-to-day**: several files uploaded at once, several downloaded as one ZIP, a warning at upload when the same bytes are already stored (the SHA-256 is there), "my recent files" and favourites | small things a person meets every day | `favourite` | 1-2 days each |
@@ -5219,6 +5333,23 @@ as one of ten.
 
 **Size**: 6-9 days. Nothing else in the same release.
 
+### 13.5 Retention and legal hold — **done 2026-12-24**
+
+Package `retention`, `V3.37` (`retention_rule`, `legal_hold`, `legal_hold_item`); what it refuses and to whom is in
+[access.md](access.md#retention-and-legal-hold). The decisions taken:
+
+* **A rule is over folders, folder classes, or a class beneath a folder** - a class is the nearest thing here to "a document type" -
+  and the longest one over a file holds. A shorter rule for one folder does not loosen a longer one above it.
+* **Counted from the day each revision was stored**, not from a date in its metadata: that date a person may change.
+* **Nothing is deleted because its time is up.** A disposal list, a person who chooses, the recycle bin, and then the bin's own days.
+* **Asked in one place, `RetentionProtection`**, by each way a file leaves - so S3, WebDAV, the APIs and the pages refuse alike.
+  Moves are asked too, or a file would be moved out of its rule and then deleted.
+* **An administrator is refused as well.** To delete, the rule is shortened or the hold released, and that is in the action history.
+
+Measured with 200,000 files in 20,000 folders (`RetentionScaleTest`): 3-10 ms to ask for a file, 6 ms for a folder, 1.1-1.9 s a page of
+the disposal list. **Not in it**: a second person's approval of a disposal; a retention counted from an event (the end of a contract);
+IMS records, which are guarded by the module's own rules (8.19) and by whatever rule covers their folder.
+
 ### 13.7 The access report: who may reach what, and why — planned in full (2026-10-18)
 
 **Today.** Access is the union of four sources - a person's own grant, their roles' folder grants, their roles'
@@ -5299,6 +5430,15 @@ as a whole: **"reviewed"** - by whom, when, a note - kept in `access_review` (`s
    each question under 200 ms).
 
 **Size**: 4-5 days (it was 2-3 days before the class grants and the sign-in history gave it more to say).
+
+### 13.8 Monitoring and alerts — **done 2026-12-24**
+
+Package `monitoring`, `V3.38` (`system_alert`); [monitoring.md](monitoring.md) is the operators' guide. The application watches its disks,
+its store, the reading of contents, the share of failed requests and the backup once a minute, and tells the holders of
+`MONITORING_PAGE` in their inbox; `/actuator/prometheus` gives the same numbers and the times of requests and of the store to whoever
+holds its token. The alerts are its own rather than Prometheus's, so that a site without Prometheus has them too. **Not in it**: e-mail or SMS
+(a person's own webhook carries an alert out), the database's and the object store's disks, and the application being down,
+which something outside has to notice.
 
 ### 13.14 - 13.17 Further, found in the review of 2026-10-18
 
@@ -6012,6 +6152,46 @@ office server beside this one, if that is ever wanted).
 
 **When.** After the present release and the IMS module are settled in use, and after 11.7, which every step here leans
 on. Then 15.1 alone, for one unit, as a trial; the rest only if that unit uses it.
+
+---
+
+## Phase 16 — A chat over the documents (RAG) — **assessed 2026-12-24; not decided, not started**
+
+Asked by the owner: is what this application reads for its search a good source to embed later, for a chat bot that answers from the
+documents? **Yes: the text is here, nothing needs to be read or recognised again to begin.** What it lacks is below.
+
+**What is ready**
+
+* `file_content_page.text` is the text **as read**. It is what to embed - never `search_text`, which is folded for comparing.
+* A PDF is kept page by page, a presentation by slide, a workbook by sheet: an answer can name the file and the page.
+* `source` tells text from OCR, so an answer resting on a scan can say so.
+* The version, the folder, the metadata and who may read stand beside every text, and a purge removes it.
+
+**What is missing**
+
+| | What | Why |
+|---|---|---|
+| 16.1 | **Passages**: a text cut into parts of a few hundred words, at headings and paragraphs, each with its file, version and page | a Word document is kept as one text, a page may hold several subjects |
+| 16.2 | **Structure** - [11.8](#reading-better--118-assessed-2026-12-24-not-started), step 1 | without its columns a table is a row of numbers, and an answer from it a guess |
+| 16.3 | **The reading measured** - 11.8, steps 2 and 3 | what OCR misread, the chat repeats with confidence |
+| 16.4 | **Which documents**: the latest version only; no superseded or withdrawn IMS revision; none that failed, was cut short or is in the bin | an answer from an old procedure is worse than none |
+| 16.5 | **Embeddings** in this PostgreSQL (`pgvector`, which the server has to have installed), written behind the reading as `ContentIndexer` works; each with the model and version that made it, since changing the model means making all of them again | access, deletion and versions stay in one place; a store of vectors beside it would have to be kept in step |
+| 16.6 | **Both searches together**: by meaning, and today's by words | by meaning finds "maternity leave" where the text says "holiday for mothers"; by words is the better one for a contract's number, a code, a name |
+| 16.7 | **Asked as the person who asks** | below |
+
+**The one that must not be got wrong is 16.7.** API v1 takes a key, and a key reaches the folders it was granted, whoever is behind it: a
+chat given one key would show each person whatever the key can read. So the search for passages runs here, with the person's own scope in the statement and before any bound
+(`GrantedFolderPath`), as every search does - the chat a page of this application, or a service that proves who is asking. Never
+by reading passages with a wide key and leaving it to the model to hold back.
+
+**If the chat is outside** it needs from the API what it lacks today: the full text of a page (`content-search` answers a snippet), and
+an event for "this file has been read" - the webhooks tell of an upload, before its text exists.
+
+**Models**: if documents must not leave the organisation, the embedding model and the one that answers both run inside it. An
+answer always names the files and pages it came from, and a question nothing was found for is answered so. Neither questions nor passages are logged.
+
+**The order**: 11.8's step 2, then its step 1; then a trial of 16.1, 16.4 - 16.7 on **one** folder of sound text documents, with thirty to fifty real questions
+whose right answers a person has written down; the rest of the archive only if that trial answers them well.
 
 ---
 

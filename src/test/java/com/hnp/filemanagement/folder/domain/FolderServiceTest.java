@@ -282,15 +282,19 @@ class FolderServiceTest extends DatabaseSupport {
         }
 
         @Test
-        @DisplayName("renaming needs write access on the folder itself")
+        @DisplayName("renaming needs write access on the parent, as moving and deleting do: whoever files into a folder does not name it (issue 111)")
         void renamingNeedsWriteAccess() {
-            grant(restrictedId, chain.tagId(), FolderPermission.READ);
+            grant(restrictedId, chain.tagId(), FolderPermission.WRITE);
             assertThatThrownBy(() -> underTest.rename(chain.tagId(), "Renamed" + TestData.nextSequence(), null, null, restrictedId))
                     .isInstanceOf(AccessDeniedException.class);
 
             grant(restrictedId, chain.subCategoryId(), FolderPermission.WRITE);
             assertThat(underTest.rename(chain.tagId(), "Renamed" + TestData.nextSequence(), null, null, restrictedId).id())
                     .isEqualTo(chain.tagId());
+            assertThatThrownBy(() -> underTest.rename(chain.subCategoryId(), "Renamed" + TestData.nextSequence(), null, null, restrictedId))
+                    .as("the granted folder itself").isInstanceOf(AccessDeniedException.class);
+            assertThatThrownBy(() -> underTest.rename(chain.categoryId(), chain.category().getName(), "label", null, restrictedId))
+                    .as("a top-level folder, whose parent is the root").isInstanceOf(AccessDeniedException.class);
         }
     }
 

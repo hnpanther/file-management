@@ -42,8 +42,10 @@ import java.util.List;
  *                   the root, inside a {@code WRITE} grant. What the page's "upload here" button
  *                   is shown on.
  * @param manageable whether the caller holds {@code WRITE} on this folder itself, whatever its
- *                   kind - what the page's create, rename, move and delete controls are shown
- *                   on; the permissions to use them are checked separately, on the endpoints
+ *                   kind - what the page's create control is shown on; the permission to use it is
+ *                   checked separately, on the endpoint
+ * @param changeable whether the caller may rename, move or delete this folder itself: {@code WRITE}
+ *                   on its <em>parent</em> (issue 111), and not a system folder
  * @param canHoldFolders whether a folder may be created here: the depth limit
  *                   ({@code filemanagement.folders.max-depth}) has not been reached
  * @param files      one page of the files directly in this folder, empty unless {@code readable}
@@ -58,6 +60,7 @@ public record FolderContentDTO(
         boolean readable,
         boolean writable,
         boolean manageable,
+        boolean changeable,
         boolean canHoldFolders,
         List<FolderRef> breadcrumb,
         List<FolderEntry> folders,

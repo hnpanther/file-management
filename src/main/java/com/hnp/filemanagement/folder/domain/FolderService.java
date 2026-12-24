@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.folder.domain;
 
+import com.hnp.filemanagement.retention.RetentionProtection;
 import com.hnp.filemanagement.audit.domain.ActionHistoryService;
 import com.hnp.filemanagement.audit.domain.ActionEnum;
 import com.hnp.filemanagement.audit.domain.EntityEnum;
@@ -88,6 +89,7 @@ public class FolderService {
     private final FolderClassLock folderClassLock;
     private final EntityManager entityManager;
     private final TrashEntryRepository trashEntryRepository;
+    private final RetentionProtection retention;
 
     public FolderService(FolderRepository folderRepository, FileInfoRepository fileInfoRepository,
                          TagGroupRepository tagGroupRepository, UserRepository userRepository,
@@ -95,7 +97,8 @@ public class FolderService {
                          ActionHistoryService actionHistoryService, FolderQuotaService folderQuotaService,
                          FileManagementProperties properties, ApplicationEventPublisher events,
                          FolderClassLock folderClassLock, EntityManager entityManager,
-                         TrashEntryRepository trashEntryRepository) {
+                         TrashEntryRepository trashEntryRepository, RetentionProtection retention) {
+        this.retention = retention;
         int maxDepth = properties.folders().maxDepth();
         this.events = events;
         this.folderClassLock = folderClassLock;
@@ -377,7 +380,8 @@ public class FolderService {
     /**
      * Renames a folder: its directory-safe name, its label, or both - and, for a top-level
      * folder, its tag group. The root and a home folder are not renamed. A changed name or group
-     * re-derives the tags of every file beneath; stored keys and bytes are untouched.
+     * re-derives the tags of every file beneath; stored keys and bytes are untouched. As for a move and a delete, it
+     * is write access to the parent that allows it ({@link FolderAccessService#requireChangeAccess}).
      */
     @Transactional
     public FolderDTO rename(int folderId, String name, String displayName, Integer tagGroupId, int principalId) {
@@ -385,7 +389,7 @@ public class FolderService {
         if (isSystemFolder(folder)) {
             throw new InvalidDataException("a " + folder.getKind() + " folder cannot be renamed: id=" + folderId);
         }
-        folderAccessService.requireWriteAccess(folderAccessService.accessFor(principalId), folder);
+        folderAccessService.requireChangeAccess(folderAccessService.accessFor(principalId), folder);
 
         boolean topLevel = folder.getDepth() == 1;
         String directoryName = requireDirectoryName(name, topLevel);
@@ -470,6 +474,8 @@ public class FolderService {
         // The subtree's bytes arrive under the new parent: a quota above it that does not already
         // hold the folder must have room (roadmap 10.4). Nothing on disk moves.
         folderQuotaService.requireRoom(newParent, folderQuotaService.usageOf(folder), folder.getPath());
+        // Nothing leaves a hold, or the rule that still keeps it, by being moved from under it (roadmap 13.5).
+        retention.requireTreeMayMoveTo(folderId, folder.getPath(), newParent.childPath(folderId));
 
         // The group the subtree's tags are derived in: the top-level folder's. Carried across so
         // that the tags can be re-derived without asking anyone which group they mean.
@@ -530,6 +536,7 @@ public class FolderService {
                     + deepestAfter + "; the limit is " + maxDepth, "trash.restore.tooDeep", maxDepth);
         }
         folderQuotaService.requireRoom(newParent, folderQuotaService.usageOf(folder), originPath);
+        retention.requireTreeMayMoveTo(folder.getId(), folder.getPath(), newParent.childPath(folder.getId()));
 
         folder.setName(directoryName);
         int newParentId = newParent.getId();

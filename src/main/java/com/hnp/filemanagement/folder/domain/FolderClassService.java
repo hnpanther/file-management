@@ -136,6 +136,10 @@ public class FolderClassService {
             throw new InvalidDataException("folder class id=" + classId + " is named by another class",
                     "folderClass.inUse.classes", folderClass.getTitle());
         }
+        if (folderClassRepository.isNamedByARetentionRule(classId)) {
+            throw new InvalidDataException("folder class id=" + classId + " is named by a retention rule",
+                    "folderClass.inUse.retention", folderClass.getTitle());
+        }
         folderClassRepository.delete(folderClass);
         actionHistoryService.saveActionHistory(EntityEnum.FolderClass, classId, ActionEnum.DELETE, principalId,
                 "DELETE FOLDER_CLASS", "DELETE folder class id=" + classId + " (" + folderClass.getName() + ")");

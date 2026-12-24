@@ -41,6 +41,8 @@ public final class S3Errors {
         BAD_DIGEST(400, "BadDigest", "The Content-MD5 you specified did not match what we received."),
         PRECONDITION_FAILED(412, "PreconditionFailed", "At least one of the preconditions you specified did not hold."),
         FOLDER_NOT_EMPTY(409, "FolderNotEmpty", "The folder you tried to delete is not empty."),
+        /** This server's own code: S3 has no check-out, and no code of S3's that a client would not send again for. */
+        FILE_CHECKED_OUT(409, "FileCheckedOut", "The file is checked out by somebody else."),
         NOT_IMPLEMENTED(501, "NotImplemented", "A header or a parameter you provided implies functionality that is not implemented."),
         SERVICE_UNAVAILABLE(503, "ServiceUnavailable", "The storage is not available; try again."),
         INTERNAL_ERROR(500, "InternalError", "We encountered an internal error. Please try again.");

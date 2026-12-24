@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl"
+      xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+    <th:block th:replace="~{fragments.html :: head-assets}"></th:block>
+    <title th:text="#{retention.pageTitle}">مدت نگهداری | سامانه مدیریت اسناد</title>
+</head>
+<!-- One legal hold (roadmap 13.5): what it names, adding a folder to it, and its release. A file is added on its own page. -->
+<body>
+<div th:replace="~{navbar.html :: navbar}"></div>
+
+<main class="container-fluid app-content">
+    <header th:replace="~{settings/retention-fragments :: header('holds')}"></header>
+
+    <section class="card mb-5" aria-labelledby="hold-title">
+        <div class="card-body">
+            <h2 id="hold-title" class="text-base font-semibold">
+                <span th:text="${hold.title()}"></span>
+                <span class="badge" th:classappend="${hold.active()} ? 'badge-warning' : 'badge-success'"
+                      th:text="${hold.active()} ? #{retention.hold.standing} : #{retention.hold.isReleased}"></span>
+            </h2>
+            <p class="my-2" th:text="${hold.reason()}"></p>
+            <p class="text-sm text-ink-500" th:text="#{retention.hold.placedBy(${hold.placedBy()}, ${@jalali.format(hold.placedAt())})}"></p>
+            <p th:unless="${hold.active()}" class="text-sm text-ink-500" id="hold-release"
+               th:text="#{retention.hold.releasedBy(${hold.releasedBy()}, ${@jalali.format(hold.releasedAt())}, ${hold.releaseNote()})}"></p>
+        </div>
+    </section>
+
+    <section class="card mb-5" aria-labelledby="items-title">
+        <div class="card-body">
+            <h2 id="items-title" class="text-base font-semibold" th:text="#{retention.hold.items}">پوشه‌ها و فایل‌ها</h2>
+            <div th:if="${#lists.isEmpty(items)}" class="empty-state" th:text="#{retention.hold.noItems}">هنوز موردی ندارد.</div>
+            <div th:unless="${#lists.isEmpty(items)}" class="overflow-x-auto">
+                <table class="table table-compact" id="legal-hold-items">
+                    <tbody>
+                    <tr th:each="i : ${items}">
+                        <td>
+                            <i class="bi" th:classappend="${i.fileInfoId() != null} ? 'bi-file-earmark' : 'bi-folder'" aria-hidden="true"></i>
+                            <a th:if="${i.fileInfoId() != null}" th:href="@{/files/file-info/{id}(id=${i.fileInfoId()})}" th:text="${i.title()}"></a>
+                            <a th:if="${i.folderId() != null}" th:href="@{/files/explorer(folder=${i.folderId()})}" th:text="${i.title()}"></a>
+                            <span th:if="${i.fileInfoId() == null and i.folderId() == null}" th:text="#{retention.hold.gone(${i.title()})}"></span>
+                        </td>
+                        <td class="text-sm"><span class="technical" dir="ltr" th:text="${@jalali.format(i.addedAt())}"></span>
+                            <span th:text="${i.addedBy()}"></span></td>
+                        <td>
+                            <form th:if="${hold.active()}" sec:authorize="hasAuthority('MANAGE_LEGAL_HOLDS') || hasAuthority('ADMIN')"
+                                  th:action="@{/settings/retention/holds/{id}/items/{item}/remove(id=${hold.id()},item=${i.id()})}" method="post">
+                                <button type="submit" class="btn btn-outline-secondary btn-sm" th:attr="data-confirm=#{retention.hold.removeConfirm}"
+                                        th:text="#{retention.hold.remove}">برداشتن</button>
+                            </form>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+            <p th:if="${hold.items() > #lists.size(items)}" class="form-text"
+               th:text="#{retention.hold.moreItems(${#lists.size(items)}, ${hold.items()})}"></p>
+        </div>
+    </section>
+
+    <th:block th:if="${hold.active()}" sec:authorize="hasAuthority('MANAGE_LEGAL_HOLDS') || hasAuthority('ADMIN')">
+    <section class="card mb-5" aria-labelledby="add-title">
+        <div class="card-body">
+            <h2 id="add-title" class="mb-3 text-base font-semibold" th:text="#{retention.hold.addFolder}">افزودن پوشه</h2>
+            <form th:action="@{/settings/retention/holds/{id}/folders(id=${hold.id()})}" method="post" id="holdFolderForm">
+                <div class="form-group destination-section"
+                     x-data="folderChooser({
+                        url: $el.dataset.foldersUrl,
+                        initialId: $el.dataset.initialId,
+                        initialPath: $el.dataset.initialTitle ? [{ title: $el.dataset.initialTitle }] : [],
+                        rootTitle: $el.dataset.rootTitle,
+                        selectRoot: false,
+                        copy: { loadFailed: $el.dataset.loadFailed, more: $el.dataset.more }
+                     })"
+                     th:data-folders-url="@{/resource/folders/children}"
+                     th:data-root-title="#{explorer.root}"
+                     th:data-load-failed="#{explorer.loadFailed}"
+                     th:data-more="#{explorer.tree.more}">
+                    <label th:text="#{webhook.field.folder}">پوشه</label>
+                    <input type="hidden" name="folderId" :value="chosen ? chosen.id : ''">
+                    <div th:replace="~{fragments.html :: folder-chooser}"></div>
+                    <p class="form-text" th:text="#{retention.hold.addFolderHint}">با همهٔ زیرپوشه‌ها.</p>
+                </div>
+                <button type="submit" class="btn btn-primary" th:text="#{retention.hold.addFolder}">افزودن پوشه</button>
+            </form>
+        </div>
+    </section>
+    <section class="card" aria-labelledby="release-title">
+        <div class="card-body">
+            <h2 id="release-title" class="mb-3 text-base font-semibold" th:text="#{retention.hold.release}">پایان منع حذف</h2>
+            <form th:action="@{/settings/retention/holds/{id}/release(id=${hold.id()})}" method="post" id="holdReleaseForm">
+                <div class="form-group">
+                    <label for="note" th:text="#{retention.field.releaseNote}">علت پایان</label>
+                    <input id="note" name="note" class="form-control" type="text" required maxlength="1000">
+                </div>
+                <button type="submit" class="btn btn-danger" th:attr="data-confirm=#{retention.hold.releaseConfirm}"
+                        th:text="#{retention.hold.release}">پایان منع حذف</button>
+            </form>
+        </div>
+    </section>
+    </th:block>
+</main>
+
+<th:block th:replace="~{fragments.html :: scripts}"></th:block>
+</body>
+</html>

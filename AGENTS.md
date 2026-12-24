@@ -14,6 +14,7 @@ Read this together with:
 * [docs/deployment.md](docs/deployment.md) — running it as a service, and backing it up
 * [docs/ims.md](docs/ims.md) — the modular Integrated Management System (IMS) module, Apache POI Word (`.docx`) templates, access model, workflows, and extraction boundary
 * [docs/webdav.md](docs/webdav.md) — mounting folders as a Windows Explorer / macOS / Linux network drive over WebDAV (`/dav/**`), Microsoft Office editing & locking, reverse proxy, and Windows client configuration
+* [docs/monitoring.md](docs/monitoring.md) — what the application watches about itself, who is told, and its metrics for Prometheus
 
 ## Project in one paragraph
 

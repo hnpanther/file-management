@@ -1,5 +1,7 @@
 package com.hnp.filemanagement.file.web;
 
+import com.hnp.filemanagement.retention.LegalHolds;
+import com.hnp.filemanagement.retention.RetentionProtection;
 import com.hnp.filemanagement.file.domain.FileOrder;
 import com.hnp.filemanagement.content.ContentExtractionService;
 import com.hnp.filemanagement.file.domain.FileDownloadService;
@@ -71,6 +73,8 @@ public class FileController {
     private final FileLockService fileLockService;
     private final com.hnp.filemanagement.file.domain.FileExcelExportService fileExcelExportService;
     private final com.hnp.filemanagement.webhook.FolderWebhookService folderWebhookService;
+    private final RetentionProtection retentionProtection;
+    private final LegalHolds legalHolds;
 
     private final int defaultPageSize;
 
@@ -81,7 +85,10 @@ public class FileController {
                           ContentExtractionService contentExtractionService,
                           FileLockService fileLockService,
                           com.hnp.filemanagement.file.domain.FileExcelExportService fileExcelExportService,
-                          com.hnp.filemanagement.webhook.FolderWebhookService folderWebhookService) {
+                          com.hnp.filemanagement.webhook.FolderWebhookService folderWebhookService,
+                          RetentionProtection retentionProtection, LegalHolds legalHolds) {
+        this.retentionProtection = retentionProtection;
+        this.legalHolds = legalHolds;
         this.globalGeneralLogging = globalGeneralLogging;
         this.fileService = fileService;
         this.uploadPolicyService = uploadPolicyService;
@@ -355,6 +362,11 @@ public class FileController {
             fileInfoDTO.getFileDetailsDTOS().forEach(fd -> shownIds.add(fd.getId()));
             model.addAttribute("readings", contentExtractionService.readingsOf(java.util.List.copyOf(shownIds)));
             model.addAttribute("contentSearchEnabled", contentExtractionService.searchEnabled());
+        }
+        // Why it cannot be deleted, if it cannot (roadmap 13.5); and the holds it may be put under, for whoever may.
+        model.addAttribute("retention", retentionProtection.ofFile(fileInfoId));
+        if (holds(userDetails, "MANAGE_LEGAL_HOLDS")) {
+            model.addAttribute("standingHolds", legalHolds.active());
         }
         // Stored JSON responses from folder-to-webhook file push rules (roadmap 13.20).
         model.addAttribute("webhookResponses", folderWebhookService.listResponsesForFile(fileInfoId));

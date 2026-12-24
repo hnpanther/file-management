@@ -57,6 +57,8 @@
                 <li th:text="${overview.backfill()} ? #{contentExtraction.backfillOn(${overview.unqueued()})} : #{contentExtraction.backfillOff(${overview.unqueued()})}">
                     فایل‌های قدیمی هم خوانده می‌شوند
                 </li>
+                <li th:if="${overview.toIndex() > 0}" id="content-to-index"
+                    th:text="#{contentExtraction.toIndex(${overview.toIndex()})}">۱۲ نسخهٔ خوانده‌شده در نوبت آماده‌سازی برای جستجو</li>
             </ul>
         </div>
     </section>
