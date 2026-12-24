@@ -28,6 +28,8 @@
 		<!-- Extra JVM options for the test run, appended by surefire below. Empty by default so that
 		     -DargLine=... on the command line (SchemaDocumentationTest's write switch) still works. -->
 		<argLine></argLine>
+		<!-- Heap cap for profiles that assert multi-GiB files stream outside the heap (LargeFileScaleTest). -->
+		<testHeapLimit></testHeapLimit>
 		<!-- The tests tagged "scale" - a million revisions, 100,000 pages, 41,000 objects, eight readers
 		     at once: about seven of the run's fifteen minutes - are left out of a plain ./mvnw verify and
 		     run with ./mvnw verify -Pscale: before a release, and whenever a query they measure changes. -->
@@ -274,7 +276,7 @@
 					<!-- Mockito's inline mock maker attaches Byte Buddy as an agent. JDK 21+ warns when an
 					     agent is loaded dynamically and will refuse it by default one day, so it is loaded
 					     the supported way, on the command line. -->
-					<argLine>-javaagent:${net.bytebuddy:byte-buddy-agent:jar} ${argLine}</argLine>
+					<argLine>-javaagent:${net.bytebuddy:byte-buddy-agent:jar} ${testHeapLimit} ${argLine}</argLine>
 					<excludedGroups>${excludedGroups}</excludedGroups>
 					<forkCount>${forkCount}</forkCount>
 					<reuseForks>true</reuseForks>
@@ -342,12 +344,14 @@
 	</build>
 
 	<profiles>
-		<!-- Every test, the scale ones too (see excludedGroups above). -->
+		<!-- Every test, the scale ones too (see excludedGroups above). Capped under 2 GiB so
+		     LargeFileScaleTest proves 2-5 GiB transfers never fit in the heap, even on 32+ GB hosts. -->
 		<profile>
 			<id>scale</id>
 			<properties>
 				<excludedGroups>none</excludedGroups>
 				<forkCount>1</forkCount>
+				<testHeapLimit>-Xmx1536m</testHeapLimit>
 			</properties>
 		</profile>
 	</profiles>

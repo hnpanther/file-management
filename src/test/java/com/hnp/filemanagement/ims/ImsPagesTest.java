@@ -218,7 +218,7 @@ class ImsPagesTest extends DatabaseSupport {
         entityManager.clear();
         var response = mvc.perform(get(page).with(user(who))).andReturn().getResponse();
         assertThat(response.getStatus()).as(page).isEqualTo(200);
-        String html = response.getContentAsString();
+        String html = response.getContentAsString().replace("\r\n", "\n");
         assertThat(html).as(page + " ends").endsWith("</html>\n");
         var unwritten = UNWRITTEN.matcher(html.substring(html.indexOf("<main"), html.indexOf("</main>")));
         assertThat(unwritten.results().map(java.util.regex.MatchResult::group).toList()).as("codes shown on " + page).isEmpty();

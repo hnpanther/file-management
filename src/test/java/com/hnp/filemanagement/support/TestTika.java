@@ -32,6 +32,7 @@ public final class TestTika {
 
     /** The image's name, built first if it is not on this machine. */
     public static String image() {
+        TestDocker.client();
         if (!builtHere()) {
             new ImageFromDockerfile(IMAGE, false).withFileFromPath(".", DEPLOY).get();
         }
@@ -48,6 +49,7 @@ public final class TestTika {
     }
 
     private static GenericContainer<?> started() {
+        TestDocker.client();
         GenericContainer<?> container = (builtHere() ? new GenericContainer<>(DockerImageName.parse(IMAGE))
                 : new GenericContainer<>(new ImageFromDockerfile(IMAGE, false).withFileFromPath(".", DEPLOY)))
                 .withCommand("-c", "/tika-config/tika-config.json")
@@ -62,7 +64,7 @@ public final class TestTika {
 
     private static boolean builtHere() {
         try {
-            org.testcontainers.DockerClientFactory.instance().client().inspectImageCmd(IMAGE).exec();
+            TestDocker.client().inspectImageCmd(IMAGE).exec();
             return true;
         } catch (RuntimeException notFound) {
             return false;

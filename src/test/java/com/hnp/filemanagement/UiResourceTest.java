@@ -128,6 +128,15 @@ class UiResourceTest {
     }
 
     @Test
+    void repositoryEnforcesUnixLineEndingsForTemplatesAndSources() throws IOException {
+        Path gitattributes = Path.of(".gitattributes");
+        assertTrue(Files.exists(gitattributes),
+                ".gitattributes must exist so Windows checkouts do not turn templates and container scripts into CRLF");
+        String rules = Files.readString(gitattributes).replace("\r\n", "\n");
+        assertThat(rules).contains("* text=auto eol=lf").contains("*.cmd text eol=crlf");
+    }
+
+    @Test
     void localFontAndThemeArePackaged() throws IOException {
         Path font = RESOURCES.resolve("static/css/fonts/vazirmatn/Vazirmatn-Variable.woff2");
         Path license = RESOURCES.resolve("static/css/fonts/vazirmatn/OFL.txt");

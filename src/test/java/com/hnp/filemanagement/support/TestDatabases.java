@@ -52,6 +52,7 @@ public final class TestDatabases {
     }
 
     private static <C extends PostgreSQLContainer<?>> C started(C container) {
+        TestDocker.client();
         container.start();
         return container;
     }

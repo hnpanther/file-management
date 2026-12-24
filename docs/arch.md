@@ -1570,7 +1570,13 @@ database is: UTF-8, ICU's root locale), and `StorageRootSupport` gives each test
 root. Test classes sit in the package of what they test; the ones that span features
 (`PortableQueriesTest`, `ListQueryCountTest`, `ListOrderTieBreakTest`, `PersianNameFoldingTest`,
 `MappersTest`, `SearchIndexTest`, `MigrationTest`) sit at the root. The suite passes with the JVM
-on any zone - `./mvnw verify -DargLine=-Duser.timezone=UTC` is how a container would run it.
+on any zone - `./mvnw verify -DargLine=-Duser.timezone=UTC` is how a container would run it - and
+on Windows and Linux alike: `.gitattributes` keeps text sources, Thymeleaf templates and container
+scripts on `LF` (`UiResourceTest`), tests comparing multi-line rendered HTML or workspace documents
+normalise `\r\n` to `\n` so an editor's line endings cannot break an assertion
+(`SchemaDocumentationTest`, `ImsPagesTest`), and `support/TestDocker` serialises Testcontainers'
+initial daemon discovery across Surefire's forked JVMs so simultaneous Windows named-pipe probes
+while Docker Desktop wakes from idle do not trip Testcontainers' fail-fast flag.
 
 Four kinds, and the kind is the point — each answers something the others cannot.
 

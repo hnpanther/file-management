@@ -446,6 +446,19 @@ Rules for new tests:
 * **Anything time-dependent takes the clock as a bean.** `ClockConfig` provides it and
   `support/MutableClock` replaces it (`@Import(MutableClock.Config.class)`), so expiry and locks
   are tested by moving time, never by sleeping.
+* **Keep tests independent of the host OS's line endings and container wakeup timing.**
+  `.gitattributes` enforces `LF` on text sources, templates, SQL migrations and container scripts
+  (`*.cmd` and `*.bat` stay `CRLF`, guarded by `UiResourceTest`). Even so, an uncommitted file
+  edited on Windows may carry `CRLF` and Thymeleaf preserves template line breaks verbatim in
+  rendered HTML, so a test that matches newlines in rendered pages or workspace files normalises
+  `.replace("\r\n", "\n")` first (`SchemaDocumentationTest`, `ImsPagesTest`) — except wire-protocol
+  tests (HTTP/1.1, RFC 4180 CSV) where `\r\n` is the contract. Start Testcontainers only through
+  `support/TestDatabases`, `support/TestObjectStores` or `support/TestTika` (all backed by
+  `support/TestDocker`), which serialises initial Docker daemon discovery across Surefire's forked
+  JVMs so simultaneous Windows named-pipe probes (`//./pipe/docker_engine`) while Docker Desktop
+  wakes from idle do not trip Testcontainers' fail-fast flag. The `scale` profile also caps the
+  forked JVM heap at `-Xmx1536m` (`testHeapLimit` in `pom.xml`) so `LargeFileScaleTest`'s `< 2 GiB`
+  streaming invariant holds on high-RAM hosts without needing `-DargLine` by hand.
 
 ## Definition of done
 

@@ -117,6 +117,7 @@ public final class TestObjectStores {
     }
 
     private static GenericContainer<?> started(GenericContainer<?> container) {
+        TestDocker.client();
         container.start();
         createBucket(endpointOf(container));
         return container;

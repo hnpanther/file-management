@@ -1,0 +1,22 @@
+# Keep text sources, Thymeleaf templates, SQL migrations, and container scripts on LF across
+# every OS so runtime rendering and source-reading tests see identical bytes regardless of the
+# host's git core.autocrlf setting.
+* text=auto eol=lf
+
+# Windows batch scripts require CRLF for cmd.exe.
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+# Binary files.
+*.docx binary
+*.ico binary
+*.jar binary
+*.jpg binary
+*.jpeg binary
+*.p12 binary
+*.pdf binary
+*.png binary
+*.pptx binary
+*.woff binary
+*.woff2 binary
+*.xlsx binary
