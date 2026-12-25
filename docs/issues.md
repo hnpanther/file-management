@@ -2645,3 +2645,485 @@ parameter of the wrong type (`MethodArgumentTypeMismatchException`, a `400`) but
 application sends such a request. A client's mistake reads as a failure of the server, and counts as one for the error-rate alert (13.8).
 
 Fix: answer it as the wrong type is, `400 InvalidParameter` with the parameter's name.
+
+---
+
+## Found in security, data-integrity, performance and architecture audit (2026-12-25)
+
+Full code-level audit covering OWASP Top 10 (2021), access control, data loss/concurrency,
+performance/scalability, and architecture across the codebase as of `V3.41`.
+
+### Security and OWASP
+
+### 151. Hardcoded AES-256-GCM master key is the runtime default without a `prod` guard — **S1** *(OWASP A02)*
+
+`application.properties` (line 141) sets `filemanagement.s3-api.secret-encryption-key` to a
+git-committed test key (`G+TI2RYViPXVxA3AZeKU2s6tbO07T+nTpNnEPiaJmuU=`). `S3SecretCipher`
+(`identity/domain/S3SecretCipher.java`, lines 33-51) accepts it with no warning and no startup
+refusal on the `prod` profile, `deploy/app/.env.example` (line 43) leaves
+`FILEMANAGEMENT_S3_SECRET_ENCRYPTION_KEY` commented out, and `deploy/app/compose.yaml` does not
+require it. Because both S3 API secrets and all webhook signing/auth secrets (`WebhookSecrets`)
+encrypt under this key, any production deployment that forgets to override it encrypts all stored
+secrets under a public key from the repository history (extends [issue 11](#11-credentials-and-infrastructure-details-are-committed--s1)).
+
+Fix: remove the fallback value from `application.properties`, reject the known development key at
+startup whenever the `prod` profile is active, and require `FILEMANAGEMENT_S3_SECRET_ENCRYPTION_KEY`
+in `deploy/app/compose.yaml` and `.env.example`.
+
+### 152. Uploading a new file bypasses `FILE_PUBLISH` on the web and on API v1 — **S1** *(OWASP A01)*
+
+`PermissionGroup.FILE_PUBLISH` (`REST_CHANGE_FILE_INFO_STATE`, `REST_CHANGE_STATE_FILE_DETAILS`) is
+deliberately excluded from `FixedRole.USER_PERMISSIONS` so ordinary users cannot make files public.
+However, `FileController.saveNewFile` (`file/web/FileController.java`, lines 230-264; only requires
+`SAVE_NEW_FILE`) and `FileApi.saveNewFile` (`file/web/FileApi.java`, lines 108-137; only requires
+`API_SAVE_NEW_FILE`) pass `FileService.visibilityOf(publicFile)` directly into
+`FileService.createNewFileInternal` (`file/domain/FileService.java`, lines 244-290, 562), which sets
+`state = 0` (`STATE_ACTIVE`, public) without checking whether the caller holds
+`REST_CHANGE_FILE_INFO_STATE` / `ADMIN`. `save-file.html` (lines 109-116) also renders the
+`public-file` checkbox without `sec:authorize`. Any ordinary `USER` or any V1 API key with write
+access to one folder can publish files directly to `/files/public-files` and
+`/files/public-download/{id}` (unauthenticated when `public-files.anonymous` is enabled, or readable
+by every signed-in user outside folder grants otherwise).
+
+> **Operational constraint — do not break live APEX public uploads:** External integrations such as
+> **APEX** are currently uploading public files in production through API v1, and this workflow is
+> live and required. The fix must preserve APEX's ability to publish public files with zero
+> downtime.
+
+Fix:
+* **Web UI (`FileController.saveNewFile` / `FileService` / `save-file.html`):** require
+  `REST_CHANGE_FILE_INFO_STATE || ADMIN` whenever `publicFile == PUBLIC` on upload, and hide the
+  `public-file` checkbox in `save-file.html` with `sec:authorize`.
+* **API v1 (`FileApi.saveNewFile` / `api_key`):** add an explicit opt-in capability column
+  `api_key.may_publish BOOLEAN NOT NULL DEFAULT FALSE` (matching `may_give_access` in `V3.41`),
+  enforce it when an API key uploads with `publicFile == PUBLIC`, and in the Flyway migration
+  grandfather existing active `V1` keys (`UPDATE api_key SET may_publish = TRUE WHERE kind = 'V1'`)
+  while keeping `DEFAULT FALSE` for all newly created keys so APEX continues uninterrupted on
+  upgrade and administrators can untick non-publishing keys in `/api-keys`.
+
+### 153. IMS confidentiality clearance can be bypassed by coordinators/publishers and leaks metadata via pooled inbox tasks — **S1** *(OWASP A01, A04)*
+
+In `ims/document/domain/ImsControlledDocumentService.java`:
+1. Coordinator/publisher mutations (`submitRevisionForReview` L1094-1161, `addApproverStep`
+   L1170-1215, `replaceApproverStep` L1225-1286, `removeApproverStep` L1293-1348,
+   `returnRevisionToDraft` L1423-1473, `approveRevision` L1493-1530, `generateSignedDocx`
+   L1538-1610, `publishRevision` L1624-1694, `markObsolete` L1697-1724) do not check
+   `scopeService.hasConfidentialityClearance` (unlike `handOverDraft` L866-869).
+2. `createApprovalStepInternal` (L1772-1797) checks only that the assigned approver is enabled, not
+   that they hold clearance for `doc.getConfidentiality()`.
+3. `readableRevisions` (L306-316) permits reading and downloading any revision listed in
+   `approvalStepRepository.readableRevisionIds` without checking `hasConfidentialityClearance`, and
+   `DmsDocumentAdapter.openControlled` serves controlled files bypassing DMS folder ACLs. Thus a
+   non-`ADMIN` coordinator lacking `IMS_READ_CONFIDENTIAL` / `IMS_READ_HIGHLY_CONFIDENTIAL` can
+   assign themselves (or any uncleared user) as an approver and download the confidential file.
+4. `sendDraftToImsCheck` (L953-967), `decideApprovalStep` (L1408-1419),
+   `enqueueFinalizationForImsManagers` (L1909-1925), and `notifyManagersAndAuthor` (L1930-1940) fan
+   out work tasks and notifications carrying `doc.getCode()`, `doc.getTitle()`, comments, and
+   `/ims/documents/{externalId}` to all IMS managers/publishers without filtering by
+   `hasConfidentialityClearance`, and `listPendingApprovalsForUser` / `listDocumentInboxItemsForUser`
+   surface them in `/ims/inbox` and its Excel export.
+
+Fix: enforce `scopeService.requireRead(..., doc.getConfidentiality(), ...)` /
+`hasConfidentialityClearance` on every coordinator/publisher mutation, inside
+`createApprovalStepInternal`, unconditionally at the start of `readableRevisions` and
+`decideApprovalStep`/`updateDraftRevisionInternal`, and filter pooled task/notification recipients
+and inbox queries by `hasConfidentialityClearance`.
+
+### 154. Non-`ADMIN` holders of `ROLES_ADMIN` or `API_KEYS_ADMIN` can escalate to full permissions and `ROOT` write access — **S1** *(OWASP A01)*
+
+`RoleService` (`identity/domain/RoleService.java`, lines 77-130, 182-200, 255-275) blocks editing
+the fixed roles directly, but `updatePermissionsOfRole`, `updateFoldersOfRole`, and `copyRole` (on
+`ADMIN`) perform no subset check against the actor's own authorities or folder grants. Similarly,
+`ApiKeyService.create` and `update` (`identity/domain/ApiKeyService.java`, lines 112-160, 274-301,
+567-598) accept arbitrary folder IDs without checking the actor's access. Any delegated non-`ADMIN`
+user given `ROLES_ADMIN` or `API_KEYS_ADMIN` can grant themselves every assignable permission and
+`WRITE` access on `ROOT`, or mint an API key with `WRITE` access to any restricted folder.
+
+Fix: restrict `ROLES_ADMIN` and `API_KEYS_ADMIN` mutations to holders of `ADMIN` only (matching
+`UserService.requireAdministratorFor`, username changes, and signature administration, avoiding
+fragile cross-feature subset checks across roles, folder grants, class grants, and upload policies).
+
+### 155. Editing a role's permissions leaves revoked authorities active in live sessions — **S1** *(OWASP A01, A07)*
+
+`UserService.updateUserRoles` publishes `RolesChanged`, which `ActiveUserSessions.expireAfterRoleChange`
+(`identity/security/ActiveUserSessions.java`, lines 44-47) uses to expire active sessions.
+`RoleService.updatePermissionsOfRole` (`identity/domain/RoleService.java`, lines 182-200) publishes
+no event, so signed-in holders of that role keep revoked permissions in their session-cached
+`UserDetailsImpl` until logout or session timeout.
+
+Fix: publish a role-permissions-changed event in `RoleService.updatePermissionsOfRole` and expire
+active sessions for every user holding that role in `ActiveUserSessions`.
+
+### 156. S3 pre-signed downloads lack `CSP` and `Content-Disposition: attachment`, and custom content kinds allow browser-active MIME types — **S2** *(OWASP A03, A05)*
+
+`S3Controller.get` (`s3api/S3Controller.java`, lines 184-196) serves stored bytes on the same origin
+as the web UI without `Content-Security-Policy: default-src 'none'` (the CSP filter only runs on the
+browser chain, not `s3SecurityFilterChain` in `SecurityConfig.java` L393-409) and without
+`Content-Disposition: attachment`. In parallel, `ContentKindService.add`
+(`file/domain/ContentKindService.java`, lines 131-146) blocks browser-active extensions but checks
+`mediaType` only for `type/subtype` syntax, permitting an administrator to register an unlisted
+extension (such as `.svgz`, `.mhtml`, `.mht`, `.hta`) with `text/html` or `image/svg+xml`.
+
+Fix: send `Content-Security-Policy: default-src 'none'` and `Content-Disposition: attachment` on
+`S3Controller.get`, reject browser-active media types (`text/html`, `image/svg+xml`,
+`application/xhtml+xml`, `*javascript*`, `text/xml`, `application/xml`) in `ContentKindService.add`,
+and add `svgz`, `mht`, `mhtml`, `hta` to `ContentTypes.BROWSER_ACTIVE`.
+
+### 157. Webhook SSRF defense-in-depth gaps, default enablement, unbounded response buffering, and missing folder read checks — **S2** *(OWASP A10, A05)*
+
+1. `application.properties` (lines 220-221) defaults `filemanagement.webhooks.enabled=true` and
+   `allowed-hosts=*.hnp.local` (contradicting the comment stating webhooks are off by default).
+2. `WebhookHosts.allowed` (`webhook/WebhookHosts.java`, lines 21-59) validates only the textual
+   hostname without resolving DNS or blocking loopback/link-local/metadata IPs (`127.0.0.0/8`,
+   `::1`, `169.254.169.254`, `fe80::/10`, `0.0.0.0`), and host entries without a port permit all
+   ports (1-65535); any signed-in user can register personal notification webhooks via
+   `POST /notifications/preferences`.
+3. `WebhookSender.post` (`webhook/WebhookSender.java`, lines 104-110) uses unbounded
+   `BodyHandlers.ofString()`, allowing a malicious or misbehaving receiver to exhaust JVM heap
+   (unlike `FolderWebhookDispatcher`, which caps responses at 1 MB).
+4. `FolderWebhookService` (`webhook/FolderWebhookService.java`, lines 184-285) checks folder read
+   access on `createRule` (line 137) but omits it on `listAllRules`, `toggleRuleEnabled`,
+   `deleteRule`, and `exportRulesExcel`.
+
+Fix: default `webhooks.enabled=false` and `allowed-hosts=` (empty); bound response reading in
+`WebhookSender` with `BodyHandlers.limiting`; resolve and reject loopback/link-local/unspecified IPs
+(and restrict ports unless explicitly allow-listed); enforce folder read checks in
+`FolderWebhookService.toggleRuleEnabled` and `deleteRule`.
+
+### 158. IMS form templates allow `ownerUnitId == null` write-scope bypass and `createUnit` accepts `IMS_COORDINATE` — **S2** *(OWASP A01)*
+
+`ImsScopeService.canWrite` (`ims/core/domain/ImsScopeService.java`, lines 71-82) returns `true`
+whenever `recordOrgUnitId == null`. Unlike `ImsControlledDocumentService.createInternal`,
+`ImsFormTemplateService.createTemplate` (`ims/document/domain/ImsFormTemplateService.java`, lines
+207-220) permits a non-`ADMIN` holding `IMS_FORM_TEMPLATE_MANAGE` (even with zero unit grants) to
+create, edit, and publish org-wide templates (`ownerUnitId = null`). Separately,
+`ImsSettingsController.createUnit` (`ims/core/web/ImsSettingsController.java`, line 95) omits a
+method-level `@PreAuthorize` and inherits the class-level guard (`line 36`), allowing
+`IMS_COORDINATE` instead of `IMS_SETTINGS_MANAGE || ADMIN` to create org units and mirrored DMS
+folders.
+
+Fix: require `ownerUnitId != null` for non-`ADMIN` users in `ImsFormTemplateService.createTemplate`,
+require `ADMIN` (or explicit `IMS_COORDINATE`) in `ImsScopeService.canWrite` for `null` units, and
+annotate `ImsSettingsController.createUnit` with
+`@PreAuthorize("hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')")`.
+
+### 159. `DocxTemplateEngine` does not filter external OOXML relationships, VBA macros, or duplicate ZIP entries — **S2** *(OWASP A08)*
+
+`DocxTemplateEngine.validateArchiveSafety` (`ims/document/domain/DocxTemplateEngine.java`, lines
+609-658) bounds entry count (`500`), total unpacked bytes (`25 MB`), and path traversal, and POI is
+pinned to `6.0.1`. However, it does not reject `word/vbaProject.bin` (embedded VBA macros in a
+renamed `.docm`), does not reject `TargetMode="External"` entries in `*.rels` (which POI preserves
+during `fill()` / `stampApprovalSignatures()` and can trigger outbound HTTP/SMB NTLMv2 leaks when
+opened in Word on Windows), does not track duplicate ZIP entry names in pre-validation, and lowers
+`ZipSecureFile.setMinInflateRatio(0.005)` JVM-wide (line 88).
+
+Fix: reject `word/vbaProject.bin`, `TargetMode="External"` relationships (or restrict external
+targets to `https:`/`http:` hyperlinks only, never `attachedTemplate`/SMB), and duplicate ZIP entry
+names inside `validateArchiveSafety`.
+
+### 160. `ExcelWorkbookBuilder.guardFormula` omits `-`, leading whitespace/control chars, and headers — **S2** *(OWASP A03)*
+
+`ExcelWorkbookBuilder.guardFormula` (`shared/util/ExcelWorkbookBuilder.java`, lines 134-143)
+prefixes only values whose first character is `=`, `+`, or `@`. Values starting with `-` (e.g.
+`-HYPERLINK(...)`), leading whitespace/tabs/newlines (`\t=1+1`, ` =1+1`), and header cells (lines
+74-80) are not escaped across the 15+ Excel export endpoints.
+
+Fix: guard any cell (including headers) starting with `=`, `+`, `-`, `@`, `\t`, `\r`, `\n`, or whose
+first non-whitespace character is `=`, `+`, `-`, `@`.
+
+### 161. Deployment and transport defaults weaken production hardening — **S2** *(OWASP A05, A07)*
+
+Several runtime and compose defaults are unsafe if not explicitly overridden (relates to [issue 11](#11-credentials-and-infrastructure-details-are-committed--s1)):
+* `application.properties`: hardcodes `spring.profiles.active=local` (line 1); sets default DB
+  password `:file_management` (line 25, contradicting the comment at lines 21-22); sets default S3
+  credentials `file-management` (lines 91-92); sets `filemanagement.webdav.require-https=false`
+  (line 201); omits `server.servlet.session.cookie.same-site=lax`.
+* `deploy/app/compose.yaml` (line 36) binds `${APP_BIND:-0.0.0.0}:8122` by default and omits
+  container hardening (`no-new-privileges:true`, `cap_drop: [ALL]`); combined with
+  `server.forward-headers-strategy=native` (which trusts all RFC 1918 private IPs by default), any
+  internal host reaching `:8122` directly can spoof `X-Forwarded-For` (audit/lockout IPs),
+  `X-Forwarded-Proto: https` (WebDAV HTTPS gate), and `X-Forwarded-Host` (generated share links).
+* `deploy/app/.env.example` (line 15) uses `?sslmode=disable` for PostgreSQL.
+* `SecurityConfig.java` (line 184) accepts `GET /logout` without CSRF (Logout CSRF), and
+  `DataInitializer.java` (lines 254-281) does not set `mustChangePassword = true` on the generated
+  bootstrap admin password; `UserService.changeOwnPassword` (lines 285-305) does not invalidate the
+  user's other active sessions.
+
+Fix: remove `spring.profiles.active=local` and default DB/S3 passwords from `application.properties`;
+default `webdav.require-https=true` and `server.servlet.session.cookie.same-site=lax`; default
+`APP_BIND=127.0.0.1`, restrict `server.tomcat.remoteip.internal-proxies` to the real proxy IP, and
+harden `deploy/app/compose.yaml`; restrict `/logout` to `POST` with CSRF; set
+`mustChangePassword = true` on the bootstrap admin account and expire sibling sessions on
+`changeOwnPassword`.
+
+### 162. Defense-in-depth access, redirect, and input-validation edges — **S3** *(OWASP A01, A03)*
+
+* `AccessShareSql.REACHING` (`folder/domain/AccessShareSql.java`, lines 34-38) does not check
+  `org_unit.active`, so deactivating an org unit leaves existing unit shares readable.
+* `FileController.java` (line 346) and `FolderWebhookResource.java` (line 29) expose raw internal
+  webhook response bodies (up to 1 MB) and exception/HTTP errors to any file reader.
+* `UserController.java` (lines 394-396) ignores `@PathVariable("userId")` on `POST /users/{userId}`
+  and updates `userDTO.getId()` directly.
+* `ImsDocumentController.java` (line 467) and `ImsSignatureController.java` (line 108) check only
+  `returnTo.startsWith("/ims")` (permits `/ims/../logout` or `/imsAnything`); `NotificationController`
+  (line 77) should also reject `/\`.
+* `S3AuthenticationFilter.presigned` (`s3api/S3AuthenticationFilter.java`, lines 136-158) does not
+  require `host` in `X-Amz-SignedHeaders` (unlike header auth at line 128).
+* `ValidationUtil.isSafeSegment` (`shared/validation/ValidationUtil.java`, lines 56-72) throws NPE
+  on `null`, allows Unicode Bidi override characters (`U+202E` RLO) and C1 controls, and does not
+  trim spaces before the dot when checking Windows reserved names (`CON .txt`).
+* `ContentExtractionService.retryAll` (`content/ContentExtractionService.java`, lines 106-113)
+  resets failed extractions globally rather than scoping to the caller's readable folders, and
+  `FileContentRepository.failures()` (lines 432-444) omits `fi.search_hidden = FALSE`.
+
+Fix: add `active = TRUE` to `AccessShareSql.REACHING`; restrict raw webhook responses/errors to
+`WEBHOOKS_PAGE`; bind/compare `userId` in `UserController`; tighten `returnTo` to `^/ims(/.*)?$`
+without `..` or `\`; require `host` in S3 presigned headers; harden `ValidationUtil.isSafeSegment`;
+scope `retryAll` and add `fi.search_hidden = FALSE` to `failures()`.
+
+---
+
+### Data integrity, data loss and concurrency
+
+### 163. Unlocked `FileInfo` mutations allow recycle-bin resurrection, check-out lock erasure, and version-number races — **S1** *(OWASP A08)*
+
+`deleteCompleteFileById`, `deleteRevision`, and `FileLockService` lock the row via
+`FileInfoRepository.lockAndReadFolderPath` (`SELECT ... FOR UPDATE OF fi`), but
+`FileService.createNewFileDetailsInternal` (L410-462), `updateFileInfoDescription` (L568-585),
+`moveFile` (L596-636), `changeFileInfoState` (L638-655), and `changeFileDetailsState` (L657-675)
+load `FileInfo` without `FOR UPDATE`, and `FileInfo` (`file/domain/FileInfo.java`, lines 56-168) has
+neither `@Version` nor `@DynamicUpdate`. Because Hibernate emits a full-row `UPDATE file_info`:
+1. A new-version upload that reads `FileInfo` before a concurrent delete commits overwrites
+   `folder_id` back to the live folder, **resurrecting a binned file** while its `trash_entry` stays
+   in the bin.
+2. Any unlocked mutation concurrent with `FileLockService.checkOut` silently overwrites
+   `checked_out_by` / `lock_token` back to `NULL`.
+3. Two concurrent "new version" uploads with different extensions both pass `version == lastVersion + 1`
+   and collapse into the same version number; with the same extension the loser fails with a 500
+   `DataIntegrityViolationException` instead of 409.
+
+Fix: acquire `lockAndReadFolderPath` (`FOR UPDATE OF fi`) at the start of every mutating `FileInfo`
+operation (and add `@Version` + `@DynamicUpdate` on `FileInfo`).
+
+### 164. `StorageSweeper` can permanently delete bytes of a slow live upload — **S1** *(OWASP A08)*
+
+`StorageWriter.write` (`storage/StorageWriter.java`, lines 56-75) commits a `file_storage_write`
+note (`REQUIRES_NEW`) before streaming bytes to storage. Under PostgreSQL `READ COMMITTED`, the
+upload's `file_details` row is invisible until commit. If a large or slow upload (e.g., multi-GiB S3
+transfer or lock wait) exceeds `filemanagement.storage.unfinished-after-minutes` (default 60m,
+configurable down to 1m), `StorageSweeper.sweep` (`storage/StorageSweeper.java`, lines 93-132) sees
+no matching `file_details` row and calls `blobStore.delete(key)`. When the upload transaction then
+commits, the database permanently references deleted bytes.
+
+Fix: track active in-flight storage keys (in-JVM active set + periodic lease/heartbeat column on
+`file_storage_write`) so `StorageSweeper` never deletes a key whose writer is still alive.
+
+### 165. `StorageWriter` drops journal notes on ambiguous storage timeouts, and `FilesystemBlobStore.put` is non-atomic — **S2**
+
+`StorageWriter.write` (`storage/StorageWriter.java`, lines 60-68) calls `journal.finish(note)` on
+*every* `RuntimeException` from `blobStore.put`. If `S3BlobStore.put` / `completeMultipartUpload`
+succeeds server-side but times out before the response arrives (`StorageUnavailableException`), or
+if `FilesystemBlobStore.put` fails cleanup after an `IOException`, the bytes stay orphaned in
+storage forever because the journal entry was deleted. In addition, `FilesystemBlobStore.put`
+(`storage/FilesystemBlobStore.java`, lines 90-107) writes directly to the final path rather than a
+sibling temp file + atomic `Files.move` (as `copyIn` does at lines 173-196).
+
+Fix: clear the journal immediately only on `DuplicateResourceException` (existing key belongs to
+another revision); leave the note on `StorageUnavailableException` for `StorageSweeper` to settle;
+and write via temp file + atomic move in `FilesystemBlobStore.put`.
+
+### 166. Folder quota can be bypassed under concurrency and when restoring binned folders — **S2**
+
+1. `FolderQuotaService.requireRoom` (`folder/domain/FolderQuotaService.java`, lines 48-91) sums
+   current usage without locking the quota-bearing folder row; `N` concurrent uploads or moves under
+   `READ COMMITTED` all pass and can exceed the quota by up to `N × quota`.
+2. `FolderService.restoreFromBin` (`folder/domain/FolderService.java`, lines 539, 587) checks quota
+   with `usageOf(folder)` using the folder's bin path (`/0/...`), which misses files previously
+   deleted from that folder (whose `trash_entry.origin_path` holds the pre-delete path) before
+   `followOrigins` moves those entries under the new quota-bearing parent.
+
+Fix: lock the nearest quota-bearing folder (`FOR UPDATE` or `pg_advisory_xact_lock`) during quota
+checks, and include binned descendants matching the folder's `origin_path` when restoring to a
+different quota-bearing parent.
+
+### 167. Materialized paths (`key_path`/`path`/`class_path`) and `file_tag` drift: `UserHomeService.renameHomeOf` bug and missing `folderClassLock` — **S1**
+
+1. **Deterministic bug:** `UserHomeService.renameHomeOf` (`folder/domain/UserHomeService.java`,
+   lines 167-189) never calls `tagMirrorService.retagFilesUnder(home)`, leaving every file inside
+   `Home/Profiles/{username}` permanently tagged with the old username in `file_tag`.
+2. `FolderService.rename` (`folder/domain/FolderService.java`, lines 400-440) and
+   `UserHomeService.renameHomeOf` do not acquire `folderClassLock.exclusive()`, so a concurrent
+   `create` or `move` can slice `substr(key_path, :oldKeyLength + 1)` with a stale length and corrupt
+   `key_path` across the subtree.
+3. `FolderClassAssignment.run` (`folder/domain/FolderClassAssignment.java`, line 282) loads `Folder`
+   *before* `FolderService.makeTemplate` (line 336) acquires `folderClassLock.shared()`, and
+   `makeTemplate` never refreshes it or checks `Bin.holds(folder)`.
+4. `FileService.createNewFileInternal` and `moveFile` do not take `folderClassLock.shared()`, so a
+   concurrent `Trash.deleteFolder` can move the target folder to `/0/` while a new or moved file
+   (even one under Legal Hold) commits into it without `FILE_DELETED` history or retention checks.
+
+Fix: call `tagMirrorService.retagFilesUnder(home)` in `renameHomeOf`; acquire
+`folderClassLock.exclusive()` in `rename` and `renameHomeOf`; refresh `Folder` and check
+`!Bin.holds(folder)` after locking in `makeTemplate`; acquire `folderClassLock.shared()` in
+`FileService.createNewFileInternal` and `moveFile`.
+
+### 168. `ON DELETE CASCADE` on `retention_rule.folder_id` can strip retention from binned files — **S2**
+
+In `V3.37__Retention_and_legal_hold.sql` (line 21), `fk_retention_rule_folder` uses
+`ON DELETE CASCADE`. If files from folder `A` are binned first and a retention rule is then added to
+now-empty folder `A`, deleting and purging `A` sees zero live files, cascades the deletion of the
+`retention_rule` row, and allows the next nightly `TrashPurge` to permanently delete those binned
+files.
+
+Fix: prevent deleting/purging a folder that carries a `retention_rule` (or whose `retention_rule`
+still covers binned entries by `origin_path`), and replace `ON DELETE CASCADE` with `ON DELETE RESTRICT`
+(or an explicit retention check in `Trash.deleteFolder` / `TrashPurge`).
+
+### 169. Secondary integrity and recovery defects — **S2**
+
+* `TrashRestore.restoreRevision` (`trash/TrashRestore.java`, lines 209-258) does not check
+  `fileLockService.requireNotLockedByOther` and does not align `revision.fileName` if the parent
+  `FileInfo` was renamed on an earlier restore; `Trash.deleteFolder` (lines 255-269) leaves check-out
+  lock columns set on binned files.
+* `StorageIntegrityService.verifyOne` (`storage/StorageIntegrityService.java`, lines 318-336) throws
+  an uncaught FK violation (`fk_storage_integrity_finding_fd`) if a revision is purged from the bin
+  between snapshot and hash verification, aborting the whole scrubbing run as `FAILED`.
+* `LegalHolds.removeItem` (`retention/LegalHolds.java`, lines 99, 158-166) searches inside
+  `items(holdId)` which has `LIMIT 500`, making older items impossible to remove (false 404) once a
+  hold exceeds 500 items.
+* Folded-name uniqueness (`search_name`) is enforced only in Java, while DB unique indexes constrain
+  `UPPER(file_name)` / `UPPER(name)` (`V3.0`, lines 165, 224), allowing concurrent inserts of
+  equivalent Persian spellings (`گزارش‌ها` vs `گزارشها`) to commit duplicates.
+* `DownloadRecorder.write` (`file/domain/DownloadRecorder.java`, lines 136-157) drops an entire
+  500-event batch if one row fails `batchUpdate` (no per-row fallback).
+
+Fix: enforce lock check and filename sync in `TrashRestore.restoreRevision` and clear locks in
+`Trash.deleteFolder`; re-check revision existence before recording a finding in
+`StorageIntegrityService`; query `legal_hold_item` directly by `(id, hold_id)` in
+`LegalHolds.removeItem`; add DB unique indexes on `(folder_id, search_name)` /
+`(parent_id, search_name)` (after data cleanup); add single-row fallback in `DownloadRecorder.write`.
+
+---
+
+### Performance and scalability
+
+### 170. HikariCP 2-connection pool deadlock on concurrent uploads, S3 `HEAD` under read-only transaction, and IMS POI under `FOR UPDATE` — **S1** *(extends [issue 110](#110-an-upload-holds-a-database-connection-while-its-bytes-go-to-the-store--s3))*
+
+1. Every upload (`FileService`, `S3ObjectService`, `WebDavService`) calls `StorageWriter.write`
+   inside an open `@Transactional` transaction (Connection #1), and `StorageWriter` immediately
+   invokes `StorageWriteJournal.begin` (`Propagation.REQUIRES_NEW`, Connection #2) while keeping
+   Connection #1 checked out for the entire blob upload. With `maximum-pool-size=20`
+   (`application.properties`, line 36) and 200 Tomcat threads, **20 concurrent uploads deadlock
+   HikariCP** and stall all database traffic for 30s until `SQLTransientConnectionException`.
+2. `FileService.toDownload` (`file/domain/FileService.java`, line 1152) runs inside the class-level
+   `@Transactional(readOnly = true)` and calls `blobStore.open(key)`, which on S3 executes a
+   synchronous `s3.headObject` RPC (timeout up to 15s) while holding a pooled DB connection.
+3. `ImsControlledDocumentService.generateSignedDocx` (L1494-1589) acquires `SELECT ... FOR UPDATE`
+   and holds both the row lock and DB transaction across blob reads, Apache POI `.docx` XML/image
+   stamping, and `StorageWriter` (`REQUIRES_NEW`); `ImsFormTemplateService.submitForm` (L534-570)
+   and `attachWordTemplate` (L323-336) similarly hold DB transactions across POI processing and blob
+   I/O.
+
+Fix: decouple storage I/O and POI generation from DB transactions — write journal → stream bytes to
+`BlobStore` outside any transaction → commit metadata in a short transaction; move `blobStore.open()`
+out of `FileService`'s read-only transaction; and run POI `.docx` rendering before acquiring row
+locks/transactions in IMS.
+
+### 171. Fourteen `@Scheduled` jobs share Spring Boot's single default scheduler thread — **S2**
+
+`SchedulingConfig` (`shared/config/SchedulingConfig.java`, lines 14-18) enables scheduling without
+configuring `spring.task.scheduling.pool.size`, leaving Spring Boot's default of **1 thread** for
+14 scheduled jobs (`StorageIntegrityScheduler`, `TrashPurge`, `ContentIndexer`, `ContentBackfill`,
+`WebhookRuleCache`, `FileLockSweeper`, `StorageSweeper`, `S3MultipartSweeper`, `StorageSnapshotJob`,
+`UploadTempFiles`, `WebDavScratchStore`, `WebhookRetention`, `DownloadRetention`, `SignInRetention`,
+`ClassPathCheck`). Nightly heavy jobs (`StorageIntegrityScheduler`, `TrashPurge`) starve 1-minute
+and 15-minute jobs behind them.
+
+Fix: set `spring.task.scheduling.pool.size=4` (or configure a dedicated `ThreadPoolTaskScheduler`)
+and isolate long-running nightly batch jobs from short-interval sweepers.
+
+### 172. Unauthenticated memory exhaustion and O(N²) CPU burn in `LoginAttempts` — **S1** *(OWASP A04, A07)*
+
+`LoginAttempts.failed` (`identity/security/LoginAttempts.java`, lines 67, 86-106) inserts an entry
+into `ConcurrentHashMap<String, Entry> states` for every distinct typed username. Once
+`states.size() > 10_000`, `forgetExpired(now)` only removes entries older than `lockMinutes` (15m)
+and never evicts unexpired entries or caps size. An unauthenticated flood of >10,000 random
+usernames within 15 minutes grows `states` without bound and triggers an O(N) full-map scan on
+every subsequent failed login (O(N²) CPU).
+
+Fix: enforce a hard upper bound (bounded LRU / Caffeine cache) with periodic sweep throttling and
+per-IP rate limiting.
+
+### 173. Missing database indexes in `V3.37` and `V3.40` — **S2**
+
+* `V3.37__Retention_and_legal_hold.sql` (lines 65-66): no non-partial index on
+  `legal_hold_item (hold_id)` (existing partial unique indexes cannot satisfy `WHERE i.hold_id = :id`
+  or `JOIN legal_hold_item i ON i.hold_id = h.id`), and no partial index on active holds
+  (`legal_hold (id) WHERE released_at IS NULL`).
+* `V3.40__Access_to_one_file_or_folder.sql` (lines 41-47): no non-partial FK indexes on
+  `access_share (user_id)`, `(role_id)`, or `(org_unit_id)`, causing sequential scans during
+  `ON DELETE CASCADE` on `app_user`/`role`/`org_unit` and in `AccessShareSql.REACHING`.
+
+Fix: add migration `V3.42` creating `ix_legal_hold_item_hold (hold_id, id DESC)`,
+`ix_legal_hold_active (id) WHERE released_at IS NULL`, and non-partial FK indexes on
+`access_share (user_id)`, `(role_id)`, and `(org_unit_id)`.
+
+### 174. N+1 query hotspots, BLOB over-fetching, unbounded loads, DOM Excel buffering, and unbounded webhook queue — **S2**
+
+* `ImsSettingsController.orgUnits` (`ims/core/web/ImsSettingsController.java`, lines 75-82) calls
+  `signatureService.listAll()` (`findAll()`), loading every user's up-to-512 KB `byte[] imageBytes`
+  BLOB into heap just to display a presence map.
+* `WebDavService.addVisibleFolderFiles` (`webdav/WebDavService.java`, lines 742-783) loads up to
+  5,000 `FileInfo` rows without `LEFT JOIN FETCH fi.checkedOutBy`, issuing 1 SQL query per
+  checked-out file during `PROPFIND`.
+* `AccessReportService` (`report/access/domain/AccessReportService.java`, lines 274-553, 841, 1015)
+  runs per-grant `peopleOfUnit`, `findByIdWithPermissions`, and subtree count queries (including
+  nested queries inside active `RowCallbackHandler` loops), calls `AccessReviewRepository.findAllRecent()`
+  loading the entire table just for `.limit(15)`, and paginates all role holders in Java memory.
+* `ImsFormTemplateService.listTemplates` / `listVersions` (`ims/document/domain/ImsFormTemplateService.java`,
+  lines 149-176) runs `2N+2` and `N+1` queries per listing.
+* `TrashPurge` (`trash/TrashPurge.java`, lines 149-160, 202-255, 294-319) checks purge guards one
+  file at a time, re-fetches skipped held rows from offset 0 in `purgeExpired`, and runs synchronous
+  S3 deletes for up to 1,000 files in `afterCommit`. `DisposalList.dispose` (`retention/DisposalList.java`,
+  lines 148-156) re-evaluates the full retention CTE per file in a 200-file batch.
+* `ExcelWorkbookBuilder` (`shared/util/ExcelWorkbookBuilder.java`, lines 37, 105-107) builds full
+  in-memory `XSSFWorkbook` DOMs into `byte[]` (and `ImsExcelExportService` has no row cap), risking
+  heap spikes under concurrent exports; `FolderWebhookDispatcher` (`webhook/FolderWebhookDispatcher.java`,
+  line 84) uses an unbounded `Executors.newFixedThreadPool(4)` queue (unlike
+  `NotificationWebhookDispatcher`'s `ArrayBlockingQueue(1000)`).
+
+Fix: project signature metadata without `imageBytes`; add `LEFT JOIN FETCH checkedOutBy` for WebDAV;
+batch queries and push pagination to SQL in `AccessReportService`, `AccessReviewRepository`,
+`ImsFormTemplateService`, `TrashPurge` (cursor pagination + async S3 purge), and `DisposalList`
+(single-folder CTE); switch `ExcelWorkbookBuilder` to streaming `SXSSFWorkbook` with row caps; and
+bound `FolderWebhookDispatcher`'s queue.
+
+---
+
+### Architecture and maintainability
+
+### 175. Structural drift: God classes, cross-feature dependency cycles, IMS boundary drift, and layering violations — **S3**
+
+* **God classes:** `ImsControlledDocumentService` (2,103 lines), `AccessReportService` (1,263
+  lines), `FileService` (1,219 lines), `WebDavService` (945 lines), `ImsFormTemplateService` (839
+  lines), `ReportService` (751 lines).
+* **Cross-feature coupling:** 17 mutual 2-node feature cycles (e.g., `file <-> folder`,
+  `file <-> storage`, `file <-> trash`, `retention <-> trash`), 95 direct cross-feature repository
+  imports bypassing sibling services, and `shared/` depending upward on `identity/`, `file/`, and
+  `retention/`.
+* **IMS extraction boundary drift (`ImsModuleBoundaryTest`):** `access/domain/AccessShareService`
+  (lines 23-24) directly imports `ims.core.domain.OrgUnit` / `OrgUnitRepository` (inbound leakage
+  into IMS), while `ImsControlledDocumentService` directly imports `notification`, `task`, and
+  `audit` outside `ims/adapter/`.
+* **Convention violations (`AGENTS.md`):** `FileDownloadController` (L49) and `WebhookController`
+  (L46-47) inject repositories directly; `S3ObjectService.head()` / `revision()` (L367, L394) return
+  raw `FileDetails` entities to `S3Controller`; 6 services inject `EntityManager` directly; and
+  Java 25 virtual threads (`spring.threads.virtual.enabled=true`) are not yet evaluated for
+  I/O-heavy Tomcat/webhook/import paths (`UserExcelService.importUsers` still runs synchronously on
+  the HTTP thread).
+
+Fix: split the largest services by responsibility (e.g., document lifecycle / approval / stamping /
+inbox; file command vs. query; per-report query services); promote `OrgUnit` to `identity/` (or a
+host port) and add automated architecture boundary checks across all features; route controllers
+through services and return DTOs from `S3ObjectService`; evaluate virtual threads and background job
+execution for large user Excel imports.
