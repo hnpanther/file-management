@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.file.domain;
 
+import org.hibernate.annotations.DynamicUpdate;
 import com.hnp.filemanagement.folder.domain.Folder;
 import com.hnp.filemanagement.folder.domain.Tag;
 import com.hnp.filemanagement.identity.domain.ApiKey;
@@ -52,6 +53,7 @@ import java.util.Set;
  * {@code toString()} across that pair is how the stack overflows (issue 2).
  */
 @Entity
+@DynamicUpdate // only what changed: a write never puts back a column another change has set since (issue 163)
 @Table(name = "file_info")
 @Getter
 @Setter

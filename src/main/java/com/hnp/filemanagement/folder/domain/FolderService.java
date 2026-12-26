@@ -389,6 +389,14 @@ public class FolderService {
         if (isSystemFolder(folder)) {
             throw new InvalidDataException("a " + folder.getKind() + " folder cannot be renamed: id=" + folderId);
         }
+        if (!folder.getName().equals(name == null ? null : name.trim())) {
+            // The keys beneath are rewritten with the name: no folder is made with the old one meanwhile (issue 167).
+            // A new label alone waits for nobody. Read again after the lock, as everything that rewrites a subtree.
+            folderClassLock.exclusive();
+            entityManager.flush();
+            entityManager.refresh(folder);
+            entityManager.refresh(folder.getParent());
+        }
         folderAccessService.requireChangeAccess(folderAccessService.accessFor(principalId), folder);
 
         boolean topLevel = folder.getDepth() == 1;

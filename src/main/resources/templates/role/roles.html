@@ -29,7 +29,7 @@
     <section class="card">
         <div class="card-body">
             <div class="mb-4 flex flex-wrap gap-2">
-                <a sec:authorize="hasAuthority('CREATE_ROLE_PAGE') || hasAuthority('ADMIN')"
+                <a sec:authorize="hasAuthority('ADMIN')"
                    class="btn btn-primary" th:href="@{/roles/create}">
                     <i class="bi bi-plus-lg" aria-hidden="true"></i>
                     <span th:text="#{role.createButton}">ایجاد نقش جدید</span>
@@ -63,8 +63,8 @@
                         <td class="align-middle">
                             <div class="flex flex-wrap items-start gap-2" x-data="{ open: false }" @keydown.escape="open = false">
                                 <a class="btn btn-sm btn-outline-secondary" th:href="@{/roles/{id}(id=${r.id})}"
-                                   th:text="${r.fixed} ? #{action.view} : #{action.edit}">مشاهده</a>
-                                <th:block sec:authorize="hasAuthority('COPY_ROLE') || hasAuthority('ADMIN')">
+                                   th:text="${r.fixed or !#authorization.expression('hasAuthority(''ADMIN'')')} ? #{action.view} : #{action.edit}">مشاهده</a>
+                                <th:block sec:authorize="hasAuthority('ADMIN')">
                                     <button type="button" class="btn btn-sm btn-outline-secondary" @click="open = !open"
                                             :aria-expanded="open" th:text="#{role.copy.short}">کپی</button>
                                     <form method="post" class="role-copy-inline" x-show="open" x-cloak

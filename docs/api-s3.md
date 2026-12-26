@@ -20,6 +20,9 @@ The key is an **S3 key**: chosen as such on the API key form (*نوع کلید: 
 `FILEMANAGEMENT_S3_SECRET_ENCRYPTION_KEY` - made once with `openssl rand -base64 32`, set and kept as
 [deployment.md](deployment.md#the-s3-keys-master-key-290) says - before an S3 key can be made.
 
+**A whole folder as one ZIP** is not an S3 operation, and not here: [API v1](api-v1.md#a-folder-as-one-zip) answers it, by the very path used here
+(`path=erp/P-1234/contracts/`) but with a `V1` key - an integration with an S3 key needs one of those beside it, with `READ` on the folder.
+
 **`/s3` is not `/api/v2`.** The old v2 (`/api/v2/{bucket}/{key}`, a bearer `fmk_…` key, JSON) is still
 served, unchanged, beside it; it is to be retired once nothing uses it - which the download log
 tells apart, `API_V2` for it and `S3` for this (roadmap 9.10.12, steps 0 and 6).

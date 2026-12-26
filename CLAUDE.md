@@ -158,6 +158,11 @@ follow it. This file adds only the points worth repeating for an AI assistant wo
   `ContentFolding`) raises `ContentIndexer.VERSION` - the pages are worked through again behind it - and brings a migration for the names'
   stored keys. A way of answering a search (`ContentSearchSql.Path`) must answer as the others do: `ContentSearchPathsTest`. A suggested
   word is shown only after a search in the reader's own scope found it.
+* **A change to a file holds its row first** (issue 163): `FileInfoRepository.lockForChange` (a delete: `lockAndReadFolderPath`), then reads it. A new way
+  to change one does too, or it brings a deleted file back out of the bin. Lock order: `FolderClassLock`, the file, the folder it goes into, the content queue's.
+* **Nothing on an upload's way takes a second pooled connection** (issue 170): no `REQUIRES_NEW` there; the storage notes use `JournalConnections`.
+* **Making a file public is a permission of its own, at upload too** (issue 152): `REST_CHANGE_FILE_INFO_STATE` on the web, the key's `may_publish` in v1.
+  Roles and API keys are made and changed with `ADMIN` alone (issue 154); a new handler that does either asks for nothing less.
 * **What is kept is not deleted** (roadmap 13.5, package `retention`): a new way to delete, purge, move, restore or reclass a file or a
   folder asks `RetentionProtection` before it writes; it refuses administrators too. `RetainedException` is a 409 - a new surface answers it
   as its clients expect (S3 `AccessDenied`). A new way is a case in `RetentionTest`.

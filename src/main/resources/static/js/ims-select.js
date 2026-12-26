@@ -112,7 +112,7 @@
                 return;
             }
             const turn = ++asked;
-            fetch(source + '?q=' + encodeURIComponent(term), { headers: { Accept: 'application/json' } })
+            fetch(source + (source.includes('?') ? '&' : '?') + 'q=' + encodeURIComponent(term), { headers: { Accept: 'application/json' } })
                 .then(response => response.ok ? response.json() : [])
                 .catch(() => [])
                 .then(found => {

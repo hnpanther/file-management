@@ -251,6 +251,8 @@ class FileServiceUnitTest {
         FileInfo fileInfo = TestData.fileInfo(user, tagFolder, "report");
         fileInfo.setId(10);
         TestData.fileDetails(user, fileInfo, 1, "txt");
+        // Its row is held before it is read (issue 163), and its folder is not in the bin.
+        when(fileInfoRepository.lockForChange(fileInfo.getId())).thenReturn(Optional.of(tagFolder.getPath()));
         return fileInfo;
     }
 

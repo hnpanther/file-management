@@ -146,6 +146,7 @@ public class ApiKeyService {
             apiKey.setMayDeleteFolders(request.isMayDeleteFolders());
         } else {
             apiKey.setMayGiveAccess(request.isMayGiveAccess());
+            apiKey.setMayPublish(request.isMayPublish());
         }
         apiKey.setTitle(request.getTitle());
         apiKey.setDescription(request.getDescription());
@@ -221,6 +222,7 @@ public class ApiKeyService {
         request.setMayDeleteFiles(revoked.isMayDeleteFiles());
         request.setMayDeleteFolders(revoked.isMayDeleteFolders());
         request.setMayGiveAccess(revoked.isMayGiveAccess());
+        request.setMayPublish(revoked.isMayPublish());
         LocalDate lastDay = lastDayOf(revoked.getExpiresAt());
         request.setExpiresAt(lastDay != null && lastDay.isAfter(LocalDate.now(clock)) ? lastDay : null);
         request.setFolderGrants(revoked.getFolderGrants().stream()
@@ -310,6 +312,7 @@ public class ApiKeyService {
             apiKey.setMayDeleteFolders(request.isMayDeleteFolders());
         } else {
             apiKey.setMayGiveAccess(request.isMayGiveAccess());
+            apiKey.setMayPublish(request.isMayPublish());
         }
 
         actionHistoryService.saveActionHistory(EntityEnum.ApiKey, id, ActionEnum.UPDATE_VALUES,
@@ -606,12 +609,15 @@ public class ApiKeyService {
         dto.setMayDeleteFiles(apiKey.isMayDeleteFiles());
         dto.setMayDeleteFolders(apiKey.isMayDeleteFolders());
         dto.setMayGiveAccess(apiKey.isMayGiveAccess());
+        dto.setMayPublish(apiKey.isMayPublish());
         return dto;
     }
 
-    /** What an S3 key may do beyond its grants, for the action history; nothing for a V1 key. */
+    /** What a key may do beyond its grants, for the action history. */
     private static String capabilities(ApiKey apiKey) {
-        return apiKey.getKind() != ApiKeyKind.S3 ? ", mayGiveAccess=" + apiKey.isMayGiveAccess() : ", mayCreateFolders=" + apiKey.isMayCreateFolders()
+        return apiKey.getKind() != ApiKeyKind.S3
+                ? ", mayGiveAccess=" + apiKey.isMayGiveAccess() + ", mayPublish=" + apiKey.isMayPublish()
+                : ", mayCreateFolders=" + apiKey.isMayCreateFolders()
                 + ", mayDeleteFiles=" + apiKey.isMayDeleteFiles() + ", mayDeleteFolders=" + apiKey.isMayDeleteFolders();
     }
 

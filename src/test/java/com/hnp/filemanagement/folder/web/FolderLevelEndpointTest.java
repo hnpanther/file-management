@@ -205,7 +205,7 @@ class FolderLevelEndpointTest extends DatabaseSupport {
     @Test
     @DisplayName("the API key form renders the same access tree")
     void theApiKeyFormRendersTheTree() throws Exception {
-        mockMvc.perform(get("/api-keys/create").with(user(principal(PermissionEnum.CREATE_API_KEY_PAGE))).accept(MediaType.TEXT_HTML))
+        mockMvc.perform(get("/api-keys/create").with(user(principal(PermissionEnum.ADMIN))).accept(MediaType.TEXT_HTML))
                 .andExpect(status().isOk())
                 .andExpect(content().string(Matchers.containsString("data-folder-grant-tree")))
                 .andExpect(content().string(Matchers.containsString("data-grant-row-template")))

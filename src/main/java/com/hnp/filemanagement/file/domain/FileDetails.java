@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.file.domain;
 
+import org.hibernate.annotations.DynamicUpdate;
 import com.hnp.filemanagement.identity.domain.ApiKey;
 import com.hnp.filemanagement.shared.domain.AuditableEntity;
 import com.hnp.filemanagement.shared.util.SearchKey;
@@ -36,6 +37,7 @@ import org.hibernate.type.SqlTypes;
  * and the description, set by those two setters and nowhere else, so they cannot fall behind.
  */
 @Entity
+@DynamicUpdate // only what changed: a write never puts back a column another change has set since (issue 163)
 @Table(name = "file_details")
 @Getter
 @Setter

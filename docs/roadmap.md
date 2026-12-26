@@ -83,6 +83,10 @@ checked** ([11.8](#reading-better--118-assessed-2026-12-24-step-2-done), step 2)
 ([13.25](#1325-who-may-see-a-file-the-list-of-who-reaches-it-and-files-and-folders-given-to-chosen-readers--done-2026-12-24)) - a file or a folder given to chosen people, roles and units, on the web, the drive, in the search and over API v1, and "who has
 access" on both; and **the IMS cut down to its documents and their approval** ([8.25](#825-the-ims-keeps-the-documents-and-their-approval--done-2026-12-24)).
 
+**Done on 2026-12-26**, to be released with the rest, from the audit of 2026-12-25 ([issues 151-175](issues.md)): 152 (a public upload is a
+permission, `V3.42`), 153, 154, 155, 163, 167, 171, 172 and the deadlock of 170; and **a folder as one ZIP**, by its S3 path or its id. Next of the
+audit: 151 (the default encryption key - look at the server first), then the bytes of an upload out of its transaction (170, 110).
+
 **Planned on 2026-12-17**: **the IMS specification** (built in part, and cut down again: 8.25);
 and **spreadsheets handed to n8n** - an upload that starts a workflow and gets its outcome back - mostly
 configuration on 2.19.0's webhooks
@@ -5123,7 +5127,7 @@ needs underneath it, and are cheaper built first than inside it.
 | 13.8 | **Monitoring**: metrics out (Micrometer → Prometheus or what the operators use) and alerts - the disk, the reading queue and Tika, the error rate, a failed backup — **done** (`V3.38`, below) | today a problem is seen when somebody opens a page | `system_alert` (`V3.38`) | 2-3 days |
 | 13.9 | **Word, Excel and PowerPoint seen in the browser**: converted to PDF by LibreOffice (Gotenberg) in the background, kept beside the revision, shown by the PDF viewer already there | asked for; the one common kind still downloaded to be read | a derived object per revision | 5-7 days |
 | 13.10 | **Two-factor sign-in** (TOTP) for the accounts signed in here rather than through Active Directory - `Admin` above all; and the rotation of the credentials still in the git history ([issue 11](issues.md#11-credentials-and-infrastructure-details-are-committed--s1)) | the accounts that can change everything have a password alone | `app_user.totp_secret` (encrypted) | 3-4 days |
-| 13.11 | **Day-to-day**: several files uploaded at once, several downloaded as one ZIP, a warning at upload when the same bytes are already stored (the SHA-256 is there), "my recent files" and favourites | small things a person meets every day | `favourite` | 1-2 days each |
+| 13.11 | **Day-to-day**: several files uploaded at once, several downloaded as one ZIP (**a whole folder: done** 2026-12-26, on the explorer and [API v1](api-v1.md#a-folder-as-one-zip)), a warning at upload when the same bytes are already stored (the SHA-256 is there), "my recent files" and favourites | small things a person meets every day | `favourite` | 1-2 days each |
 | 13.12 | **A watermark and "view only"** for confidential folders: the viewer's name and the time on a preview, the download closed | only when asked; most installations never need it | a folder setting | 3-4 days |
 | 13.13 | **A search that forgives OCR's errors** (a letter misread: «مزابای» for «مزایای») - 11.4 / 11.6 | decided on production's failures once the backfill has read everything | none | measured first |
 | 13.14 | **A password policy** for local accounts (below) — **written** (`V3.23`, min length, username & common-password check, password history, forced change on next sign-in, self-service `/account/change-password`) | any password is accepted today | `app_user.password_changed_at`, `must_change_password`, `user_password_history` (`V3.23`) | 1-2 days |
@@ -5919,6 +5923,12 @@ a day, on top of 13.3.
   | written to an object store (SeaweedFS) | 2 GiB | 71 s | 30 MB/s | 191 MB |
 
   Every checksum is the one of the bytes sent, and no database connection is held while a file arrives or is downloaded.
+
+  **The disk decides** (measured again 2026-12-26, one build, two disks): the three at once took 114 s with both directories on a SATA SSD and
+  1001 s on a 2.5" hard disk, the new version of 4 GiB 75 s and 369 s (other work on the
+  hard disk at the time is not ruled out). Each file is written twice, to the temporary directory and to the
+  storage, and several at once make a hard disk seek between them. Where large files come in at the same time, put
+  `FILEMANAGEMENT_UPLOAD_TEMP_DIR` on another disk than the storage, an SSD if there is one.
 * **What it found**: issues [146](issues.md#146-of-the-first-files-sent-to-a-new-folder-at-the-same-time-all-but-one-failed--s2),
   [147](issues.md#147-a-client-that-asked-before-sending-never-read-the-refusal--s3) and
   [148](issues.md#148-completing-a-large-s3-upload-outlasted-the-client-which-was-told-the-upload-did-not-exist--s2), all fixed.

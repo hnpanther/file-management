@@ -1,5 +1,9 @@
 package com.hnp.filemanagement.file.web;
 
+import com.hnp.filemanagement.identity.domain.ApiKeyCreatedDTO;
+import com.hnp.filemanagement.identity.domain.ApiKeyDTO;
+import com.hnp.filemanagement.identity.domain.ApiKeyService;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import com.hnp.filemanagement.identity.security.UserDetailsImpl;
 import com.hnp.filemanagement.file.domain.FileInfo;
 import com.hnp.filemanagement.identity.domain.PermissionEnum;
@@ -69,6 +73,8 @@ class UploadVisibilityTest extends DatabaseSupport {
     private UserRepository userRepository;
     @Autowired
     private EntityManager entityManager;
+    @Autowired
+    private ApiKeyService apiKeyService;
 
     private int uploaderId;
     private int folderId;
@@ -123,7 +129,7 @@ class UploadVisibilityTest extends DatabaseSupport {
     @Test
     @DisplayName("the upload form offers a public box, unticked; left alone the file is private, ticked it is public")
     void theFormPublishesOnlyWhenTicked() throws Exception {
-        String form = mockMvc.perform(get("/files/create").with(user(principal(PermissionEnum.CREATE_FILE_PAGE))))
+        String form = mockMvc.perform(get("/files/create").with(user(principal(PermissionEnum.CREATE_FILE_PAGE, PermissionEnum.REST_CHANGE_FILE_INFO_STATE))))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         assertThat(boxOf(form)).contains("name=\"public-file\"").doesNotContain("checked");
@@ -144,6 +150,38 @@ class UploadVisibilityTest extends DatabaseSupport {
     }
 
     @Test
+    @DisplayName("without the permission to publish the form has no box, and a public file posted anyway is refused with the reason and not stored (issue 152)")
+    void theFormRefusesWhoMayNotPublish() throws Exception {
+        String form = mockMvc.perform(get("/files/create").with(user(principal(PermissionEnum.CREATE_FILE_PAGE))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(form).doesNotContain("name=\"public-file\"");
+
+        String refused = mockMvc.perform(formRequest("forged.txt", true).with(user(principal(PermissionEnum.SAVE_NEW_FILE))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(refused).contains("اجازهٔ عمومی کردن فایل را ندارید").doesNotContain("id=\"success_message\"");
+        assertThat(fileInfoRepository.findByFolderIdAndFileName(folderId, "forged")).isEmpty();
+        mockMvc.perform(formRequest("own.txt", false).with(user(principal(PermissionEnum.SAVE_NEW_FILE)))).andExpect(status().isOk());
+        assertThat(stateOf("own")).isEqualTo(PRIVATE_STATE);
+    }
+
+    @Test
+    @DisplayName("an API key publishes only when it is switched on for it: a 403 that says why otherwise, and nothing stored; private uploads go on (issue 152)")
+    void aKeyPublishesOnlyWhenSwitchedOn() throws Exception {
+        String plain = keyOf(false);
+        String publisher = keyOf(true);
+
+        mockMvc.perform(keyRequest(plain, "refused.txt", "1")).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.title").value("PublishNotAllowedException"))
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("public-file")));
+        assertThat(fileInfoRepository.findByFolderIdAndFileName(folderId, "refused")).isEmpty();
+        mockMvc.perform(keyRequest(plain, "kept.txt", "0")).andExpect(status().isOk());
+        assertThat(stateOf("kept")).isEqualTo(PRIVATE_STATE);
+
+        mockMvc.perform(keyRequest(publisher, "shown.txt", "1")).andExpect(status().isOk());
+        assertThat(stateOf("shown")).isEqualTo(PUBLIC_STATE);
+    }
+
+    @Test
     @DisplayName("public-file is read the same way everywhere: 1 or true, trimmed, in any case")
     void theParameterIsReadOneWay() {
         for (String yes : List.of("1", "true", "TRUE", " True ")) {
@@ -156,6 +194,27 @@ class UploadVisibilityTest extends DatabaseSupport {
 
     // ---------------------------------------------------------------- helpers
 
+    private String keyOf(boolean mayPublish) {
+        ApiKeyDTO request = new ApiKeyDTO();
+        request.setTitle("visibility " + TestData.nextSequence());
+        request.setFolderGrants(List.of(folderId + ":WRITE"));
+        request.setMayPublish(mayPublish);
+        ApiKeyCreatedDTO key = apiKeyService.create(request, uploaderId);
+        assertThat(apiKeyService.getById(key.id()).isMayPublish()).isEqualTo(mayPublish);
+        entityManager.flush();
+        entityManager.clear();
+        return key.credential();
+    }
+
+    private MockMultipartHttpServletRequestBuilder keyRequest(String credential, String fileName, String publicFile) {
+        MockMultipartHttpServletRequestBuilder request = multipart("/api/v1/files")
+                .file(new MockMultipartFile("multipartFile", fileName, "text/plain",
+                        ("content of " + fileName).getBytes(StandardCharsets.UTF_8)));
+        request.param("description", "by a key").param("folderId", String.valueOf(folderId)).param("public-file", publicFile)
+                .header("Authorization", "Bearer " + credential).accept(MediaType.APPLICATION_JSON);
+        return request;
+    }
+
     /** Uploads through v1 and answers the stored state; {@code publicFile} null sends no parameter. */
     private int apiUpload(String fileName, String publicFile) throws Exception {
         MockMultipartHttpServletRequestBuilder request = multipart("/api/v1/files")
@@ -165,7 +224,7 @@ class UploadVisibilityTest extends DatabaseSupport {
         if (publicFile != null) {
             request.param("public-file", publicFile);
         }
-        mockMvc.perform(request.with(user(principal(PermissionEnum.API_SAVE_NEW_FILE))).accept(MediaType.APPLICATION_JSON))
+        mockMvc.perform(request.with(user(principal(PermissionEnum.API_SAVE_NEW_FILE, PermissionEnum.API_PUBLISH_FILE))).accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk());
         return stateOf(fileName.substring(0, fileName.lastIndexOf('.')));
     }
@@ -183,7 +242,7 @@ class UploadVisibilityTest extends DatabaseSupport {
         if (ticked) {
             request.param("public-file", "1");
         }
-        request.with(user(principal(PermissionEnum.SAVE_NEW_FILE))).with(csrf());
+        request.with(user(principal(PermissionEnum.SAVE_NEW_FILE, PermissionEnum.REST_CHANGE_FILE_INFO_STATE))).with(csrf());
         return request;
     }
 

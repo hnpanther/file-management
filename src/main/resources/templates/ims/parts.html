@@ -30,7 +30,7 @@
 
 <!-- One person, searched by name or personnel number on the server -->
 <select th:fragment="person(name, label, none, required)" class="form-control" th:name="${name}" th:required="${required}"
-        th:attr="aria-label=${label},data-source=@{/ims/users/search}">
+        th:attr="aria-label=${label},data-source=@{/ims/users/search(document=${clearedFor})}">
     <option value="" th:text="${none}"></option>
 </select>
 

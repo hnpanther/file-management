@@ -599,12 +599,34 @@ public interface FileInfoRepository extends JpaRepository<FileInfo, Integer> {
      * second sees where the first left it, whatever this transaction read before. A statement, not a refresh with a
      * lock: Hibernate 7 fails refreshing a file whose revisions are loaded.
      */
-    @Query(nativeQuery = true, value = """
-            SELECT f.path FROM file_info fi JOIN folder f ON f.id = fi.folder_id
-            WHERE fi.id = :id
-            FOR UPDATE OF fi
-            """)
-    Optional<String> lockAndReadFolderPath(@Param("id") int id);
+    default Optional<String> lockAndReadFolderPath(int id) {
+        return lockRowForDelete(id).flatMap(this::folderPathOf);
+    }
+
+    /**
+     * The same for a <em>change</em> - a description, a state, a move, a new version (issue 163): what the change
+     * then reads is the file as the last one left it, and a file deleted meanwhile is seen in the bin instead of
+     * being written back to its folder. A weaker lock than a delete's: it waits for, and holds up, only other
+     * changes and deletes of this file - not a row that merely names it, as the record of a download does.
+     */
+    default Optional<String> lockForChange(int id) {
+        return lockRowForChange(id).flatMap(this::folderPathOf);
+    }
+
+    // The row alone, and its folder's path in a statement after: joined in one, a file moved while this waited was
+    // matched against the folder it had left, and not found at all.
+    @Query(nativeQuery = true, value = "SELECT folder_id FROM file_info WHERE id = :id FOR UPDATE")
+    Optional<Integer> lockRowForDelete(@Param("id") int id);
+
+    @Query(nativeQuery = true, value = "SELECT folder_id FROM file_info WHERE id = :id FOR NO KEY UPDATE")
+    Optional<Integer> lockRowForChange(@Param("id") int id);
+
+    @Query(nativeQuery = true, value = "SELECT path FROM folder WHERE id = :folderId")
+    Optional<String> folderPathOf(@Param("folderId") int folderId);
+
+    /** The file {@link #findByFolderIdAndSearchNameWithDetails} finds, its number alone - to lock it before it is read. */
+    @Query("SELECT f.id FROM FileInfo f WHERE f.folder.id = :folderId AND f.searchName = :searchName")
+    Optional<Integer> findIdByFolderIdAndSearchName(@Param("folderId") int folderId, @Param("searchName") String searchName);
 
     /** These files, each with its folder - what a folder's delete records in each file's history, in one statement. */
     @Query("SELECT f FROM FileInfo f JOIN FETCH f.folder WHERE f.id IN :ids")

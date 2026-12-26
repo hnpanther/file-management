@@ -73,6 +73,39 @@ class MigrationTest {
     }
 
     /**
+     * {@code V3.42} (issue 152): publishing became a switch of its own on an API key. A v1 key that worked before keeps
+     * publishing - an integration that uploads public files goes on as it is - and one made later does only if told so.
+     */
+    @Test
+    @DisplayName("V3.42 lets the v1 keys already there publish, no S3 key, and no new one")
+    void keysAlreadyThereMayPublish() {
+        String database = "migration_publish_" + TestData.nextSequence();
+        JdbcTemplate admin = superuser("postgres");
+        admin.execute("CREATE DATABASE " + database);
+        try {
+            DriverManagerDataSource dataSource = dataSource(database, superuserName(), superuserPassword());
+            flyway(dataSource).target("3.41").load().migrate();
+            JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+            Integer userId = jdbc.queryForObject("""
+                    INSERT INTO app_user (username, personel_code, national_code, password, first_name, last_name,
+                                          created_at, enabled, state)
+                    VALUES ('migration', 1, '0000000000', 'x', 'm', 'm', now(), 1, 0) RETURNING id
+                    """, Integer.class);
+            String insert = "INSERT INTO api_key (key_id, secret_hash, secret_encrypted, title, kind, created_at, created_by)"
+                    + " VALUES (?, ?, ?, ?, ?, now(), ?)";
+            jdbc.update(insert, "aaaa0001", "x".repeat(64), null, "APEX", "V1", userId);
+            jdbc.update(insert, "aaaa0002", "", "x", "ERP", "S3", userId);
+
+            flyway(dataSource).target("3.42").load().migrate();
+            jdbc.update(insert, "aaaa0003", "y".repeat(64), null, "Later", "V1", userId);
+
+            assertThat(jdbc.queryForList("SELECT title FROM api_key WHERE may_publish ORDER BY title", String.class)).containsExactly("APEX");
+        } finally {
+            admin.execute("DROP DATABASE IF EXISTS " + database + " WITH (FORCE)");
+        }
+    }
+
+    /**
      * {@code V3.4} (issue 98): a sequence that stands at or below an id the audit trail names - a
      * row deleted before the cut-over copied the rest - is moved past it, so that id is never
      * handed out again; one already past everything, and one of an empty table with no history,

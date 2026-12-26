@@ -1,7 +1,8 @@
 # API v1 — the guide for a client
 
 The machine-facing API the PL/SQL (Oracle APEX) clients call: upload a file, download a revision,
-delete a revision - and since 2.13.0 read, set and search the metadata of files and folders. This is the contract as a client sees it. **Since 2.4.0 every path takes the
+delete a revision, since 2.13.0 read, set and search the metadata of files and folders - and, after 2.19.0, [say who may read a file or a
+folder](#access-given-to-people) and [take a folder as one ZIP](#a-folder-as-one-zip). This is the contract as a client sees it. **Since 2.4.0 every path takes the
 external ids only** - the clients moved over from the numbers, and the numbers are refused. How it is built is in [arch.md](arch.md#6-http-layers); the S3-style
 API for API keys is v2, also there.
 
@@ -63,7 +64,10 @@ external ids, a delete answers the revision's number as `id`, and every download
 | GET | `/api/v1/folders/search?metadata=…` | `API_SEARCH_METADATA` | folders by their metadata |
 | GET, POST | `/api/v1/files/file-info/{fileInfoId}/access` | `API_GET_ACCESS`, `API_GIVE_ACCESS` | who was given the file; give it to a person, a role or a unit - [Access](#access-given-to-people) |
 | DELETE | `/api/v1/files/file-info/{fileInfoId}/access/{shareId}` | `API_GIVE_ACCESS` | take it back |
-| GET, POST, DELETE | `/api/v1/folders/{folderId}/access`, `…/access/{shareId}` | the same two | the same, of a folder and everything below it |
+| GET, POST | `/api/v1/folders/{folderId}/access` | the same two | the same, of a folder and everything below it |
+| DELETE | `/api/v1/folders/{folderId}/access/{shareId}` | `API_GIVE_ACCESS` | take it back |
+| GET | `/api/v1/folders/archive?path=bucket/folder/…` | `API_DOWNLOAD_FILE` | the folder and everything below it as one ZIP, by its path - [A folder as one ZIP](#a-folder-as-one-zip) |
+| GET | `/api/v1/folders/{folderId}/archive` | `API_DOWNLOAD_FILE` | the same, by the folder's number |
 
 The paths keep their parameter names, and **`{fileInfoId}` is the file's external id
 (`fileExternalId`), `{fileDetailsId}` the revision's (`fileDetailsExternalId`)**. For example,
@@ -78,7 +82,7 @@ The paths keep their parameter names, and **`{fileInfoId}` is the file's externa
 | `multipartFile` | the file; its name is the stored name, and must carry an extension |
 | `description` | required |
 | `folderId` | the folder, by number; required |
-| `public-file` | `1` or `true` to list it on the public files page. **Anything else, absent included, keeps it private** (since 1.7.0; before, it was public unless `0`) |
+| `public-file` | `1` or `true` to list it on the public files page, **with a key that may publish** ([below](#a-public-upload)). **Anything else, absent included, keeps it private** (since 1.7.0; before, it was public unless `0`) |
 | `metadata` | optional (2.13.0): what is known about the document that it does not say, as a JSON object - `{"contractNo":"C-5678","party":{"code":"P-1234"}}`. Checked as [Metadata](#metadata-2130) says; a document the rules refuse refuses the upload, and nothing is stored |
 
 **Which kinds and sizes may be uploaded.** The system-wide upload policy (`/settings/upload`) - unless the key has a policy
@@ -86,7 +90,22 @@ of its own (2.16.0, roadmap 12.7: chosen on the key's page, the kinds and a size
 alone. Whoever made the key: not its creator's roles', and an administrator's key is no exception. A
 kind the policy does not allow, or a file above its size, is a `400` whose `detail` names it.
 
-The answer:
+#### A public upload
+
+After 2.19.0, `public-file=1` asks for a switch on the key: «عمومی کردن فایل هنگام بارگذاری (public-file)» on the key's page
+(`/api-keys`), which an administrator ticks. Without it the upload is refused and nothing is stored:
+
+```json
+{ "title": "PublishNotAllowedException", "status": 403, "detail": "… public-file …" }
+```
+
+* **A key made before the upgrade has it already** - every `V1` key there was, whether or not it had ever published. Its client changes
+  nothing. Take it from the keys that never publish.
+* **A key made after the upgrade does not**, until it is ticked. A replacement for a revoked key takes what the old one had.
+* An upload without `public-file`, or with `0`, never asks for it.
+* `403` here is a setting, not a passing failure: sending the same request again is refused again.
+
+#### What an upload answers
 
 ```json
 {
@@ -301,7 +320,7 @@ Every failure is an RFC 9457 problem document, `application/problem+json`:
 
 `detail` is English and meant for a log, not for a person. A client should branch on the status
 code - `400`, `401`, `403` (no permission, or no access to that file's folder), `404`, `409`,
-`412` (a metadata write whose condition failed), `413` (above the upload cap - the server's, or the lower one an administrator set for v1), `503` - and not on
+`412` (a metadata write whose condition failed), `429` (too many ZIPs at once), `413` (above the upload cap - the server's, or the lower one an administrator set for v1), `503` - and not on
 the wording, which may change.
 
 **`503 Service Unavailable` means "send it again later"** (2.7.1): the request was fine, and the
@@ -312,42 +331,198 @@ failure was `417 Expectation Failed`, which reads as the client's mistake and is
 
 ## Access given to people
 
-After 2.19.0. An integration that files a letter knows whom it is addressed to. It files the letter where it belongs, and gives it to
-those people - who then open it on the web, in the network drive and in the search, though they do not read its folder. The rules are in
+After 2.19.0. **Which person, which role or which unit of the organisation may read one file, or one folder** - said by the system that knows:
+the one that files a letter knows whom it is addressed to. It files the letter where it belongs and gives it to those people, who then open
+it on the web, in the network drive and in the search, though they do not read its folder. The rules are in
 [access.md](access.md#one-file-or-folder-given-to-somebody).
 
-**The key needs its switch**: «دادن دسترسی فایل و پوشه به شخص، نقش یا واحد سازمانی» on the key's page - off for every key there was, and
-`403` without it - and `WRITE` on the file's folder, or on the folder.
+| To | `recipientType` | `recipient` | Who that is |
+|---|---|---|---|
+| one person | `PERSON` | the username | that account, while it is enabled |
+| a group of people | `ROLE` | the role's name | whoever holds the role, at the moment of reading. **A role is this system's group**: there is no other kind |
+| a unit of the organisation | `UNIT` | the unit's code | the unit's own people; with `"includeSubUnits": true` those of the units below it too |
 
-```http
-POST /api/v1/files/file-info/3f2b1c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d/access
-Content-Type: application/json
+Names and codes are compared without case. One request gives to one recipient: for three people and a unit, send four.
 
-{"recipientType": "UNIT", "recipient": "FIN", "includeSubUnits": true,
- "expiresAt": "2027-03-20T20:30:00Z", "note": "نامهٔ شمارهٔ ۱۲۳۴"}
+### Before the first call
 
+1. An administrator ticks «دادن دسترسی فایل و پوشه به شخص، نقش یا واحد سازمانی» on the key's page. It is off for every key, old and new; without
+   it all six requests below are `403`.
+2. The key holds `WRITE` on the file's folder, or on the folder itself - what it needs to file something there anyway.
+3. The installation enforces folder access (`FILEMANAGEMENT_FOLDER_ACCESS_ENABLED=true`). Where it does not, everybody reads everything already:
+   the requests are answered as usual, and change nothing for anybody.
+
+### The six requests
+
+| | A file (its `fileExternalId`) | A folder (its number) and everything below it, now and later |
+|---|---|---|
+| give | `POST /api/v1/files/file-info/{fileInfoId}/access` | `POST /api/v1/folders/{folderId}/access` |
+| who was given it | `GET /api/v1/files/file-info/{fileInfoId}/access` | `GET /api/v1/folders/{folderId}/access` |
+| take back | `DELETE /api/v1/files/file-info/{fileInfoId}/access/{shareId}` | `DELETE /api/v1/folders/{folderId}/access/{shareId}` |
+
+The body of a `POST`, `Content-Type: application/json`, the same for a file and a folder:
+
+| Field | | |
+|---|---|---|
+| `recipientType` | required | `PERSON`, `ROLE` or `UNIT`, in capitals |
+| `recipient` | required | the username, the role's name or the unit's code |
+| `includeSubUnits` | optional | for a unit: the units below it too. Not sent is `false`; for a person or a role it means nothing |
+| `expiresAt` | optional | when it ends, in the future, an ISO-8601 instant (`2027-03-20T20:30:00Z`). Not sent, or `null`: no end |
+| `note` | optional | why, at most 500 characters; the recipient reads it in the notification |
+
+### Examples
+
+**A file to one person, until a time:**
+
+```bash
+curl -X POST "https://files.example.org/api/v1/files/file-info/3f2b1c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d/access" \
+  -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"recipientType": "PERSON", "recipient": "a.rezaei", "expiresAt": "2027-03-20T20:30:00Z", "note": "نامهٔ شمارهٔ ۱۲۳۴"}'
+```
+
+```json
 201
-{"id": "0d1c…", "recipientType": "UNIT", "recipient": "FIN", "recipientTitle": "امور مالی",
- "includeSubUnits": true, "expiresAt": "2027-03-20T20:30:00Z", "ended": false, "note": "نامهٔ شمارهٔ ۱۲۳۴",
+{"id": "0d1c7a52-…", "recipientType": "PERSON", "recipient": "a.rezaei", "recipientTitle": "علی رضایی",
+ "includeSubUnits": false, "expiresAt": "2027-03-20T20:30:00Z", "ended": false, "note": "نامهٔ شمارهٔ ۱۲۳۴",
  "givenBy": "admin", "givenByKey": "ERP", "givenAt": "2026-12-24T09:12:03Z"}
 ```
 
-| Field | |
-|---|---|
-| `recipientType` | `PERSON`, `ROLE` or `UNIT` |
-| `recipient` | the username, the role's name, or the unit's code; without case |
-| `includeSubUnits` | for a unit: the units below it too. Not sent is `false` |
-| `expiresAt` | when it ends, in the future, an ISO-8601 instant. Not sent, or `null`: no end |
-| `note` | optional, at most 500 characters; the recipient reads it in the notification |
+**The same file to a group** - everybody who holds the role `ACCOUNTANTS`, for good:
 
-* **`200` instead of `201`** when this recipient had it already: the same share, now with the end, the note and `includeSubUnits` just sent.
-  So a request may simply be repeated.
-* `GET` answers the list, newest first, those that have ended too (`ended: true`). It is what was **given here**; who reads it through the
-  folder's grants is not in it.
-* `DELETE …/access/{shareId}` is `204`, and `404` once it is gone.
-* **For reading only**, and **never for a key**: a key reaches the folders it was granted, whoever made it.
-* `400`: no such enabled person, role or active unit; an end that is past; the root or `Profiles`. `403`: the switch is off, no `WRITE`
-  there, or a folder the IMS keeps. `404`: no such file, or it is in the recycle bin. A folder's number nobody has is a `400`, as everywhere in v1. `409`: the same recipient given it at the same moment - repeat it.
+```json
+{"recipientType": "ROLE", "recipient": "ACCOUNTANTS"}
+```
+
+**A folder to a unit and the units below it** - `POST /api/v1/folders/1234/access`:
+
+```json
+{"recipientType": "UNIT", "recipient": "FIN", "includeSubUnits": true}
+```
+
+**Who was given it** - `GET …/access` answers an array of the same objects, newest first, those that have ended too (`"ended": true`); `[]` for
+nobody:
+
+```json
+[{"id": "7be0…", "recipientType": "UNIT", "recipient": "FIN", "recipientTitle": "امور مالی", "includeSubUnits": true, …},
+ {"id": "0d1c…", "recipientType": "PERSON", "recipient": "a.rezaei", "recipientTitle": "علی رضایی", …}]
+```
+
+It is what was **given to this file, or to this folder** by a request like the one above or on the page. It is not everybody who can read it: who
+reads a file through its folder - a role's grant, a class, a folder given further up - is not in it. The whole answer is for people, in the
+dialog «دسترسی‌ها» of the file's page and of the explorer.
+
+**Taking it back** - with the `id` of the share, not the recipient's name; `204`, and `404` once it is gone:
+
+```bash
+curl -X DELETE "https://files.example.org/api/v1/files/file-info/3f2b1c4d-…/access/0d1c7a52-…" -H "Authorization: Bearer $KEY"
+```
+
+**From Oracle APEX**, after an upload: `fileExternalId` is in the upload's answer. (The key is read from an application item here to keep the
+example short; a Web Credential, `p_credential_static_id`, is the better place for it.)
+
+```sql
+DECLARE
+  l_body   CLOB;
+  l_answer CLOB;
+BEGIN
+  APEX_JSON.initialize_clob_output;
+  APEX_JSON.open_object;
+  APEX_JSON.write('recipientType', 'PERSON');
+  APEX_JSON.write('recipient', :P1_USERNAME);
+  APEX_JSON.write('note', :P1_LETTER_NO);
+  APEX_JSON.close_object;
+  l_body := APEX_JSON.get_clob_output;
+  APEX_JSON.free_output;
+
+  APEX_WEB_SERVICE.g_request_headers.DELETE;
+  APEX_WEB_SERVICE.g_request_headers(1).name  := 'Authorization';
+  APEX_WEB_SERVICE.g_request_headers(1).value := 'Bearer ' || :G_FILES_KEY;
+  APEX_WEB_SERVICE.g_request_headers(2).name  := 'Content-Type';
+  APEX_WEB_SERVICE.g_request_headers(2).value := 'application/json; charset=utf-8';
+
+  l_answer := APEX_WEB_SERVICE.make_rest_request(
+      p_url         => 'https://files.example.org/api/v1/files/file-info/' || :P1_FILE_EXTERNAL_ID || '/access',
+      p_http_method => 'POST',
+      p_body        => l_body);
+
+  IF APEX_WEB_SERVICE.g_status_code NOT IN (200, 201) THEN
+    raise_application_error(-20001, 'access was not given: ' || APEX_WEB_SERVICE.g_status_code || ' ' || SUBSTR(l_answer, 1, 500));
+  END IF;
+END;
+```
+
+### What it does, exactly
+
+* **`201` the first time, `200` when this recipient had it already**: the same share (the same `id`), now with the end, the note and
+  `includeSubUnits` just sent - a field left out is cleared, not kept. So a request may simply be repeated, and an end is moved, or a share that
+  has ended opened again, by sending it anew.
+* **For reading only**: open, see the versions, preview, download. Never to change, delete or give on.
+* **It only adds.** Whoever reads the folder reads the file still; there is no request that keeps somebody out. To file something only a few may
+  read, file it in a folder only the integration and the administrators reach, and give it from there.
+* **Membership is asked at every reading**: who joins the role or the unit later is in, who leaves is out. A share stops at its `expiresAt` by itself.
+* It belongs to the file, not to a version: later versions are included, and a moved file keeps it. A folder given covers what is filed below it later.
+* The people a new share reaches get a notification. Giving and taking back are in the file's history, under the key.
+* **Never for a key**: a key reaches the folders it was granted, whoever made it, and nothing it was "given".
+
+| Refused | |
+|---|---|
+| `400` | no enabled account with that username, no role with that name, no active unit with that code (the `detail` says which); no `recipientType` or `recipient`, or a type that is none of the three; an `expiresAt` that is past or not an instant; a note above 500 characters; the root or `Profiles`; a folder's number nobody has, as everywhere in v1 |
+| `403` | the key's switch is off, it has no `WRITE` there, or the folder is one the IMS keeps |
+| `404` | no such file, or it is in the recycle bin; on a `DELETE`, no such share on this file or folder |
+| `409` | the same recipient was given it at the same moment by somebody else - send it again |
+
+## A folder as one ZIP
+
+After 2.19.0. "The statements of company X": one request, one ZIP of a folder and everything below it - by the path an S3 client would
+name it by, or by the folder's number. Any `V1` key may, for the folders it can read; there is nothing to switch on. On the web it is the button
+«دانلود پوشه (ZIP)» of the explorer.
+
+```bash
+curl -f -o statements.zip -H "Authorization: Bearer $KEY" -G \
+  "https://files.example.org/api/v1/folders/archive" --data-urlencode "path=contracts/Company X/Statements/"
+
+curl -f -o statements.zip -H "Authorization: Bearer $KEY" "https://files.example.org/api/v1/folders/1234/archive"
+```
+
+`path` is `bucket/folder/folder` - the bucket as S3 names it, or the top-level folder's own name; `s3://bucket/…` is taken too, and the last `/` may
+be left out. **URL-encode it**: a Persian name or a space must not go raw.
+
+**What is in it**
+
+* the newest version of every file, in each of its formats: a file with a `pdf` and a `docx` gives both. Older versions are not in it;
+* under the folder's own name, with the folders below it as they are: `Statements/2026/01.pdf`. A folder without files is not in it;
+* **only what the key may read.** Where that leaves files out, the ZIP says so - it holds `Statements/_INCOMPLETE.txt` - and so does the answer.
+
+| Header | |
+|---|---|
+| `Content-Disposition` | the folder's name, `.zip` (a Persian name arrives intact) |
+| `X-Archive-Files` | how many files are in it |
+| `X-Archive-Complete` | `false` when files were left out because the key may not read them; otherwise `true` |
+
+**There is no `Content-Length`**: it is made while it is sent, so its size is not known before (a file's text is compressed; a PDF, an Office file and
+an image go in as they are). For the same reason it cannot be resumed - a `Range` is ignored - and if something fails half way
+**the connection is cut**, without the ending a ZIP has: `curl` exits with an error, and the piece does not open. A client looks at how the
+transfer ended, not only at the `200` it began with. Give the client a timeout that fits the folder - some 100 MB a second at the very best, usually what the network carries. A `HEAD` answers the same headers and
+no body: ask it first to know whether the ZIP will be whole.
+
+| Refused, before anything is sent | |
+|---|---|
+| `400` | no `path`; the root; a folder with no file the key may read; more than 5,000 files, or more than 2 GB (`FILEMANAGEMENT_FOLDER_ARCHIVE_MAX_FILES`, `…_MAX_SIZE`) - the `detail` says which: take its subfolders one by one |
+| `403` | by the number: a folder the key does not see |
+| `404` | by the path: no such folder, or one the key does not see - the answer does not tell which |
+| `429` | this key is receiving two already (`FILEMANAGEMENT_FOLDER_ARCHIVE_PER_USER`): send it again when one has ended |
+
+Every file in it is a download of its own in the downloads log - channel `ARCHIVE`, under the key.
+
+In APEX, `APEX_WEB_SERVICE.make_rest_request_b` answers the ZIP as a `BLOB`:
+
+```sql
+l_zip := APEX_WEB_SERVICE.make_rest_request_b(
+    p_url              => 'https://files.example.org/api/v1/folders/archive?path='
+                          || UTL_URL.escape('contracts/Company X/Statements/', TRUE, 'UTF-8'),
+    p_http_method      => 'GET',
+    p_transfer_timeout => 600);
+```
 
 ## A client that still holds numbers
 
@@ -374,6 +549,8 @@ whatever it is when the request is made.
 | after 2.19.0 | **an API key only**: HTTP Basic is refused on `/api/**`, v1 and v2. Give the client a key **before** the upgrade - nothing else in its requests changes |
 | after 2.19.0 | **the content search finds more**: words anywhere in the file and in its name, Persian plurals and `ة`/`ۀ`; `nameMatched` and `didYouMean` are new in its answer, and `matchedPages` may be `0`. **A `409` on a delete** now also means the file is kept by a retention rule or a legal hold: do not retry it |
 | after 2.19.0 | **access given to people**: `…/access` on a file and on a folder - new, for a key switched on for it. Nothing else changes |
+| after 2.19.0 | **`public-file=1` asks for a switch on the key** ([A public upload](#a-public-upload)). Every key there was has it, so no client changes; **a key made afterwards needs it ticked**, or its public upload is `403` |
+| after 2.19.0 | **a folder as one ZIP**: `folders/archive?path=` and `folders/{folderId}/archive` - new. Nothing else changes |
 | 2.16.0 | **an upload policy of a key's own**: a key may be given its own kinds and sizes on its page; a key without one follows the system-wide policy as before. **The advanced search**: `content-search` takes `name`, `folderId`, `metadata`, `folderMetadata`, `type`, `from`, `to` and `sort`, `q` no longer required, and answers `folderTrail` and `metadata`. A client of 2.15.0's search is unaffected |
 | 2.15.0 | **search in contents**: `GET content-search` above - new, needs `API_SEARCH_FILE_CONTENTS`. Nothing else changes |
 | 2.13.0 | **metadata**: an optional `metadata` field on the upload, `metadata` in its answer; the metadata endpoints, conditioned writes and search above; `412` for a failed condition. Nothing else changes - a client that sends none is unaffected |

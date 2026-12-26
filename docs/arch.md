@@ -56,6 +56,7 @@ self-hosted S3-compatible store); all metadata lives in PostgreSQL. A small mach
 
 ```
 com.hnp.filemanagement
+├── archive/    a folder and what is below it as one ZIP, made while it is sent (the explorer, API v1)
 ├── audit/      action history: who did what to which record
 ├── access/     one file or folder given to a person, a role or a unit; who has access (13.25). What a share
 │               opens is asked in folder/ (AccessShareSql, OpenedFile, ReadScopeSql)
@@ -590,7 +591,7 @@ makes those two agree by itself, so the agreement is arranged, in `StorageWriter
 into `put` (roadmap 2.3, [issue 3](issues.md#3-storage-writes-are-not-atomic-with-the-database--s1)):
 
 ```
-StorageWriteJournal.begin(key)   ← its own transaction: commits before the bytes exist
+StorageWriteJournal.begin(key)   ← commits by itself, before the bytes exist, on a connection of its own
 BlobStore.put(key, bytes)        ← the final key, not a staging one
 registerSynchronization(...)     ← afterCompletion:
                                      rolled back → delete the bytes, clear the note
@@ -602,9 +603,14 @@ registerSynchronization(...)     ← afterCompletion:
 transaction whose outcome is in doubt. What stays in it is what nobody was alive to clear — the
 process was killed between the write and the commit — and `StorageSweeper` settles each note
 older than `unfinished-after-minutes` against `file_details.storage_key`: a key a revision claims
-keeps its bytes, a key nothing claims loses them. It is the application's only scheduled job
-(`SchedulingConfig`), and it reads notes rather than walking the storage root, so its cost is the
+keeps its bytes, a key nothing claims loses them. It is a scheduled job (`SchedulingConfig`: they share
+`spring.task.scheduling.pool.size` threads), and it reads notes rather than walking the storage root, so its cost is the
 number of uploads in flight and not the number of files stored.
+
+**The notes have connections of their own** (`JournalConnections`, at most four, opened when needed). An upload holds one connection of the
+pool while its bytes are written; when the note took a second from the same pool, twenty uploads beginning together each held one and
+waited for another ([issue 170](issues.md)). Nothing else may take a second connection inside a transaction - no `REQUIRES_NEW` on
+the way of an upload.
 
 **The bytes go to their final key**, not to a staging key promoted on commit. A promotion has a
 window of its own, between the rename and the commit, so it moves the problem rather than
@@ -620,6 +626,15 @@ the rows after earlier files had already lost their bytes would make every retry
 that leaves is a commit failing after the bytes are gone; the alternative — removing bytes after
 the commit — cannot report what it failed to remove to the operation that asked for it, and cannot
 be observed by any test that rolls back. The trade is recorded here on purpose.
+
+### Changes to one file, one after the other
+
+Every change to a file - its description, its state, its folder, its metadata, a new version, by whatever way in - first holds its row
+(`FileInfoRepository.lockForChange`; a delete, `lockAndReadFolderPath`) and only then reads it. So two new versions take two numbers, and
+a file deleted meanwhile is a `404` instead of being written back out of the bin ([issue 163](issues.md)). `FileInfo` and `FileDetails` are
+`@DynamicUpdate`: a change writes its own columns, never a check-out's back to nothing. The lock of a change is `FOR NO KEY UPDATE`, which
+holds up no row that merely names the file. A new file holds its folder's row once its bytes are written. The order is always the class lock
+(`FolderClassLock`), the file, the folder it goes into, the content queue's.
 
 ### What each operation touches
 
@@ -782,13 +797,14 @@ document, so a browser navigation still lands on a page.
 | GET / POST | `/settings/general` | `GENERAL_SETTINGS_PAGE`, `SAVE_GENERAL_SETTINGS` |
 | GET | `/files/file-info`, `/files/file-info/{id}` | `GET_ALL_FILE_INFO_PAGE`, `FILE_INFO_PAGE` |
 | GET | `/files/file-info/{fileInfoId}/file-details/{fileDetailsId}/download` | `DOWNLOAD_FILE` |
+| GET | `/files/folders/{folderId}/archive` - the folder and what is below it as one ZIP: what the reader may read of it, at most `filemanagement.folder-archive.max-files` and `max-size`, 429 above `per-user` at once | `DOWNLOAD_FILE` |
 | GET / POST | `/files/file-info/{fileInfoId}/file-details/create`, `.../file-details` | `SAVE_NEW_FILE_DETAILS_PAGE`, `SAVE_NEW_FILE_DETAILS` |
 | GET / POST | `/users/**` | one permission per handler; `POST /users/{id}/home` creates the user's personal folder (`CREATE_USER_HOME`), `POST /users/{id}/home/quota` sets or clears its quota in megabytes (`SET_FOLDER_QUOTA`). `POST /users/{id}` refuses a changed username unless the principal holds the ADMIN role |
 | GET | `/roles`, `/roles/create`, `/roles/{id}` (`?tab=permissions`, `folders` or `upload`) | `GET_ALL_ROLE_PAGE`, `CREATE_ROLE_PAGE`, `UPDATE_ROLE_PAGE` |
-| POST | `/roles` (a name only; answers with a redirect to the new role's page) | `SAVE_NEW_ROLE` |
-| POST | `/roles/{id}/permissions`, `/roles/{id}/folders` - the edit page's first two tabs, each saved alone, each the complete selection of its tab | `SAVE_UPDATED_ROLE` |
-| POST | `/roles/{id}/upload-policy` - the third tab (`GLOBAL`, or `OWN` with the ticked kinds) | `SAVE_UPDATED_ROLE` and `SAVE_UPLOAD_POLICY` |
-| POST | `/roles/{id}/copy` (`newRoleName`) - a new role with the source's permissions, folder grants and own upload policy | `COPY_ROLE` |
+| POST | `/roles` (a name only; answers with a redirect to the new role's page) | `ADMIN`, as every `POST` below it (issue 154) |
+| POST | `/roles/{id}/permissions`, `/roles/{id}/folders` - the edit page's first two tabs, each saved alone, each the complete selection of its tab | `ADMIN` |
+| POST | `/roles/{id}/upload-policy` - the third tab (`GLOBAL`, or `OWN` with the ticked kinds) | `ADMIN` |
+| POST | `/roles/{id}/copy` (`newRoleName`) - a new role with the source's permissions, folder grants and own upload policy | `ADMIN` |
 | GET / POST | `/share/{token}` | permitAll — the landing page, and the download (a `POST`, with the password when the link has one); unknown, expired, revoked and used-up tokens are one 404 |
 | GET | `/files/share-links` | `SHARE_LINKS_PAGE` (one's own links; every link with `REVOKE_SHARE_LINK`) |
 | GET | `/files/content-search` (`q`, `name`, `folder`, `metadata`, `folderMetadata`, `type`, `from`, `to`, `sort`, `all=1` for every version, `page`) - the search, in contents and beyond (2.16.0); a 404 while `filemanagement.content-search.enabled` is off | `SEARCH_FILE_CONTENTS` |
@@ -991,7 +1007,10 @@ carries `@PreAuthorize("hasAuthority('X') || hasAuthority('ADMIN')")`.
 * **The edit page** (`role/role-edit.html`, `RoleController`) is three tabs - permissions, folder
   access, upload policy - each its own form posting to its own address and answered with a
   redirect back to the same tab with a flash message; saving one never touches the other two.
-* **Copying** (`RoleService.copyRole`, `COPY_ROLE`) makes an independent new role with the
+* **Only an administrator makes or changes one** (issue 154), or an API key: either can be given anything. `GET_ALL_ROLE_PAGE`,
+  `UPDATE_ROLE_PAGE` and the key pages' permissions show the pages read-only (`read_only_notice`).
+* **A permission taken from a role** ends its holders' sessions after the commit (`RolePermissionsRemoved`, issue 155).
+* **Copying** (`RoleService.copyRole`) makes an independent new role with the
   source's permissions, folder grants and own upload policy, held by nobody. A copy of ADMIN gets
   every assignable permission but not the name's two privileges (the wildcard, the folder bypass).
 * **Only an administrator changes a username** (`UserService.updateUser`): holding
@@ -1419,7 +1438,7 @@ would be without the index. Two rules keep it that way:
 ```
 POST /files (multipart)
   └─ FileController.saveNewFile
-       ├─ @PreAuthorize SAVE_NEW_FILE || ADMIN
+       ├─ @PreAuthorize SAVE_NEW_FILE || ADMIN; public? REST_CHANGE_FILE_INFO_STATE too (v1: API_PUBLISH_FILE), else 403
        ├─ @Validated(InsertValidation): the required fields only; the file's kind is the service's to judge
        └─ FileService.createNewFile(dto, principalId, publicFile)          @Transactional
             ├─ targetFolderOf(dto): folderId → any folder but the root, else 400
@@ -1432,7 +1451,7 @@ POST /files (multipart)
             ├─ fileInfoRepository.save(fileInfo)          ← cascades to FileDetails
             ├─ actionHistoryService.saveActionHistory × 2
             └─ storageWriter.write(fileDetails.storageKey, bytes)          ← disk write, LAST
-                 ├─ StorageWriteJournal.begin(key)   ← committed in its own transaction
+                 ├─ StorageWriteJournal.begin(key)   ← committed by itself, on a connection of its own
                  ├─ blobStore.put(key, bytes)        → StoredBlob: size, SHA-256
                  ├─ registerSynchronization → rolled back? delete the bytes; either way clear the note
                  └─ fileDetails.checksumSha256 (and fileSize) ← from the StoredBlob, committed with the row
@@ -1544,6 +1563,8 @@ schema at startup but never modifies it.
 | `filemanagement.share-links.lock-minutes` | `15` | how long it stays locked |
 | `filemanagement.downloads.enabled` | `true` | `DownloadRecorder`: whether downloads are recorded (2.7.0); off, nothing is queued and no writer starts |
 | `filemanagement.downloads.retention-days` | `365` | `DownloadRetention`: records older than this go every night at 03:40; `0` keeps them |
+| `filemanagement.folder-archive.max-size` / `max-files` / `per-user` | `2GB`, `5000`, `2` | `FolderArchiveService`: the most one ZIP of a folder holds, and how many one person or key receives at once (`FILEMANAGEMENT_FOLDER_ARCHIVE_*`) |
+| `spring.task.scheduling.pool.size` | `4` | the threads of every `@Scheduled` job (`FILEMANAGEMENT_SCHEDULER_THREADS`, issue 171) |
 | `filemanagement.reports.capacity-gb` | `0` | `ReportService`: the space given to the files; the growth report projects when it is full (2.16.0) |
 | `filemanagement.reports.snapshot-enabled` | `true` | `StorageSnapshotJob`: each top-level folder counted once a day into `storage_snapshot` |
 | `filemanagement.reports.cache-minutes` | `5` | `ReportCache`: how long a report is kept for the same reader and question (0 - 60) |

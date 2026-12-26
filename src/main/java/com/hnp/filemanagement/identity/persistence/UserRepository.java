@@ -91,6 +91,15 @@ public interface UserRepository extends JpaRepository<User, Integer> {
             """)
     List<User> findHoldersOfRole(@Param("roleId") int roleId);
 
+    /** Who holds this role and not the named one - whose sessions end when it loses a permission. */
+    @Query("""
+            SELECT DISTINCT u.id FROM User u JOIN u.roles r
+            WHERE r.id = :roleId
+              AND u.id NOT IN (SELECT a.id FROM User a JOIN a.roles ar WHERE UPPER(ar.roleName) = UPPER(:without))
+            ORDER BY u.id
+            """)
+    List<Integer> findHolderIdsOfRoleWithout(@Param("roleId") int roleId, @Param("without") String without);
+
     /**
      * How many enabled accounts other than this one hold the named role - what keeps the last
      * enabled administrator from being disabled or demoted (issue 91).

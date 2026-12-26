@@ -20,5 +20,7 @@ public enum DownloadChannel {
      */
     S3,
     /** WebDAV network drive ({@code /dav/**}, roadmap 13.19): Windows Explorer, Office, macOS/Linux DAV clients. */
-    DAV
+    DAV,
+    /** One of the files of a folder downloaded as a ZIP, from the explorer or the v1 API - the key says which. */
+    ARCHIVE
 }

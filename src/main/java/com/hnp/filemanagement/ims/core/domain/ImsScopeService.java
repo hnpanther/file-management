@@ -100,6 +100,18 @@ public class ImsScopeService {
         return identityPort.hasAuthority(principalId, "IMS_READ_HIGHLY_CONFIDENTIAL");
     }
 
+    /** The active people a word names who are cleared for the level - whom a document of it may be given to. */
+    public List<ImsIdentityPort.UserSummary> searchCleared(String query, int limit, ImsConfidentiality confidentiality) {
+        if (confidentiality == null || confidentiality == ImsConfidentiality.ORDINARY) {
+            return identityPort.searchActiveUsers(query, limit);
+        }
+        // Asked once, for everybody: a person at a time would be a statement for each one the word names.
+        Set<Integer> cleared = new java.util.HashSet<>(identityPort.findActiveUserIdsWithAuthority(
+                confidentiality == ImsConfidentiality.CONFIDENTIAL ? "IMS_READ_CONFIDENTIAL" : "IMS_READ_HIGHLY_CONFIDENTIAL"));
+        cleared.addAll(identityPort.findActiveAdministratorIds());
+        return identityPort.searchActiveUsers(query, limit, cleared::contains);
+    }
+
     /** Reuse one permission snapshot for a listing rather than loading grants per row. */
     public record ReadScope(Set<Integer> units, boolean everyUnit, boolean confidential, boolean restricted) {
 

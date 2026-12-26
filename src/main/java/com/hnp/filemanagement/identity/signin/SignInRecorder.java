@@ -74,8 +74,9 @@ public class SignInRecorder implements SmartLifecycle {
             return;
         }
         try {
-            if (!queue.offer(new SignInEvent(Instant.now(clock), event, channel, username, address, userAgent, reason,
-                    sessionHandle))) {
+            // Cut before it waits, not when it is written: the queue holds ten thousand, and a name is what anyone typed.
+            if (!queue.offer(new SignInEvent(Instant.now(clock), event, channel, truncate(username, 150), address,
+                    truncate(userAgent, 300), reason, sessionHandle))) {
                 dropped.incrementAndGet();
                 warnAtMostEveryMinute("the sign-in records queue is full ({} waiting); {} record(s) dropped so far",
                         QUEUE_CAPACITY, dropped.get());
@@ -98,7 +99,7 @@ public class SignInRecorder implements SmartLifecycle {
     private void write(List<SignInEvent> batch) {
         try {
             jdbcTemplate.batchUpdate(INSERT, batch, batch.size(), (statement, event) -> {
-                String username = truncate(event.username(), 150);
+                String username = event.username();
                 statement.setTimestamp(1, Timestamp.from(event.occurredAt()));
                 statement.setString(2, event.event().name());
                 statement.setString(3, event.channel().name());
@@ -107,7 +108,7 @@ public class SignInRecorder implements SmartLifecycle {
                 boolean keyChannel = event.channel() == SignInEvent.Channel.KEY || event.channel() == SignInEvent.Channel.S3;
                 statement.setString(5, keyChannel || username == null ? null : username);
                 statement.setString(6, truncate(event.address(), 45));
-                statement.setString(7, truncate(event.userAgent(), 300));
+                statement.setString(7, event.userAgent());
                 statement.setString(8, event.reason() == null ? null : event.reason().name());
                 statement.setString(9, event.sessionHandle());
             });

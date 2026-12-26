@@ -18,6 +18,7 @@ public enum PermissionEnum {
     //@GetMapping("file-info")
     GET_ALL_FILE_INFO_PAGE,
     //@GetMapping("file-info/{fileInfoId}/file-details/{fileDetailsId}/download")
+    //@GetMapping("/files/folders/{folderId}/archive")  - every file of a folder its reader may read, as one ZIP
     DOWNLOAD_FILE,
     //Not an endpoint of its own: on @GetMapping("file-info/{id}"), shows each revision's external id -
     //the id the v1 API takes since 2.4.0 - with a copy button. Hidden from everyone without it; ADMIN
@@ -376,6 +377,9 @@ public enum PermissionEnum {
 //    @PostMapping
     API_SAVE_NEW_FILE,
 
+//    @PostMapping with public-file=1  - a file made public as it is uploaded; a key holds it when switched on for it (issue 152)
+    API_PUBLISH_FILE,
+
 //    @DeleteMapping("file-info/{fileInfoId}/file-details/{fileDetailsId}")
 //    @DeleteMapping("file-details/{fileDetailsId}")  - the same delete, by the version's id alone
     API_DELETE_FILE_DETAILS,
@@ -383,6 +387,7 @@ public enum PermissionEnum {
 //    @GetMapping("file-info/{fileInfoId}/file-details/{fileDetailsId}/download")
 //    @GetMapping("file-details/{fileDetailsId}/download")  - the same download, by the version's id alone
 //    @GetMapping("file-info/{fileInfoId}/download")  - a revision chosen by the file's own id: the latest, or ?version=, ?format=
+//    @GetMapping("/api/v1/folders/{folderId}/archive"), ("/api/v1/folders/archive?path=")  - a folder as one ZIP
     API_DOWNLOAD_FILE,
 
 //    @GetMapping("file-info/{fileInfoId}/metadata")  - a file's current metadata, its newest revision's (2.13.0)

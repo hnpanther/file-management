@@ -1,0 +1,25 @@
+package com.hnp.filemanagement.archive;
+
+import jakarta.validation.constraints.Min;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.util.unit.DataSize;
+import org.springframework.validation.annotation.Validated;
+
+/**
+ * The bounds of a folder's export as one ZIP. A folder above either of the first two is refused before anything is sent.
+ *
+ * @param maxSize  the bytes of its files together, before compression (2 GB)
+ * @param maxFiles the files in it (5,000)
+ * @param perUser  the exports one person, or one API key, may receive at once (2): each holds a request's thread and
+ *                 compresses for as long as its receiver takes
+ */
+@Validated
+@ConfigurationProperties(prefix = "filemanagement.folder-archive")
+public record FolderArchiveProperties(DataSize maxSize, @Min(1) Integer maxFiles, @Min(1) Integer perUser) {
+
+    public FolderArchiveProperties {
+        maxSize = maxSize == null ? DataSize.ofGigabytes(2) : maxSize;
+        maxFiles = maxFiles == null ? 5_000 : maxFiles;
+        perUser = perUser == null ? 2 : perUser;
+    }
+}

@@ -2,7 +2,7 @@
 // The texts are the page's (data-*), for a role left as it was offered.
 function imsStageApproverBuilder() {
     let nextUid = 1;
-    const {roleApprover = '', roleFinal = ''} = document.querySelector('[data-role-approver]')?.dataset ?? {};
+    const {roleApprover = '', roleFinal = '', document: forDocument = ''} = document.querySelector('[data-role-approver]')?.dataset ?? {};
     const makeMember = (role = roleApprover) => ({
         uid: nextUid++,
         role,
@@ -57,7 +57,7 @@ function imsStageApproverBuilder() {
         searchUser(sIdx, mIdx) {
             const m = this.stages[sIdx].members[mIdx];
             const query = m.query;
-            fetch('/ims/users/search?q=' + encodeURIComponent(query || '') + '&limit=20', {
+            fetch('/ims/users/search?q=' + encodeURIComponent(query || '') + '&limit=20&document=' + encodeURIComponent(forDocument), {
                 headers: { 'Accept': 'application/json' }
             })
             .then(r => r.ok ? r.json() : [])

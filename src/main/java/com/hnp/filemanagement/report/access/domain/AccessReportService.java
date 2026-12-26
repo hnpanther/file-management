@@ -75,12 +75,7 @@ public class AccessReportService {
     private static final String ADMIN_ROLE = FixedRole.ADMIN.roleName();
 
     private static final Set<String> ACCESS_CHANGING_PERMISSIONS = Set.of(
-            PermissionEnum.SAVE_NEW_ROLE.name(),
-            PermissionEnum.SAVE_UPDATED_ROLE.name(),
-            PermissionEnum.COPY_ROLE.name(),
             PermissionEnum.SAVE_UPDATED_USER_ROLE.name(),
-            PermissionEnum.SAVE_NEW_API_KEY.name(),
-            PermissionEnum.SAVE_UPDATED_API_KEY.name(),
             PermissionEnum.SET_FOLDER_CLASS.name(),
             PermissionEnum.SAVE_FOLDER_CLASS.name(),
             PermissionEnum.REST_CHANGE_FILE_INFO_STATE.name(),

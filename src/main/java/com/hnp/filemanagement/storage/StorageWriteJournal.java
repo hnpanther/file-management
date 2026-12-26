@@ -3,44 +3,41 @@ package com.hnp.filemanagement.storage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
 
+import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
 
 /**
  * The record of a byte write that is under way ({@code V2.13}, roadmap 2.3).
  *
- * <p>Both methods run in a transaction of <b>their own</b>, and that is the whole point: the
+ * <p>Both methods commit <b>by themselves</b>, and that is the whole point: the
  * upload's transaction is the thing whose outcome is in doubt, so a note that outlives it cannot
  * be written inside it. {@code begin} commits before the bytes are written and {@code finish}
  * commits after the outer transaction has ended, whichever way it ended - so a row that is still
  * here is a write whose outcome nobody got to record.
  *
- * <p>Separate from {@link StorageWriter} because {@code REQUIRES_NEW} is applied by a proxy, and a
- * proxy is not there when an object calls its own method.
+ * <p>On connections of its own ({@link JournalConnections}), never on a second one of the application's pool: the
+ * upload already holds one of those, and enough uploads at once would each wait for another's (issue 170).
  */
 @Service
 public class StorageWriteJournal {
 
     private static final Logger logger = LoggerFactory.getLogger(StorageWriteJournal.class);
 
-    private final FileStorageWriteRepository repository;
+    private final JournalConnections connections;
     private final Clock clock;
 
-    public StorageWriteJournal(FileStorageWriteRepository repository, Clock clock) {
-        this.repository = repository;
+    public StorageWriteJournal(JournalConnections connections, Clock clock) {
+        this.connections = connections;
         this.clock = clock;
     }
 
     /** Notes that this key is about to be written, and returns the note's id. */
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public Integer begin(String storageKey) {
-        FileStorageWrite write = new FileStorageWrite();
-        write.setStorageKey(storageKey);
-        write.setCreatedAt(Instant.now(clock));
-        return repository.save(write).getId();
+        return connections.jdbc().queryForObject(
+                "INSERT INTO file_storage_write (storage_key, created_at) VALUES (?, ?) RETURNING id", Integer.class,
+                storageKey, Timestamp.from(Instant.now(clock)));
     }
 
     /**
@@ -51,10 +48,9 @@ public class StorageWriteJournal {
      * upload failed after it has already succeeded. A note that survives is harmless - the sweeper
      * finds a key a revision claims and lets it be.
      */
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void finish(Integer id) {
         try {
-            repository.deleteById(id);
+            connections.jdbc().update("DELETE FROM file_storage_write WHERE id = ?", id);
         } catch (RuntimeException e) {
             logger.warn("could not clear storage write journal entry id={}; the sweeper will", id, e);
         }

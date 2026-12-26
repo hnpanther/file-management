@@ -48,11 +48,21 @@ public class DownloadAudit {
 
     /** Records that this revision is being sent, by whoever is asking, through this channel. */
     public void served(FileDownloadDTO download, DownloadChannel channel) {
+        HttpServletRequest request = currentRequest();
+        if (request != null && startsAtFirstByte(request.getHeader(HttpHeaders.RANGE))) {
+            servedWhole(download, channel);
+        }
+    }
+
+    /**
+     * {@link #served} for a file sent whole whatever {@code Range} the request asked for: one inside a ZIP, which is
+     * never sent in part - so a client's header does not keep it out of the record.
+     */
+    public void servedWhole(FileDownloadDTO download, DownloadChannel channel) {
         try {
             HttpServletRequest request = currentRequest();
             if (request == null || download == null || download.getFileInfoId() == null
-                    || "HEAD".equalsIgnoreCase(request.getMethod())
-                    || !startsAtFirstByte(request.getHeader(HttpHeaders.RANGE))) {
+                    || "HEAD".equalsIgnoreCase(request.getMethod())) {
                 return;
             }
             UserDetailsImpl principal = GlobalGeneralLogging.currentPrincipal();

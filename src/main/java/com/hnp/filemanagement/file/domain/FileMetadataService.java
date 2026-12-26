@@ -6,6 +6,7 @@ import com.hnp.filemanagement.audit.domain.EntityEnum;
 import com.hnp.filemanagement.file.persistence.FileDetailsRepository;
 import com.hnp.filemanagement.file.persistence.FileInfoRepository;
 import com.hnp.filemanagement.folder.domain.FolderAccess;
+import com.hnp.filemanagement.folder.domain.Bin;
 import com.hnp.filemanagement.folder.domain.FolderAccessService;
 import com.hnp.filemanagement.shared.exception.ResourceNotFoundException;
 import com.hnp.filemanagement.shared.metadata.MetadataDocument;
@@ -128,6 +129,8 @@ public class FileMetadataService {
      */
     @Transactional
     public Written replaceOnFile(int fileInfoId, String sent, MetadataPrecondition precondition, int principalId) {
+        // The file first, as every change to it (issue 163): not one in the bin, nor one checked out meanwhile.
+        requireLive(fileInfoRepository.lockForChange(fileInfoId), fileInfoId);
         FileInfo file = fileWithRevisions(fileInfoId);
         FolderAccess access = folderAccessService.accessFor(principalId);
         folderAccessService.requireWriteAccess(access, file);
@@ -153,6 +156,8 @@ public class FileMetadataService {
      */
     @Transactional
     public Written replaceOnRevision(int fileDetailsId, String sent, MetadataPrecondition precondition, int principalId) {
+        fileDetailsRepository.findFileInfoIdOf(fileDetailsId)
+                .ifPresent(fileInfoId -> requireLive(fileInfoRepository.lockForChange(fileInfoId), fileInfoId));
         FileDetails revision = revision(fileDetailsId);
         folderAccessService.requireWriteAccess(folderAccessService.accessFor(principalId), revision.getFileInfo());
         fileLockService.requireNotLockedByOther(revision.getFileInfo(), principalId);
@@ -203,6 +208,12 @@ public class FileMetadataService {
         FileInfo file = revision.getFileInfo();
         return new RevisionMetadata(file.getId(), file.getExternalId(), file.getFileName(), revision.getId(), revision.getExternalId(),
                 revision.getVersion(), revision.getFileExtension(), MetadataDocument.ofStored(revision.getMetadata()));
+    }
+
+    private static void requireLive(Optional<String> folderPath, int fileInfoId) {
+        if (folderPath.filter(path -> !Bin.holds(path)).isEmpty()) {
+            throw new ResourceNotFoundException("file info not exists, id=" + fileInfoId);
+        }
     }
 
     private FileInfo fileWithRevisions(int fileInfoId) {

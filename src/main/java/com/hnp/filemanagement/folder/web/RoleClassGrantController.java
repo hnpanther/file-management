@@ -24,7 +24,7 @@ import java.util.List;
 
 /**
  * A role's class grants (roadmap Phase 14), on a page of their own beside the role's: each a class, read or
- * write, and a scope folder or everywhere. Seen with {@code UPDATE_ROLE_PAGE}, saved with {@code SAVE_UPDATED_ROLE};
+ * write, and a scope folder or everywhere. Seen with {@code UPDATE_ROLE_PAGE}, saved by an administrator (issue 154);
  * a fixed role is shown and never changed.
  */
 @Controller
@@ -66,8 +66,8 @@ public class RoleClassGrantController {
         return VIEW;
     }
 
-    //SAVE_UPDATED_ROLE
-    @PreAuthorize("hasAuthority('SAVE_UPDATED_ROLE') || hasAuthority('ADMIN')")
+    //SAVE_UPDATED_ROLE - an administrator only (issue 154)
+    @PreAuthorize("hasAuthority('ADMIN')")
     @PostMapping("/roles/{roleId}/class-grants")
     public String save(@AuthenticationPrincipal UserDetailsImpl userDetails, @PathVariable("roleId") int roleId,
                        @RequestParam(value = "classId", required = false) List<String> classIds,

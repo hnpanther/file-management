@@ -102,14 +102,19 @@ public class ImsDashboardController {
     /**
      * Live AJAX search over active users by personnel code, first/last name, or username — used by
      * approver pickers and delegation selectors across IMS forms.
+     *
+     * @param document the document an approver or an author is chosen for: only people cleared for its level are offered
      */
     @PreAuthorize("hasAuthority('IMS_INBOX_PAGE') || hasAuthority('IMS_DOCUMENT_MANAGE') || hasAuthority('IMS_DOCUMENT_PUBLISH') || hasAuthority('IMS_COORDINATE') || hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')")
     @GetMapping("/users/search")
     @ResponseBody
     public List<Map<String, Object>> searchUsers(@RequestParam(name = "q", defaultValue = "") String q,
-                                                 @RequestParam(name = "limit", defaultValue = "25") int limit) {
+                                                 @RequestParam(name = "limit", defaultValue = "25") int limit,
+                                                 @RequestParam(name = "document", required = false) String document,
+                                                 @AuthenticationPrincipal UserDetailsImpl principal) {
         featureGuard.requireEnabled();
-        return identityPort.searchActiveUsers(q, limit).stream()
+        return (document == null ? identityPort.searchActiveUsers(q, limit)
+                : documentService.searchApprovers(document, q, limit, principal.getId())).stream()
                 .map(u -> Map.<String, Object>of(
                         "id", u.id(),
                         "username", u.username() != null ? u.username() : "",

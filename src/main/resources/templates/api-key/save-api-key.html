@@ -105,6 +105,11 @@
                         <span th:text="#{apiKey.field.mayGiveAccess}">دادن دسترسی به افراد</span>
                     </label>
                     <p class="form-text" th:text="#{apiKey.field.mayGiveAccessHint}"></p>
+                    <label class="flex items-center gap-2 mt-3 mb-1">
+                        <input type="checkbox" th:field="*{mayPublish}">
+                        <span th:text="#{apiKey.field.mayPublish}">انتشار عمومی فایل هنگام بارگذاری</span>
+                    </label>
+                    <p class="form-text" th:text="#{apiKey.field.mayPublishHint}"></p>
                 </fieldset>
 
                 <!--
@@ -168,7 +173,7 @@
                      th:text="${#strings.isEmpty(message)} ? #{apiKey.form.invalid} : ${message}"></div>
 
                 <div class="form-actions mt-6">
-                    <button type="submit" class="btn btn-primary"
+                    <button type="submit" class="btn btn-primary" sec:authorize="hasAuthority('ADMIN')"
                             th:text="${#strings.equals(pageType, 'create')} ? #{apiKey.form.submitCreate} : #{apiKey.form.submitUpdate}">
                         ساخت کلید
                     </button>

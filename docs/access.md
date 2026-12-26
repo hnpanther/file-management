@@ -78,6 +78,10 @@ A request made with an API key **runs as the key's creator** for the record - `a
     IMS_MANAGER_PREVIOUS name when the coordination permission is first seeded. Its members stay with that role.
   * Fixed roles are read-only. A different role is made by **copying** one (`RoleService.copyRole`): a copy holds the same
     permissions, folder grants, class grants and upload policy, and none of ADMIN's two privileges.
+* **Only an administrator makes or changes a role** (issue 154): whoever could, could give any role any permission and any folder, their own
+  included. The role pages' permissions show the pages, read-only, to anybody else.
+* **A permission taken from a role ends the sessions of whoever held it through that role** (issue 155), as taking the role from a person
+  does: they sign in again, without it. Adding one ends nothing; it is theirs at their next sign-in.
 * **The role page groups permissions** (`PermissionGroup`) only to tick them together; nothing stores a group.
 
 ---
@@ -259,7 +263,9 @@ reads the same statements (`AccessGrantReader`), so the two cannot disagree.
 | Search in contents, advanced search | `SEARCH_FILE_CONTENTS` / `API_SEARCH_FILE_CONTENTS` | readable folders and the files given to the reader, in the query |
 | Reports | `REPORTS_PAGE` | counted over readable folders only |
 | File history, downloads log | `FILE_HISTORY_PAGE`, `FILE_DOWNLOADS_PAGE` | rows of readable folders |
+| Download a folder and everything below it as one ZIP | `DOWNLOAD_FILE` (web), `API_DOWNLOAD_FILE` (v1) | `READ`; the files in it are those the caller may read, and it says when some were left out |
 | Upload a new file | `SAVE_NEW_FILE` / `API_SAVE_NEW_FILE` | `WRITE` on the folder; the folder must take files (not the root, not `Profiles`, not a container class); upload policy; quota |
+| Upload a new file as **public** (issue 152) | the above and `REST_CHANGE_FILE_INFO_STATE`, which `USER` does not hold / a key switched on for it (`API_PUBLISH_FILE`) | the same |
 | Add a version or format | `SAVE_NEW_FILE_DETAILS` | `WRITE` on the file's folder; upload policy; quota |
 | Move a file | `REST_MOVE_FILE_INFO` | `WRITE` on both folders; the target must take files; quota |
 | Delete a file or a revision | `REST_DELETE_FILE_INFO` / `REST_DELETE_FILE_DETAILS` / `API_DELETE_FILE_DETAILS` | `WRITE` on the file's folder |
@@ -277,7 +283,8 @@ reads the same statements (`AccessGrantReader`), so the two cannot disagree.
 | Send files whose time is up to the recycle bin | `DISPOSE_FILES` | `WRITE` on each file's folder, as any delete |
 | See what is watched, and be told of every alert (13.8) | `MONITORING_PAGE` | - (administration, not files) |
 | Make a share link | `CREATE_SHARE_LINK` | `READ` on the revision's folder |
-| Define classes; edit roles, their grants and class grants; users; keys | the settings permissions | - (administration, not files) |
+| Define classes; users | the settings permissions | - (administration, not files) |
+| Make or change a role, its grants, class grants and upload policy; make or change an API key | `ADMIN` alone (issue 154); the pages' own permissions show them | - (administration, not files) |
 | See, make, change, delete webhooks (2.19.0) | `WEBHOOKS_PAGE`, `SAVE_WEBHOOK`, `DELETE_WEBHOOK` | **none** - see "Webhooks" below |
 | Check out, extend, or check in a file (roadmap 13.4) | `CHECK_OUT_FILE` (included in `USER` via `FILE_WRITE`) | `WRITE` on the file's folder |
 | Force-unlock another user's checked-out file (roadmap 13.4) | `FORCE_UNLOCK_FILE` (`FILE_LOCK_ADMIN`, `ADMIN` by default) | `WRITE` on the file's folder |
@@ -292,12 +299,15 @@ reads the same statements (`AccessGrantReader`), so the two cannot disagree.
 
 * A key is made on **کلیدهای API** for one integration, with **its own folder grants** - `READ` or `WRITE` per folder -
   and its own capabilities: an S3 key may create folders, delete files, delete folders; a v1 key may give people access to
-  what it may write to (off unless it is ticked). Kind `V1` (Bearer, the v1/v2
+  what it may write to, and may make a file public as it uploads it (`public-file`, issue 152) - each off unless it is ticked,
+  though the v1 keys made before that second switch have it on. Kind `V1` (Bearer, the v1/v2
   routes) or `S3` (Signature V4, the S3 surface).
 * It reaches **exactly its grants**: not its creator's roles, not ADMIN's bypass even if its creator is an
   administrator, **never a class grant**, nothing given to a person, and regardless of the folder-access switch.
 * It may upload what **its own upload policy** allows, or the system-wide policy - never its creator's.
 * It can be renewed, revoked, reissued; a revoked key reaches nothing.
+* **Making, changing, renewing, reissuing and switching on a key is an administrator's** (issue 154): a key may be given any folder. Whoever
+  holds the key pages' permissions without ADMIN sees them, and may switch a key off or revoke it (`REVOKE_API_KEY`).
 
 ---
 
@@ -376,6 +386,8 @@ subscription is in the action history, without its secrets.
 * **Everything of one company** - a folder grant on the company's folder.
 * **Read-only auditors** - `READ` folder grants (or class grants), and permissions without the write ones.
 * **An integration** - an API key with folder grants on its bucket or folder, and only the capabilities it needs.
+* **Everything of one company, on a stick** - the company's folder in the explorer, «دانلود پوشه (ZIP)»; or
+  [API v1](api-v1.md#a-folder-as-one-zip), by its S3 path.
 * **One letter for three people and a unit** - open the file, «دسترسی‌ها», and give it to each; it stays filed where it belongs.
 * **A department's folder for an outside auditor, for a month** - give the folder to the auditor's account for 30 days.
 * **Someone must not see a subfolder of a folder they otherwise see** - there is no deny. Restructure so the subfolder

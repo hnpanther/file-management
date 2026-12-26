@@ -146,7 +146,7 @@ class FolderClassPagesTest extends DatabaseSupport {
     }
 
     @Test
-    @DisplayName("a role's class grants page: seen with the role page's permission, saved with its own, a fixed role untouched")
+    @DisplayName("a role's class grants page: seen with the role page's permission, saved by an administrator, a fixed role untouched")
     void roleClassGrantsPage() throws Exception {
         Role role = roleRepository.save(TestData.role("Contracts" + TestData.nextSequence()));
         String path = "/roles/" + role.getId() + "/class-grants";
@@ -156,16 +156,16 @@ class FolderClassPagesTest extends DatabaseSupport {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(page).contains("classGrantsForm").doesNotContain("??");
 
-        mockMvc.perform(post(path).with(csrf()).with(user(principal(admin, PermissionEnum.UPDATE_ROLE_PAGE)))
+        mockMvc.perform(post(path).with(csrf()).with(user(principal(admin, PermissionEnum.UPDATE_ROLE_PAGE, PermissionEnum.SAVE_UPDATED_ROLE)))
                 .param("classId", String.valueOf(classes.documents())).param("permission", "READ").param("scope", ""))
                 .andExpect(status().isForbidden());
-        mockMvc.perform(post(path).with(csrf()).with(user(principal(admin, PermissionEnum.SAVE_UPDATED_ROLE)))
+        mockMvc.perform(post(path).with(csrf()).with(user(principal(admin, PermissionEnum.ADMIN)))
                         .param("classId", String.valueOf(classes.documents()), "").param("permission", "READ", "READ")
                         .param("scope", root.path(), ""))
                 .andExpect(redirectedUrl(path));
         assertThat(jdbc.queryForObject("SELECT count(*) FROM role_class_grant WHERE role_id = ?", Integer.class, role.getId())).isEqualTo(1);
 
-        String refused = mockMvc.perform(post(path).with(csrf()).with(user(principal(admin, PermissionEnum.SAVE_UPDATED_ROLE)))
+        String refused = mockMvc.perform(post(path).with(csrf()).with(user(principal(admin, PermissionEnum.ADMIN)))
                         .param("classId", String.valueOf(classes.documents())).param("permission", "READ").param("scope", "no/such/folder"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(refused).contains("warning_message").contains("no/such/folder");

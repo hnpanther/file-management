@@ -63,29 +63,31 @@ class ApiKeyUploadPolicyPageTest extends DatabaseSupport {
     }
 
     @Test
-    @DisplayName("the form: the section to whoever may see the policy, the system-wide one chosen for a new key; disabled for whoever may not save it; absent for the rest")
+    @DisplayName("the form an administrator makes a key with: the section there, the system-wide policy chosen; on a key's page read by others, disabled or absent")
     void theSection() throws Exception {
-        String page = page(mockMvc.perform(get("/api-keys/create")
-                .with(user(principal(PermissionEnum.CREATE_API_KEY_PAGE, PermissionEnum.UPLOAD_POLICY_PAGE, PermissionEnum.SAVE_UPLOAD_POLICY)))));
+        String page = page(mockMvc.perform(get("/api-keys/create").with(user(principal(PermissionEnum.ADMIN)))));
         assertThat(page).contains("id=\"api-key-upload\"", "name=\"uploadAllowed\"", "قوانین کلی سامانه")
                 .containsPattern("id=\"upload-mode-global\"[^>]*checked|checked[^>]*id=\"upload-mode-global\"")
                 .doesNotContainPattern("<fieldset[^>]*id=\"api-key-upload\"[^>]*disabled");
 
-        String readOnly = page(mockMvc.perform(get("/api-keys/create")
-                .with(user(principal(PermissionEnum.CREATE_API_KEY_PAGE, PermissionEnum.UPLOAD_POLICY_PAGE)))));
+        ApiKeyDTO request = new ApiKeyDTO();
+        request.setTitle("seen " + TestData.nextSequence());
+        request.setFolderGrants(List.of());
+        int id = apiKeyService.create(request, principalId).id();
+        String readOnly = page(mockMvc.perform(get("/api-keys/{id}", id)
+                .with(user(principal(PermissionEnum.UPDATE_API_KEY_PAGE, PermissionEnum.UPLOAD_POLICY_PAGE)))));
         assertThat(readOnly).containsPattern("<fieldset[^>]*id=\"api-key-upload\"[^>]*disabled|<fieldset[^>]*disabled[^>]*id=\"api-key-upload\"");
-
-        String none = page(mockMvc.perform(get("/api-keys/create").with(user(principal(PermissionEnum.CREATE_API_KEY_PAGE)))));
-        assertThat(none).doesNotContain("api-key-upload");
+        assertThat(page(mockMvc.perform(get("/api-keys/{id}", id).with(user(principal(PermissionEnum.UPDATE_API_KEY_PAGE))))))
+                .doesNotContain("api-key-upload");
     }
 
     @Test
-    @DisplayName("made with a policy of its own, by whoever may: kept, marked in the list, shown on its page")
+    @DisplayName("made with a policy of its own: kept, marked in the list, shown on its page")
     void madeWithItsOwn() throws Exception {
         String title = "own " + TestData.nextSequence();
         mockMvc.perform(post("/api-keys").param("title", title).param("uploadPolicyMode", "OWN")
                         .param("uploadAllowed", "pdf").param("uploadMax[pdf]", "2")
-                        .with(user(principal(PermissionEnum.SAVE_NEW_API_KEY, PermissionEnum.SAVE_UPLOAD_POLICY))).with(csrf())
+                        .with(user(principal(PermissionEnum.ADMIN))).with(csrf())
                         .accept(MediaType.TEXT_HTML))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk());
         int id = keyIdOf(title);
@@ -100,24 +102,6 @@ class ApiKeyUploadPolicyPageTest extends DatabaseSupport {
     }
 
     @Test
-    @DisplayName("posted by whoever may not save upload policies: the key made or changed, its policy not")
-    void notTheirsToChange() throws Exception {
-        String title = "forged " + TestData.nextSequence();
-        mockMvc.perform(post("/api-keys").param("title", title).param("uploadPolicyMode", "OWN")
-                        .param("uploadAllowed", "pdf").param("uploadMax[pdf]", "1")
-                        .with(user(principal(PermissionEnum.SAVE_NEW_API_KEY))).with(csrf()).accept(MediaType.TEXT_HTML))
-                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk());
-        int id = keyIdOf(title);
-        assertThat(uploadPolicyService.apiKeyLimits(id)).as("the system-wide policy, as every key").isEmpty();
-
-        uploadPolicyService.saveForApiKey(id, Map.of("txt", 3L), principalId);
-        mockMvc.perform(post("/api-keys/{id}", id).param("title", title).param("uploadPolicyMode", "GLOBAL")
-                        .with(user(principal(PermissionEnum.SAVE_UPDATED_API_KEY))).with(csrf()).accept(MediaType.TEXT_HTML))
-                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk());
-        assertThat(uploadPolicyService.apiKeyLimits(id)).hasValue(Map.of("txt", 3 * MB));
-    }
-
-    @Test
     @DisplayName("a size above the server's cap: refused in words, the key and its policy as they were; GLOBAL then gives the policy back")
     void refusedInWords() throws Exception {
         ApiKeyDTO request = new ApiKeyDTO();
@@ -128,14 +112,14 @@ class ApiKeyUploadPolicyPageTest extends DatabaseSupport {
 
         String refused = page(mockMvc.perform(post("/api-keys/{id}", id).param("title", "renamed").param("uploadPolicyMode", "OWN")
                 .param("uploadAllowed", "pdf").param("uploadMax[pdf]", String.valueOf(uploadPolicyService.serverCapMb() + 1))
-                .with(user(principal(PermissionEnum.SAVE_UPDATED_API_KEY, PermissionEnum.SAVE_UPLOAD_POLICY, PermissionEnum.UPLOAD_POLICY_PAGE)))
+                .with(user(principal(PermissionEnum.ADMIN)))
                 .with(csrf()).accept(MediaType.TEXT_HTML)));
         assertThat(refused).contains("alert-warning");
         assertThat(uploadPolicyService.apiKeyLimits(id)).hasValue(Map.of("txt", 3 * MB));
         assertThat(jdbc.queryForObject("SELECT title FROM api_key WHERE id = ?", String.class, id)).isEqualTo(request.getTitle());
 
         page(mockMvc.perform(post("/api-keys/{id}", id).param("title", request.getTitle()).param("uploadPolicyMode", "GLOBAL")
-                .with(user(principal(PermissionEnum.SAVE_UPDATED_API_KEY, PermissionEnum.SAVE_UPLOAD_POLICY)))
+                .with(user(principal(PermissionEnum.ADMIN)))
                 .with(csrf()).accept(MediaType.TEXT_HTML)));
         assertThat(uploadPolicyService.apiKeyLimits(id)).isEmpty();
     }

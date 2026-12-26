@@ -23,6 +23,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.context.event.RecordApplicationEvents;
 
 import java.util.EnumSet;
 import java.util.LinkedHashSet;
@@ -40,6 +42,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * definition without taking access from anyone, and a username only an administrator changes.
  */
 @ServiceIntegrationTest
+@RecordApplicationEvents
 class RoleAdministrationTest extends DatabaseSupport {
 
     private static final long MB = 1024L * 1024L;
@@ -99,6 +102,34 @@ class RoleAdministrationTest extends DatabaseSupport {
         assertThat(permissionsOf(copy)).isEqualTo(permissionsOf(manager));
         roleService.updatePermissionsOfRole(copy, idsOf(PermissionEnum.IMS_INBOX_PAGE), principalId);
         assertThat(permissionsOf(copy)).containsExactly(PermissionEnum.IMS_INBOX_PAGE);
+    }
+
+    // ================================================================ who a change to a role signs out
+
+    @Test
+    @DisplayName("taking a permission from a role names its holders - not an administrator among them; giving one, or saving the same, names nobody")
+    void aRemovedPermissionNamesTheHolders(@Autowired ApplicationEvents published) {
+        Role role = roleRepository.save(TestData.role("LOSES_" + TestData.nextSequence()));
+        User holder = TestData.user();
+        holder.getRoles().add(role);
+        int holderId = userRepository.save(holder).getId();
+        User administrator = TestData.user();
+        administrator.getRoles().addAll(List.of(role, admin));
+        userRepository.save(administrator);
+        flushAndClear();
+
+        roleService.updatePermissionsOfRole(role.getId(),
+                idsOf(PermissionEnum.FILE_INFO_PAGE, PermissionEnum.DOWNLOAD_FILE), principalId);
+        roleService.updatePermissionsOfRole(role.getId(),
+                idsOf(PermissionEnum.FILE_INFO_PAGE, PermissionEnum.DOWNLOAD_FILE), principalId);
+        assertThat(published.stream(RoleService.RolePermissionsRemoved.class)).isEmpty();
+
+        roleService.updatePermissionsOfRole(role.getId(), idsOf(PermissionEnum.FILE_INFO_PAGE), principalId);
+        assertThat(published.stream(RoleService.RolePermissionsRemoved.class)).singleElement().satisfies(event -> {
+            assertThat(event.userIds()).containsExactly(holderId);
+            assertThat(event.removed()).containsExactly(PermissionEnum.DOWNLOAD_FILE);
+            assertThat(event.actorId()).isEqualTo(principalId);
+        });
     }
 
     // ================================================================ the fixed roles

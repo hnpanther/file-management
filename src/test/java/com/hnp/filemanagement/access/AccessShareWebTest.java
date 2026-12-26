@@ -220,6 +220,67 @@ class AccessShareWebTest extends DatabaseSupport {
     }
 
     @Test
+    @DisplayName("API v1 to a group and to a unit, as the guide says it: a role's holders, a unit's people, and those below it only when asked")
+    void toARoleAndAUnitOverTheApi() throws Exception {
+        ApiKeyCreatedDTO key = key(true, inbox + ":WRITE");
+        Role group = roles.save(TestData.role("ACCOUNTANTS" + TestData.nextSequence()));
+        User accountant = TestData.user();
+        accountant.getRoles().add(group);
+        accountant = users.save(accountant);
+        User below = users.save(TestData.user());
+        flush();
+        String code = "FIN" + TestData.nextSequence();
+        int finance = unit(code, null);
+        int treasury = unit(code + "-T", finance);
+        jdbc.update("UPDATE app_user SET org_unit_id = ? WHERE id = ?", finance, person.getId());
+        jdbc.update("UPDATE app_user SET org_unit_id = ? WHERE id = ?", treasury, below.getId());
+
+        // a file, to everybody who holds the role
+        String file = "/api/v1/files/file-info/" + letterExternalId + "/access";
+        opens(accountant, letter, false);
+        String share = JsonPath.read(mockMvc.perform(withKey(json(post(file), "{\"recipientType\":\"ROLE\",\"recipient\":\"" + group.getRoleName().toLowerCase() + "\"}"), key))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.recipientType").value("ROLE"))
+                .andExpect(jsonPath("$.recipient").value(group.getRoleName())).andReturn().getResponse().getContentAsString(), "$.id");
+        opens(accountant, letter, true);
+        opens(accountant, other, false);
+        opens(person, letter, false);
+        mockMvc.perform(withKey(delete(file + "/" + share), key)).andExpect(status().isNoContent());
+        opens(accountant, letter, false);
+
+        // a folder, to a unit: its own people, then with those of the units below - a field left out is cleared, not kept
+        String folder = "/api/v1/folders/" + inbox + "/access";
+        String unit = "{\"recipientType\":\"UNIT\",\"recipient\":\"" + code + "\"%s}";
+        mockMvc.perform(withKey(json(post(folder), unit.formatted(",\"note\":\"why\"")), key)).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.includeSubUnits").value(false)).andExpect(jsonPath("$.recipientTitle").value("Unit " + code));
+        opens(person, other, true);
+        opens(below, other, false);
+        mockMvc.perform(withKey(json(post(folder), unit.formatted(",\"includeSubUnits\":true")), key)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.includeSubUnits").value(true)).andExpect(jsonPath("$.note").isEmpty());
+        opens(below, other, true);
+        opens(accountant, other, false);
+
+        // a type there is not, a role and a unit there are not
+        for (String wrong : List.of("{\"recipientType\":\"GROUP\",\"recipient\":\"x\"}", "{\"recipientType\":\"ROLE\",\"recipient\":\"no-such\"}",
+                "{\"recipientType\":\"UNIT\",\"recipient\":\"no-such\"}")) {
+            mockMvc.perform(withKey(json(post(folder), wrong), key)).andExpect(status().isBadRequest());
+        }
+    }
+
+    private void opens(User reader, int file, boolean yes) throws Exception {
+        flush();
+        mockMvc.perform(get("/files/file-info/{id}", file).with(user(principal(reader.getId(), PermissionEnum.FILE_INFO_PAGE))))
+                .andExpect(yes ? status().isOk() : status().isForbidden());
+    }
+
+    private int unit(String code, Integer parent) {
+        int id = jdbc.queryForObject("""
+                INSERT INTO org_unit (external_id, code, name, parent_id, path, depth, active, created_by_user_id, created_at)
+                VALUES (gen_random_uuid()::text, ?, ?, ?, '/', ?, TRUE, ?, now()) RETURNING id""", Integer.class, code, "Unit " + code, parent, parent == null ? 0 : 1, adminId);
+        jdbc.update("UPDATE org_unit SET path = coalesce((SELECT p.path FROM org_unit p WHERE p.id = ?), '/') || id || '/' WHERE id = ?", parent, id);
+        return id;
+    }
+
+    @Test
     @DisplayName("API v1 refuses: a key not switched on for it, a folder the key does not write to, a recipient there is not")
     void whatTheApiRefuses() throws Exception {
         String target = "/api/v1/files/file-info/" + letterExternalId + "/access";

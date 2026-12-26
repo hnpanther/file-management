@@ -291,6 +291,14 @@ public interface FolderRepository extends JpaRepository<Folder, Integer> {
     int repairKeyPaths();
 
     /**
+     * A folder's path as committed now, the folder held where it is until this transaction ends: a move or a delete
+     * of it, or of a folder above it, waits; other files put into it do not. What puts a file into a folder asks it
+     * last, so that no file lands in a folder that went to the recycle bin meanwhile (issue 167).
+     */
+    @Query(nativeQuery = true, value = "SELECT path FROM folder WHERE id = :id FOR SHARE")
+    Optional<String> holdAndReadPath(@Param("id") int id);
+
+    /**
      * The folders whose {@code class_path} (roadmap Phase 14, V3.17) is not their parent's and their own class
      * after it - none, wherever only 2.17.0 and later have written. What a test asserts empty after anything
      * that makes or moves a folder or changes a class.

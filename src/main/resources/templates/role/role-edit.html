@@ -18,7 +18,7 @@
   The fixed roles (ADMIN, USER - FixedRole) are shown with every control disabled and a notice;
   the service refuses a change to them whatever is posted. They can still be copied.
 -->
-<main class="container-fluid app-content" th:with="fixed=${fixedRole != null}">
+<main class="container-fluid app-content" th:with="fixed=${fixedRole != null},readOnly=${fixedRole != null or !#authorization.expression('hasAuthority(''ADMIN'')')}">
     <header class="page-header role-header">
         <div>
             <div class="page-kicker" th:text="#{role.form.kicker}">مدیریت دسترسی</div>
@@ -30,7 +30,7 @@
             </h1>
         </div>
 
-        <div class="role-header-actions" sec:authorize="hasAuthority('COPY_ROLE') || hasAuthority('ADMIN')"
+        <div class="role-header-actions" sec:authorize="hasAuthority('ADMIN')"
              x-data="{ open: false }" @keydown.escape="open = false" @click.outside="open = false">
             <button type="button" class="btn btn-outline-secondary" id="copy-role-toggle"
                     @click="open = !open" :aria-expanded="open" aria-controls="copy-role-form">
@@ -54,6 +54,8 @@
 
     <div th:if="${fixed}" class="alert alert-info" role="note" id="fixed_notice"
          th:text="#{|role.fixed.notice.${fixedRole}|}">این نقش ثابت است.</div>
+    <div th:if="${readOnly and !fixed}" class="alert alert-info" role="note" id="read_only_notice"
+         th:text="#{role.readOnly.notice}">این نقش را می‌بینید؛ ویرایش نقش‌ها فقط در دست مدیر سامانه است.</div>
 
     <div class="card" th:attr="x-data=|{ tab: '${activeTab}' }|">
         <div class="page-tabs" role="tablist" th:aria-label="#{role.tabs.label}">
@@ -97,7 +99,7 @@
                     <div class="permission-group-grid">
                         <label th:each="g : ${permissionGroups}" class="permission-group-option"
                                th:attr="data-group-toggle=${g.name()}">
-                            <input type="checkbox" th:checked="${g.isAllSelected()}" th:disabled="${fixed}"
+                            <input type="checkbox" th:checked="${g.isAllSelected()}" th:disabled="${readOnly}"
                                    th:attr="data-group=${g.name()}"
                                    @change="setGroup($event.target.dataset.group, $event.target.checked)">
                             <span class="permission-copy">
@@ -119,7 +121,7 @@
                     <div class="permission-grid">
                         <label th:each="p : ${g.permissions()}" class="permission-option">
                             <input type="checkbox" name="permissionIds" th:value="${p.id}" th:checked="${p.selected}"
-                                   th:disabled="${fixed}" th:attr="data-member-of=${g.name()}"
+                                   th:disabled="${readOnly}" th:attr="data-member-of=${g.name()}"
                                    @change="refresh()">
                             <span class="permission-copy">
                                 <span class="permission-name technical" dir="ltr" th:text="${p.permissionName}"></span>
@@ -134,7 +136,7 @@
                      th:classappend="${valid} ? 'alert-success' : 'alert-warning'"
                      th:attr="role=${valid} ? 'status' : 'alert'" id="permissions_message" th:text="${message}"></div>
 
-                <div class="form-actions" th:unless="${fixed}">
+                <div class="form-actions" th:unless="${readOnly}">
                     <a th:href="@{/roles}" class="btn btn-outline-secondary">
                         <i class="bi bi-arrow-right" aria-hidden="true"></i>
                         <span th:text="#{action.backToRoles}">بازگشت به فهرست نقش‌ها</span>
@@ -174,14 +176,14 @@
                      th:text="#{role.folders.empty}">هنوز پوشه‌ای ساخته نشده است.</div>
 
                 <th:block th:unless="${#lists.isEmpty(folders)}">
-                    <div th:replace="~{fragments.html :: folder-grant-tree(${folders}, ${fixed})}"></div>
+                    <div th:replace="~{fragments.html :: folder-grant-tree(${folders}, ${readOnly})}"></div>
                 </th:block>
 
                 <div th:if="${messageTab == 'folders'}" class="alert mt-5"
                      th:classappend="${valid} ? 'alert-success' : 'alert-warning'"
                      th:attr="role=${valid} ? 'status' : 'alert'" id="folders_message" th:text="${message}"></div>
 
-                <div class="form-actions" th:unless="${fixed}">
+                <div class="form-actions" th:unless="${readOnly}">
                     <a th:href="@{/roles}" class="btn btn-outline-secondary">
                         <i class="bi bi-arrow-right" aria-hidden="true"></i>
                         <span th:text="#{action.backToRoles}">بازگشت به فهرست نقش‌ها</span>
@@ -210,7 +212,7 @@
                     نوع فایل‌های مجاز و حداکثر حجم هر نوع برای این نقش.
                 </p>
 
-                <div class="mb-4 flex flex-wrap gap-4" th:unless="${fixed}">
+                <div class="mb-4 flex flex-wrap gap-4" th:unless="${readOnly}">
                     <label class="flex items-center gap-2 text-sm">
                         <input type="radio" name="uploadPolicyMode" value="GLOBAL" x-model="mode">
                         <span th:text="#{role.upload.global}">پیش‌فرض سامانه</span>
@@ -236,8 +238,7 @@
                      th:classappend="${valid} ? 'alert-success' : 'alert-warning'"
                      th:attr="role=${valid} ? 'status' : 'alert'" id="upload_message" th:text="${message}"></div>
 
-                <div class="form-actions" th:unless="${fixed}"
-                     sec:authorize="(hasAuthority('SAVE_UPDATED_ROLE') && hasAuthority('SAVE_UPLOAD_POLICY')) || hasAuthority('ADMIN')">
+                <div class="form-actions" th:unless="${readOnly}">
                     <a th:href="@{/roles}" class="btn btn-outline-secondary">
                         <i class="bi bi-arrow-right" aria-hidden="true"></i>
                         <span th:text="#{action.backToRoles}">بازگشت به فهرست نقش‌ها</span>
@@ -251,7 +252,7 @@
         </section>
     </div>
 
-    <p th:if="${fixed}" class="mt-4">
+    <p th:if="${readOnly}" class="mt-4">
         <a th:href="@{/roles}" class="btn btn-outline-secondary">
             <i class="bi bi-arrow-right" aria-hidden="true"></i>
             <span th:text="#{action.backToRoles}">بازگشت به فهرست نقش‌ها</span>

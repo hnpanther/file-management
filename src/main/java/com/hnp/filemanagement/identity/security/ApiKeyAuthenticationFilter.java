@@ -129,7 +129,7 @@ public class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
      * permission still work", which is exactly what somebody setting up an integration needs on day
      * one. The three v1 file operations are granted too, since 1.2.0 - see the note at the list - and
      * the three metadata ones, since 2.13.0, and the search in contents, since 2.15.0. Giving people access is
-     * granted only to a key that was switched on for it (roadmap 13.25).
+     * granted only to a key that was switched on for it (roadmap 13.25), and so is publishing (issue 152).
      * The rest of the v1 set is not: nothing else there is a file operation.
      */
     private static Authentication authenticationFor(ApiKey apiKey) {
@@ -156,6 +156,10 @@ public class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
         if (apiKey.isMayGiveAccess()) {
             held.add(PermissionEnum.API_GET_ACCESS);
             held.add(PermissionEnum.API_GIVE_ACCESS);
+        }
+        // As is making what it uploads public (issue 152).
+        if (apiKey.isMayPublish()) {
+            held.add(PermissionEnum.API_PUBLISH_FILE);
         }
         principal.setPermissions(held);
 

@@ -65,7 +65,7 @@ public class HostIdentityAdapter implements ImsIdentityPort {
     }
 
     @Override
-    public List<UserSummary> searchActiveUsers(String query, int limit) {
+    public List<UserSummary> searchActiveUsers(String query, int limit, java.util.function.IntPredicate among) {
         String q = SearchKey.forSearch(query);
         int bounded = Math.max(1, Math.min(limit, 100));
         return userRepository.findByEnabledOrderByUsernameAsc(1).stream()
@@ -76,6 +76,7 @@ public class HostIdentityAdapter implements ImsIdentityPort {
                         || containsFolded((u.getFirstName() == null ? "" : u.getFirstName()) + " "
                                 + (u.getLastName() == null ? "" : u.getLastName()), q)
                         || containsFolded(u.getPersonelCode() == null ? null : String.valueOf(u.getPersonelCode()), q))
+                .filter(u -> among.test(u.getId()))
                 .limit(bounded)
                 .map(HostIdentityAdapter::toSummary)
                 .toList();

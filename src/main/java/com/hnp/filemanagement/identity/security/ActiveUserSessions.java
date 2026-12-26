@@ -12,9 +12,11 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.IntPredicate;
 
 /**
  * The signed-in sessions: who holds which, and a way to end them - every one of a user who has just
@@ -43,6 +45,15 @@ public class ActiveUserSessions {
     @org.springframework.transaction.event.TransactionalEventListener
     public void expireAfterRoleChange(com.hnp.filemanagement.identity.domain.UserService.RolesChanged event) {
         endSessionsOfExcept(event.userId(), null);
+    }
+
+    /** The same, for everybody who lost a permission with their role (issue 155). */
+    @org.springframework.transaction.event.TransactionalEventListener
+    public void expireAfterPermissionsRemoved(com.hnp.filemanagement.identity.domain.RoleService.RolePermissionsRemoved event) {
+        int expired = endSessionsWhere(new HashSet<>(event.userIds())::contains, null);
+        if (expired > 0) {
+            logger.info("role id={} lost permissions: {} session(s) of its holders expired", event.roleId(), expired);
+        }
     }
 
     private static final Logger logger = LoggerFactory.getLogger(ActiveUserSessions.class);
@@ -131,9 +142,13 @@ public class ActiveUserSessions {
      * @return how many were expired
      */
     public int endSessionsOfExcept(int userId, String keptSessionId) {
+        return endSessionsWhere(id -> id == userId, keptSessionId);
+    }
+
+    private int endSessionsWhere(IntPredicate whose, String keptSessionId) {
         int expired = 0;
         for (Object principal : sessionRegistry.getAllPrincipals()) {
-            if (!(principal instanceof UserDetailsImpl details) || details.getId() != userId) {
+            if (!(principal instanceof UserDetailsImpl details) || !whose.test(details.getId())) {
                 continue;
             }
             for (SessionInformation session : sessionRegistry.getAllSessions(principal, false)) {

@@ -177,6 +177,10 @@ public class S3ObjectService {
         }
 
         String title = FileNames.withoutExtension(parsed.objectName());
+        // Held before it is read, so that two PUTs of one key are two versions, one after the other, as in S3 - and
+        // not one version and a refusal (issue 163).
+        fileInfoRepository.findIdByFolderIdAndSearchName(folder.getId(), SearchKey.of(title, SearchKey.NAME_LENGTH))
+                .ifPresent(fileInfoRepository::lockForChange);
         Optional<FileInfo> existing = fileInfoRepository.findByFolderIdAndSearchNameWithDetails(folder.getId(),
                 SearchKey.of(title, SearchKey.NAME_LENGTH));
         if (existing.isPresent() && "*".equals(ifNoneMatch == null ? null : ifNoneMatch.trim())) {
@@ -453,6 +457,23 @@ public class S3ObjectService {
     @Transactional(readOnly = true)
     public void requireBucket(String bucket, int principalId) {
         requireBucket(bucket, folderAccessService.accessFor(principalId));
+    }
+
+    /**
+     * The folder a path names - {@code bucket/folder/folder/}, with or without {@code s3://} before it and the last
+     * {@code /} - resolved as a key is; {@link NotFound} for one that is not there and for one this caller does not see.
+     */
+    @Transactional(readOnly = true)
+    public Folder folderAt(String path, int principalId) {
+        String named = path.trim().replaceFirst("^(?i:s3://)", "");
+        int slash = named.indexOf('/');
+        String bucket = slash < 0 ? named : named.substring(0, slash);
+        String below = slash < 0 ? "" : named.substring(slash + 1);
+        FolderAccess access = folderAccessService.accessFor(principalId);
+        return walk(requireBucket(bucket, access), below.isEmpty() ? List.of()
+                        : S3Key.parse(below.endsWith("/") ? below : below + "/").folders())
+                .filter(folder -> access.visible(folder.getPath()))
+                .orElseThrow(() -> new NotFound(false, "no such folder: " + path));
     }
 
     /** {@code ListBuckets}: the top-level folders this key can see, by bucket name. */

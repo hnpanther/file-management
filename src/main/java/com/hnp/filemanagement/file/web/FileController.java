@@ -1,5 +1,7 @@
 package com.hnp.filemanagement.file.web;
 
+import com.hnp.filemanagement.identity.domain.PermissionEnum;
+import com.hnp.filemanagement.shared.exception.PublishNotAllowedException;
 import com.hnp.filemanagement.retention.LegalHolds;
 import com.hnp.filemanagement.retention.RetentionProtection;
 import com.hnp.filemanagement.file.domain.FileOrder;
@@ -252,8 +254,12 @@ public class FileController {
         } else {
 
             try {
-                FileDetailsDTO fileDetailsDTO = fileService.createNewFile(fileInfoDTO, principalId,
-                        FileService.visibilityOf(publicFile));
+                int visibility = FileService.visibilityOf(publicFile);
+                // The permission a file is made public with on its page (issue 152); the form has no box without it.
+                if (visibility == FileService.PUBLIC && !userDetails.holds(PermissionEnum.REST_CHANGE_FILE_INFO_STATE)) {
+                    throw new PublishNotAllowedException("may upload but not publish, user id=" + principalId);
+                }
+                FileDetailsDTO fileDetailsDTO = fileService.createNewFile(fileInfoDTO, principalId, visibility);
                 valid = true;
                 savedFileId = fileDetailsDTO.getFileInfoId();
                 message = messages.get("form.saved");
@@ -263,6 +269,9 @@ public class FileController {
             } catch (InvalidDataException e) {
                 globalGeneralLogging.detail("InvalidDataException:" + e.getMessage());
                 message = reasonOf(e);
+            } catch (PublishNotAllowedException e) {
+                globalGeneralLogging.detail("PublishNotAllowedException:" + e.getMessage());
+                message = messages.get("file.upload.publicNotAllowed");
             } catch (DuplicateResourceException e) {
                 globalGeneralLogging.detail("DuplicateResourceException:" + e.getMessage());
                 message = messages.get("file.duplicate");

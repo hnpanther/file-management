@@ -254,7 +254,7 @@ class UploadContentTypeTest extends DatabaseSupport {
                 .param("description", "uploaded through v1")
                 .param("folderId", String.valueOf(tagFolderId))
                 .param("public-file", "1")
-                .with(user(principal(PermissionEnum.API_SAVE_NEW_FILE)))
+                .with(user(principal(PermissionEnum.API_SAVE_NEW_FILE, PermissionEnum.API_PUBLISH_FILE)))
                 .accept(MediaType.APPLICATION_JSON));
     }
 

@@ -34,7 +34,9 @@ database is PostgreSQL since 2026-09-26 (roadmap Phase 3; MySQL removed from the
 
 ```bash
 ./mvnw verify                 # build + the tests on PostgreSQL; needs only a Docker daemon (no Node)
-./mvnw verify -Pscale         # ... and the scale tests too (@Tag("scale"), in one JVM: about 15 minutes)
+./mvnw verify -Pscale         # ... and the scale tests too (@Tag("scale"), in one JVM: over an hour with target/ on a hard disk)
+./mvnw test -Pscale -Dgroups=scale   # the scale tests alone
+./mvnw test -Pscale -Dtest=LargeFileScaleTest -Dlarge-file.temp=C:/x/temp -Dlarge-file.storage=C:/x/store/   # its files on an SSD: 20 GB free
 ./mvnw verify -DforkCount=3   # the test classes in three JVMs instead of two, when the machine is idle
 npm run build:css             # only if you edited src/main/frontend/app.css
 ./mvnw clean package          # build → target/file-management.jar (executable)

@@ -19,6 +19,7 @@ import com.hnp.filemanagement.storage.StorageWriter;
 import com.hnp.filemanagement.content.ContentQueue;
 import com.hnp.filemanagement.trash.Trash;
 import com.hnp.filemanagement.folder.domain.Bin;
+import com.hnp.filemanagement.folder.persistence.FolderRepository;
 import jakarta.persistence.EntityManager;
 import com.hnp.filemanagement.storage.StoredBlob;
 import com.hnp.filemanagement.audit.domain.ActionEnum;
@@ -159,6 +160,7 @@ public class FileService {
     private final com.hnp.filemanagement.webhook.FolderWebhookService folderWebhookService;
     private final EntityManager entityManager;
     private final ObsoleteRevisions obsoleteRevisions;
+    private final FolderRepository folderRepository;
 
     public FileService(FileInfoRepository fileInfoRepository,
                        FileDetailsRepository fileDetailsRepository,
@@ -182,7 +184,8 @@ public class FileService {
                        EntityManager entityManager,
                        ObsoleteRevisions obsoleteRevisions,
                        RetentionProtection retention,
-                       FileMetrics fileMetrics) {
+                       FileMetrics fileMetrics,
+                       FolderRepository folderRepository) {
         this.retention = retention;
         this.fileMetrics = fileMetrics;
         this.fileInfoRepository = fileInfoRepository;
@@ -206,6 +209,7 @@ public class FileService {
         this.folderWebhookService = folderWebhookService;
         this.entityManager = entityManager;
         this.obsoleteRevisions = obsoleteRevisions;
+        this.folderRepository = folderRepository;
     }
 
     // ------------------------------------------------------------------ upload
@@ -310,7 +314,7 @@ public class FileService {
         actionHistoryService.saveActionHistory(EntityEnum.FileDetails, fileDetails.getId(), ActionEnum.CREATE,
                 principalId, "CREATE NEW FILE_DETAILS", "CREATE NEW FILE_DETAILS");
 
-        store(fileDetails, multipartFile);
+        store(fileDetails, multipartFile, folder.getId());
         folderWebhookService.triggerForUploadedRevision(fileInfo, fileDetails, principalId, true);
 
         return FileMapper.toDto(fileDetails);
@@ -401,6 +405,9 @@ public class FileService {
     private void createNewFileDetailsInternal(FileUploadDTO fileUploadDTO, int principalId,
                                               boolean checkFolderAccess) {
 
+        // Held before it is read: two versions of one file come one after the other, and a file deleted meanwhile is
+        // not there (issue 163).
+        requireLive(fileInfoRepository.lockForChange(fileUploadDTO.getFileId()), fileUploadDTO.getFileId());
         FileInfo fileInfo = getFileInfoWithFileDetails(fileUploadDTO.getFileId());
 
         // Both branches below - a new format and a new version - write into the folder this file
@@ -444,7 +451,7 @@ public class FileService {
 
         // The bytes go where the row says they go. Rebuilding the path here from the taxonomy would
         // be a second expression for one thing, and the two would eventually disagree.
-        store(created, multipartFile);
+        store(created, multipartFile, null);
         folderWebhookService.triggerForUploadedRevision(fileInfo, created, principalId, false);
 
         // If the uploader holds the check-out lock and requested auto-release, check in atomically.
@@ -600,7 +607,7 @@ public class FileService {
             throw new InvalidDataException("description of file info can not be empty");
         }
 
-        FileInfo fileInfo = getFileInfo(id);
+        FileInfo fileInfo = lockForChange(id);
         // A write to the file, judged like one (issue 90): on its own folder, failing closed.
         folderAccessService.requireWriteAccess(folderAccessService.accessFor(principalId), fileInfo);
         fileLockService.requireNotLockedByOther(fileInfo, principalId);
@@ -622,7 +629,8 @@ public class FileService {
      */
     @Transactional
     public void moveFile(int fileInfoId, int targetFolderId, int principalId) {
-        FileInfo fileInfo = getFileInfo(fileInfoId);
+        FileInfo fileInfo = lockForChange(fileInfoId);
+        holdLiveFolder(targetFolderId);
         Folder target = folderService.requireWithTagGroup(targetFolderId);
         requireHoldsFiles(target);
         if (fileInfo.getFolder().getId().equals(target.getId())) {
@@ -664,7 +672,7 @@ public class FileService {
 
         requireValidState(newState);
 
-        FileInfo fileInfo = getFileInfo(fileInfoId);
+        FileInfo fileInfo = lockForChange(fileInfoId);
         folderAccessService.requireWriteAccess(folderAccessService.accessFor(principalId), fileInfo);
         fileLockService.requireNotLockedByOther(fileInfo, principalId);
         int oldState = fileInfo.getState();
@@ -684,6 +692,8 @@ public class FileService {
 
         requireValidState(newState);
 
+        fileDetailsRepository.findFileInfoIdOf(fileDetailsId)
+                .ifPresent(fileInfoId -> requireLive(fileInfoRepository.lockForChange(fileInfoId), fileInfoId));
         FileDetails fileDetails = fileDetailsRepository.findByIdWithFileInfo(fileDetailsId).orElseThrow(
                 () -> new ResourceNotFoundException("file details with id=" + fileDetailsId + " not exists")
         );
@@ -738,13 +748,33 @@ public class FileService {
      * the bin, a 404 - rather than as this transaction may have read it before.
      */
     private FileInfo lockFile(int id) {
-        String folderPath = fileInfoRepository.lockAndReadFolderPath(id)
-                .orElseThrow(() -> new ResourceNotFoundException("file info with id=" + id + " not exists"));
-        // As committed now, not as this transaction may have read it: in the bin, it is gone.
-        if (Bin.holds(folderPath)) {
+        requireLive(fileInfoRepository.lockAndReadFolderPath(id), id);
+        return getFileInfoWithFileDetails(id);
+    }
+
+    /** The file, its row held for a change to it ({@code FileInfoRepository.lockForChange}) and then read. */
+    private FileInfo lockForChange(int id) {
+        requireLive(fileInfoRepository.lockForChange(id), id);
+        return getFileInfo(id);
+    }
+
+    /** Refuses a file whose folder's path, as committed now, is not there or in the bin: it is gone. */
+    private static void requireLive(Optional<String> folderPath, int id) {
+        if (folderPath.isEmpty()) {
+            throw new ResourceNotFoundException("file info with id=" + id + " not exists");
+        }
+        if (Bin.holds(folderPath.get())) {
             throw new ResourceNotFoundException("file info with id=" + id + " not exists (in the recycle bin)");
         }
-        return getFileInfoWithFileDetails(id);
+    }
+
+    /** Holds the folder a file is put into where it is, refusing one that went to the recycle bin meanwhile. */
+    private void holdLiveFolder(int folderId) {
+        String path = folderRepository.holdAndReadPath(folderId)
+                .orElseThrow(() -> new ResourceNotFoundException("folder not found, id=" + folderId));
+        if (Bin.holds(path)) {
+            throw new ResourceNotFoundException("folder not found, id=" + folderId + " (in the recycle bin)");
+        }
     }
 
     /**
@@ -1185,8 +1215,13 @@ public class FileService {
      * store computed while writing them ({@link StoredBlob}): the SHA-256 (issue 7), and the size -
      * the bytes that reached the store, which is what the column has to describe. The row is
      * managed, so both reach the database with the commit that keeps the bytes.
+     *
+     * @param newInFolderId the folder a new file goes into, null for a revision of a file already there. Held and asked
+     *                      again once the bytes are written, not before: a delete of the folder does not wait for a
+     *                      large upload, and an upload that finds it gone is refused and its bytes removed (issue 167).
+     *                      Before the queue's lock, which a delete of the folder takes after the folder's.
      */
-    private void store(FileDetails fileDetails, MultipartFile file) {
+    private void store(FileDetails fileDetails, MultipartFile file, Integer newInFolderId) {
         String storageKey = fileDetails.getStorageKey();
         StoredBlob stored;
         try {
@@ -1201,6 +1236,9 @@ public class FileService {
             fileDetails.setFileSize(stored.sizeBytes());
         }
         fileDetails.setChecksumSha256(stored.checksumSha256());
+        if (newInFolderId != null) {
+            holdLiveFolder(newInFolderId);
+        }
         // Every new revision - the form, v1, v2 and S3 alike, every one of them stored here - is queued
         // for its contents to be read (roadmap 11.2), in this transaction: rolled back, it is not queued.
         contentQueue.enqueue(fileDetails.getId());

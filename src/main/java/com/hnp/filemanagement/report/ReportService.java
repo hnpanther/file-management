@@ -64,7 +64,7 @@ public class ReportService {
 
     /** Counted afresh on every view: folders (one level) and integrity (must reflect fresh scrubber runs immediately). */
     private static final Set<Report> UNCACHED = Set.of(Report.FOLDERS, Report.INTEGRITY);
-    private static final List<String> CHANNELS = List.of("PAGE", "PREVIEW", "PUBLIC", "SHARE_LINK", "API_V1", "API_V2", "S3");
+    private static final List<String> CHANNELS = List.of("PAGE", "PREVIEW", "PUBLIC", "SHARE_LINK", "API_V1", "API_V2", "S3", "ARCHIVE");
 
     private final ReportRepository repository;
     private final FolderAccessService folderAccessService;

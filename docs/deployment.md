@@ -682,7 +682,7 @@ migration — restore the backup, fix the cause, try again.
    | To whom | Permissions |
    |---|---|
    | anyone who should browse | `FILE_TREE_PAGE`, `REST_GET_FILE_TREE`, `REST_SEARCH_FILE_TREE`, `FILE_EXPLORER_PAGE`, `REST_GET_FOLDER_CONTENT`, `REST_SEARCH_FOLDER_CONTENT` |
-   | whoever issues API keys | `GET_ALL_API_KEY_PAGE`, `CREATE_API_KEY_PAGE`, `SAVE_NEW_API_KEY`, `UPDATE_API_KEY_PAGE`, `SAVE_UPDATED_API_KEY`, `REVOKE_API_KEY` |
+   | whoever looks after API keys | `GET_ALL_API_KEY_PAGE`, `CREATE_API_KEY_PAGE`, `SAVE_NEW_API_KEY`, `UPDATE_API_KEY_PAGE`, `SAVE_UPDATED_API_KEY`, `REVOKE_API_KEY` - since the release after 2.19.0 only an administrator makes or changes one; anybody else sees them and revokes |
    | whoever reads the API documentation | `VIEW_API_DOCS` (`/swagger-ui/index.html`) |
 
    `API_KEY` is not for people: every API key carries it and no user should.
@@ -863,6 +863,42 @@ use meanwhile. Until a file has had its turn, a word written with `ة` or `ۀ` i
 ```sql
 SELECT count(*) FROM file_content WHERE state = 'DONE' AND indexed = 0;
 ```
+
+**A public upload is a permission** (`V3.42`, a switch on API keys; issue 152). Before, whoever could upload could make the file public as they did.
+
+* **API clients (APEX) change nothing.** The migration switches «عمومی کردن فایل هنگام بارگذاری (public-file)» **on for every `V1` key there is**, so a
+  client that sends `public-file=1` goes on with the same key and the same request. After the upgrade: send one public upload from APEX and
+  see it on the public files page; then open `/api-keys` and take the switch from the keys that never publish. **A key made from now on starts
+  without it** - tick it, or its public uploads are `403`. *A client that signs in with a password today gets a key before the upgrade (above): a key made on
+  the running version is one the migration switches on.*
+* **People need `REST_CHANGE_FILE_INFO_STATE`** (the group «انتشار عمومی»), which `USER` does not hold. Without it the upload form has no public box.
+  Give it to the roles whose people publish.
+
+```sql
+-- After the upgrade: which keys may publish, and which of them have in fact stored a public file
+SELECT k.id, k.title, k.enabled, k.may_publish,
+       EXISTS (SELECT 1 FROM file_info f WHERE f.created_by_api_key_id = k.id AND f.state = 0) AS has_public_files
+FROM api_key k WHERE k.kind = 'V1' ORDER BY k.title;
+```
+
+**Roles and API keys are an administrator's** (issue 154). Whoever holds the role or key pages' permissions without `ADMIN` sees them, read-only, and can
+still switch a key off or revoke it. If somebody who is not an administrator makes keys or roles today, decide who does it from now on.
+
+**A permission taken from a role signs its holders out** (issue 155), once, as taking the role from a person already did. Not when one is added.
+
+**IMS confidentiality** (issue 153): an approver, coordinator or publisher without the clearance no longer opens or decides a confidential document. **If reviews
+are in progress, run the query in [ims.md](ims.md#3-access-control--organizational-unit-visibility) before the upgrade** and give each person it lists the
+clearance, or replace them.
+
+**A folder as one ZIP** - on the explorer for whoever downloads files, and on [API v1](api-v1.md#a-folder-as-one-zip). Nothing to set. Its bounds are 2 GB, 5,000
+files and two at once for one person or key (`FILEMANAGEMENT_FOLDER_ARCHIVE_MAX_SIZE`, `…_MAX_FILES`, `…_PER_USER`); it takes no room on the
+disk, and a request thread for as long as it is sent. A proxy in front must pass it on as it comes, as it does any large download
+(`proxy_buffering off`, or room for it in the proxy's temporary directory), and must not end it by a short read timeout.
+
+**Threads and connections** (issues 170, 171): up to four database connections more than `FILEMANAGEMENT_DB_POOL_SIZE`, while files are uploaded - count them
+where the account's connections are limited; and four threads for the scheduled jobs instead of one (`FILEMANAGEMENT_SCHEDULER_THREADS`).
+
+**To go back** to 2.19.0 after `V3.42` is what it is after any migration: the old jar beside the database backup taken before.
 
 **Retention and legal hold** (`V3.37`, empty tables): nothing is kept, and nothing refused, until a rule or a hold is made on
 `/settings/retention`. Four permissions - see, change the rules, change the holds, dispose - which only ADMIN holds at first
@@ -1317,7 +1353,8 @@ start of 2.12.0 again sets right before it serves a request. Nothing else is nee
 A jar swap with **one migration, `V3.8`** (`api_key.replaced_by_id`, roadmap 9.11), and no setting.
 Three new permissions are seeded at the start and held by ADMIN: `REST_GET_FOLDER_GRANT_TREE` (nobody
 else needs it - the role page and the API key page reach the same endpoints with their own
-permissions), and `RENEW_API_KEY` and `REISSUE_API_KEY`, to be granted to whoever manages keys.
+permissions), and `RENEW_API_KEY` and `REISSUE_API_KEY`, to be granted to whoever manages keys (an administrator only, since the
+release after 2.19.0).
 
 * **API keys** (roadmap 9.11): an expired key is shown as such and renewed from the list, with its
   secret unchanged; a revoked key gets a replacement - a new key and secret carrying its title,
@@ -2108,7 +2145,7 @@ the database backup first, as always; watch the start for `Successfully applied 
   (`spring.datasource.hikari.maximum-pool-size`, or `FILEMANAGEMENT_DB_POOL_SIZE`). An upload
   holds its own connection while the bytes are written and needs a second one for a moment to
   write the note; ten simultaneous uploads could otherwise each hold one and wait for the other
-  until the wait timed out. Twenty idle MySQL connections cost nothing, but the account must be
+  until the wait timed out. (Twenty could too: since the release after 2.19.0 the note has a pool of its own, issue 170.) Twenty idle MySQL connections cost nothing, but the account must be
   allowed them - `max_connections` on the server is 151 by default, which is ample.
 
 **Rollback** is the 1.6.0 jar: it ignores `file_storage_write` entirely, so the table can stay
@@ -2978,7 +3015,8 @@ password never crosses the network in the clear and the server is the one it cla
 
 Nothing else changes: the driver is chosen from the URL, Flyway picks `db/migration/postgresql`
 from it, and Hibernate its dialect. The pool stays at 20 connections
-(`FILEMANAGEMENT_DB_POOL_SIZE`), well inside PostgreSQL's default `max_connections` of 100. **Do
+(`FILEMANAGEMENT_DB_POOL_SIZE`; and up to four more for the notes of the uploads, since the release after 2.19.0), well inside
+PostgreSQL's default `max_connections` of 100. **Do
 not** set these before the cut-over night: the service would start on an empty PostgreSQL. On that
 night they are set in step 5 of roadmap 3.6, after the copy.
 

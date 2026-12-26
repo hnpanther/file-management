@@ -1,5 +1,7 @@
 package com.hnp.filemanagement.file.web;
 
+import com.hnp.filemanagement.identity.domain.PermissionEnum;
+import com.hnp.filemanagement.shared.exception.PublishNotAllowedException;
 import com.hnp.filemanagement.file.domain.DownloadChannel;
 import com.hnp.filemanagement.identity.security.UserDetailsImpl;
 import com.hnp.filemanagement.shared.web.ApiResult;
@@ -110,7 +112,8 @@ public class FileApi {
      * @param publicFile {@code "1"} or {@code "true"} lists the file on the public files page;
      *                   anything else, absent included, keeps it private. Since 1.7.0 - it used to
      *                   be public unless {@code "0"}, so a caller that wants a public file has to
-     *                   say so ({@link FileService#visibilityOf}). Private is not "not
+     *                   say so ({@link FileService#visibilityOf}), and the key has to be
+     *                   switched on for it - a 403 otherwise (issue 152). Private is not "not
      *                   downloadable": this API and every signed-in download ignore it.
      */
     // API_SAVE_NEW_FILE
@@ -139,8 +142,13 @@ public class FileApi {
                 fileInfoDTO.getMultipartFile().getSize(),
                 publicFile);
 
-        FileDetailsDTO fileDetailsDTO = fileService.createNewFile(fileInfoDTO, userDetails.getId(),
-                FileService.visibilityOf(publicFile));
+        int visibility = FileService.visibilityOf(publicFile);
+        // Refused, not stored as private: the caller would take it for published (issue 152).
+        if (visibility == FileService.PUBLIC && !userDetails.holds(PermissionEnum.API_PUBLISH_FILE)) {
+            throw new PublishNotAllowedException("this API key may upload but not publish: send the file without public-file,"
+                    + " or have an administrator switch publishing on for the key");
+        }
+        FileDetailsDTO fileDetailsDTO = fileService.createNewFile(fileInfoDTO, userDetails.getId(), visibility);
 
         return FileMapper.toUploadOutput(fileDetailsDTO);
     }

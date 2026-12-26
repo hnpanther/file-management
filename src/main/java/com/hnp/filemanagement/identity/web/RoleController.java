@@ -91,8 +91,8 @@ public class RoleController {
         return "role/roles.html";
     }
 
-    //CREATE_ROLE_PAGE
-    @PreAuthorize("hasAuthority('CREATE_ROLE_PAGE') || hasAuthority('ADMIN')")
+    //CREATE_ROLE_PAGE - an administrator only (issue 154)
+    @PreAuthorize("hasAuthority('ADMIN')")
     @GetMapping("/roles/create")
     public String createRolePage(@AuthenticationPrincipal UserDetailsImpl userDetails, Model model) {
         globalGeneralLogging.detail("create role page");
@@ -104,8 +104,8 @@ public class RoleController {
     }
 
     /** Creates an empty role and opens it, so its permissions are the next thing set. */
-    //SAVE_NEW_ROLE
-    @PreAuthorize("hasAuthority('SAVE_NEW_ROLE') || hasAuthority('ADMIN')")
+    //SAVE_NEW_ROLE - an administrator only (issue 154)
+    @PreAuthorize("hasAuthority('ADMIN')")
     @PostMapping("/roles")
     public String saveNewRole(@AuthenticationPrincipal UserDetailsImpl userDetails,
                               @ModelAttribute @Validated(InsertValidation.class) RoleDTO roleDTO, BindingResult bindingResult,
@@ -141,8 +141,8 @@ public class RoleController {
      * policy - opened on its permissions tab. Refused with a message on the page it came from when
      * the name is taken or empty.
      */
-    //COPY_ROLE
-    @PreAuthorize("hasAuthority('COPY_ROLE') || hasAuthority('ADMIN')")
+    //COPY_ROLE - an administrator only (issue 154)
+    @PreAuthorize("hasAuthority('ADMIN')")
     @PostMapping("/roles/{roleId}/copy")
     public String copyRole(@AuthenticationPrincipal UserDetailsImpl userDetails, @PathVariable("roleId") int roleId,
                            @RequestParam(value = "newRoleName", required = false) String newRoleName,
@@ -194,8 +194,8 @@ public class RoleController {
     }
 
     /** The first tab: the complete set of permissions, as ticked. */
-    //SAVE_UPDATED_ROLE
-    @PreAuthorize("hasAuthority('SAVE_UPDATED_ROLE') || hasAuthority('ADMIN')")
+    //SAVE_UPDATED_ROLE - an administrator only (issue 154)
+    @PreAuthorize("hasAuthority('ADMIN')")
     @PostMapping("/roles/{roleId}/permissions")
     public String savePermissions(@AuthenticationPrincipal UserDetailsImpl userDetails, @PathVariable("roleId") int roleId,
                                   @RequestParam(value = "permissionIds", required = false) List<Integer> permissionIds,
@@ -207,8 +207,8 @@ public class RoleController {
     }
 
     /** The second tab: the complete set of folder grants, each {@code "{folderId}:{READ|WRITE}"}. */
-    //SAVE_UPDATED_ROLE
-    @PreAuthorize("hasAuthority('SAVE_UPDATED_ROLE') || hasAuthority('ADMIN')")
+    //SAVE_UPDATED_ROLE - an administrator only (issue 154)
+    @PreAuthorize("hasAuthority('ADMIN')")
     @PostMapping("/roles/{roleId}/folders")
     public String saveFolders(@AuthenticationPrincipal UserDetailsImpl userDetails, @PathVariable("roleId") int roleId,
                               @RequestParam(value = "folderGrants", required = false) List<String> folderGrants,
@@ -223,8 +223,8 @@ public class RoleController {
      * the role's own made of the ticked kinds and their limits. Needs the upload policy's own
      * permission as well as the role's, as it always has.
      */
-    //SAVE_UPDATED_ROLE and SAVE_UPLOAD_POLICY
-    @PreAuthorize("(hasAuthority('SAVE_UPDATED_ROLE') && hasAuthority('SAVE_UPLOAD_POLICY')) || hasAuthority('ADMIN')")
+    //SAVE_UPDATED_ROLE and SAVE_UPLOAD_POLICY - an administrator only (issue 154)
+    @PreAuthorize("hasAuthority('ADMIN')")
     @PostMapping("/roles/{roleId}/upload-policy")
     public String saveUploadPolicy(@AuthenticationPrincipal UserDetailsImpl userDetails, @PathVariable("roleId") int roleId,
                                    @ModelAttribute RoleDTO form, RedirectAttributes redirect) {

@@ -9,6 +9,7 @@ import com.hnp.filemanagement.shared.exception.DuplicateResourceException;
 import com.hnp.filemanagement.shared.exception.InvalidDataException;
 import com.hnp.filemanagement.shared.exception.ResourceNotFoundException;
 import com.hnp.filemanagement.folder.persistence.FolderRepository;
+import jakarta.persistence.EntityManager;
 import com.hnp.filemanagement.identity.persistence.UserRepository;
 import com.hnp.filemanagement.shared.validation.ValidationUtil;
 import org.slf4j.Logger;
@@ -54,13 +55,21 @@ public class UserHomeService {
     private final UserRepository userRepository;
     private final ActionHistoryService actionHistoryService;
     private final FileManagementProperties properties;
+    private final FolderClassLock folderClassLock;
+    private final TagMirrorService tagMirrorService;
+    private final EntityManager entityManager;
 
     public UserHomeService(FolderRepository folderRepository, UserRepository userRepository,
-                           ActionHistoryService actionHistoryService, FileManagementProperties properties) {
+                           ActionHistoryService actionHistoryService, FileManagementProperties properties,
+                           FolderClassLock folderClassLock, TagMirrorService tagMirrorService,
+                           EntityManager entityManager) {
         this.folderRepository = folderRepository;
         this.userRepository = userRepository;
         this.actionHistoryService = actionHistoryService;
         this.properties = properties;
+        this.folderClassLock = folderClassLock;
+        this.tagMirrorService = tagMirrorService;
+        this.entityManager = entityManager;
     }
 
     /** The user's home, if they have one. */
@@ -161,7 +170,8 @@ public class UserHomeService {
 
     /**
      * Keeps a home named after its user: called by {@code UserService} when a username changes.
-     * Nothing on disk is touched - a folder's name is never part of a stored key.
+     * Nothing on disk is touched - a folder's name is never part of a stored key. As for any folder renamed, the
+     * keys beneath follow, and the tags of the files in it, which are the names of the folders above them (issue 167).
      */
     @Transactional
     public void renameHomeOf(int userId, String newUsername, int principalId) {
@@ -176,7 +186,15 @@ public class UserHomeService {
                         throw new DuplicateResourceException("a folder named '" + newUsername
                                 + "' already exists under Profiles, id=" + taken.getId() + "; the home cannot follow the username");
                     });
+            // As FolderService.rename: no folder is made beneath with the old key meanwhile, and what is rewritten is
+            // what is there now.
+            folderClassLock.exclusive();
+            entityManager.flush();
+            entityManager.refresh(home);
             String before = home.getName();
+            if (before.equals(newUsername)) {
+                return;
+            }
             home.setName(newUsername);
             home.setUpdatedBy(userRepository.getReferenceById(principalId));
             // The keys beneath it name it (V3.9), as FolderService.rename rewrites them.
@@ -184,6 +202,7 @@ public class UserHomeService {
             home.setKeyPath(home.getParent().childKeyPath(newUsername));
             folderRepository.save(home);
             folderRepository.rewriteKeyPathsBelow(home.getPath(), home.getKeyPath(), oldKeyPath.length());
+            tagMirrorService.retagFilesUnder(home);
             actionHistoryService.saveActionHistory(EntityEnum.Folder, home.getId(), ActionEnum.UPDATE_VALUES, principalId,
                     "RENAME USER HOME", "RENAME home folder id=" + home.getId() + " from " + before + " to " + newUsername);
         });

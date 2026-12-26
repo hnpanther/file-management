@@ -156,7 +156,7 @@ class UploadPolicyPageTest extends DatabaseSupport {
      * refused outright, rather than silently skipped inside a save of the whole role.
      */
     @Test
-    @DisplayName("without SAVE_UPLOAD_POLICY the upload tab's save is refused and the policy is left alone")
+    @DisplayName("from anybody but an administrator the upload tab's save is refused and the policy is left alone")
     void withoutThePermissionThePolicyIsUntouched() throws Exception {
         postRole(principal(PermissionEnum.SAVE_UPDATED_ROLE), "OWN", "mp4", "12")
                 .andExpect(status().isForbidden());

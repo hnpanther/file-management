@@ -42,6 +42,13 @@ public class LockoutAuthenticationManager implements AuthenticationManager {
             signInAudit.refused(username, locked, false);
             throw locked;
         }
+        if (LoginAttempts.isNobodys(username)) {
+            // No account has it, so nothing is asked - not the database, not the directory - and it counts as any
+            // wrong password does.
+            BadCredentialsException nobody = new BadCredentialsException("a name longer than any account's");
+            signInAudit.refused(username, nobody, attempts.failed(username, addressOf(authentication)));
+            throw nobody;
+        }
         try {
             Authentication authenticated = delegate.authenticate(authentication);
             attempts.succeeded(username);

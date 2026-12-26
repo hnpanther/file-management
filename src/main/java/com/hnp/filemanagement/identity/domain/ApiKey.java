@@ -96,6 +96,10 @@ public class ApiKey extends AuditableEntity {
     @Column(name = "may_give_access", nullable = false)
     private boolean mayGiveAccess;
 
+    /** May a V1 key make a file public as it uploads it (issue 152); without it such an upload is refused, not made private. */
+    @Column(name = "may_publish", nullable = false)
+    private boolean mayPublish;
+
     /**
      * The key issued in this one's place once it was revoked (roadmap 9.11) - never this key brought
      * back, a new one with a new secret. Null until then, and at most one.

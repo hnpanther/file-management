@@ -34,6 +34,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -247,8 +248,8 @@ public class ImsControlledDocumentService {
     @Transactional
     public java.util.Optional<ControlledDocumentDTO> openDocument(String externalId, int principalId) {
         ImsControlledDocument doc = requireByExternalId(externalId);
-        if (!scopeService.canRead(principalId, doc.getOwnerUnitId(), doc.getConfidentiality(),
-                isParticipant(doc, principalId)) && approvalStepRepository.readableRevisionIds(doc.getId(), principalId).isEmpty()) {
+        if (!scopeService.canRead(principalId, doc.getOwnerUnitId(), doc.getConfidentiality(), isParticipant(doc, principalId))
+                && (!isCleared(doc, principalId) || approvalStepRepository.readableRevisionIds(doc.getId(), principalId).isEmpty())) {
             if (!approvalStepRepository.wasAssigned(doc.getId(), principalId)) {
                 throw new AccessDeniedException("No document assignment or unit access");
             }
@@ -294,16 +295,39 @@ public class ImsControlledDocumentService {
         var readable = approvalStepRepository.readableDocumentIds(userId);
         return decisions.stream().filter(item -> documents.containsKey(item.subjectId())).map(item -> {
             var document = documents.get(item.subjectId());
-            boolean canOpen = readable.contains(document.getId()) || scope.allows(document.getOwnerUnitId(),
-                    document.getConfidentiality(), coordinator || document.getCreatedByUserId().equals(userId));
+            boolean canOpen = scope.allows(null, document.getConfidentiality(), true)
+                    && (readable.contains(document.getId()) || scope.allows(document.getOwnerUnitId(),
+                    document.getConfidentiality(), coordinator || document.getCreatedByUserId().equals(userId)));
             return new Decision(document.getCode(), canOpen ? document.getTitle() : null,
                     canOpen ? document.getExternalId() : null, item.revision(),
                     item.status(), item.comment(), item.decidedAt());
         }).toList();
     }
 
-    // An assignment grants access to that revision alone, including for reviewers outside the unit.
+    /**
+     * Whether the person is cleared for the document's level (issue 153). An assignment, a unit and the coordinator's part
+     * say which documents are theirs to handle; none of them stands in for the clearance.
+     */
+    private boolean isCleared(ImsControlledDocument doc, int userId) {
+        return scopeService.hasConfidentialityClearance(userId, doc.getConfidentiality());
+    }
+
+    private void requireCleared(ImsControlledDocument doc, int userId) {
+        if (!isCleared(doc, userId)) {
+            throw new AccessDeniedException("no clearance for the level of controlled document id=" + doc.getId());
+        }
+    }
+
+    /** The people an approver of this document may be chosen from: active, and cleared for its level. */
+    public List<ImsIdentityPort.UserSummary> searchApprovers(String docExternalId, String query, int limit, int principalId) {
+        ImsControlledDocument doc = requireByExternalId(docExternalId);
+        readableRevisions(doc, principalId);
+        return scopeService.searchCleared(query, limit, doc.getConfidentiality());
+    }
+
+    // An assignment grants access to that revision alone, including for reviewers outside the unit - whoever is cleared.
     private Set<Integer> readableRevisions(ImsControlledDocument doc, int userId) {
+        requireCleared(doc, userId);
         if (scopeService.canRead(userId, doc.getOwnerUnitId(), doc.getConfidentiality(), isParticipant(doc, userId))) {
             return Set.of();
         }
@@ -431,13 +455,15 @@ public class ImsControlledDocumentService {
                         revisions.values().stream().map(ImsDocumentRevision::getDocumentId).collect(Collectors.toSet())).stream()
                 .collect(Collectors.toMap(ImsControlledDocument::getId, d -> d));
         List<PendingApprovalDTO> out = new ArrayList<>();
+        Map<ImsConfidentiality, Boolean> cleared = new HashMap<>();
         for (ImsDocumentApprovalStep step : pending) {
             ImsDocumentRevision rev = revisions.get(step.getRevisionId());
             if (rev == null || !"IN_REVIEW".equals(rev.getStatus()) || rev.getReviewCycle() != step.getReviewCycle()) {
                 continue;
             }
             ImsControlledDocument doc = documents.get(rev.getDocumentId());
-            if (doc == null) {
+            if (doc == null || !cleared.computeIfAbsent(doc.getConfidentiality(),
+                    level -> scopeService.hasConfidentialityClearance(userId, level))) {
                 continue;
             }
             out.add(new PendingApprovalDTO(
@@ -469,9 +495,11 @@ public class ImsControlledDocumentService {
         Map<Integer, ImsControlledDocument> docsById = documentRepository.findAllById(docIds).stream()
                 .collect(Collectors.toMap(ImsControlledDocument::getId, d -> d));
         List<DocumentInboxItemDTO> out = new ArrayList<>(openDocTasks.size());
+        Map<ImsConfidentiality, Boolean> cleared = new HashMap<>();
         for (WorkTaskDTO t : openDocTasks) {
             ImsControlledDocument doc = docsById.get(t.subjectId());
-            if (doc == null) {
+            if (doc == null || !cleared.computeIfAbsent(doc.getConfidentiality(),
+                    level -> scopeService.hasConfidentialityClearance(userId, level))) {
                 continue;
             }
             out.add(new DocumentInboxItemDTO(
@@ -705,7 +733,7 @@ public class ImsControlledDocumentService {
     private RevisionDTO addRevisionInternal(String docExternalId, Integer fileDetailsId,
                                             String uploadFileName, String uploadContentType, ImsContent upload,
                                             String changeSummary, int principalId) {
-        ImsControlledDocument doc = lockDocument(docExternalId);
+        ImsControlledDocument doc = lockDocument(docExternalId, principalId);
         requireRevisionAuthor(doc, principalId);
         scopeService.requireWrite(principalId, doc.getOwnerUnitId(), doc.getConfidentiality(),
                 doc.getCreatedByUserId().equals(principalId), "controlled document " + doc.getCode());
@@ -779,7 +807,7 @@ public class ImsControlledDocumentService {
                                              String newTitle, Integer fileDetailsId,
                                              String uploadFileName, String uploadContentType, ImsContent upload,
                                              String changeSummary, int principalId) {
-        ImsControlledDocument doc = lockDocument(docExternalId);
+        ImsControlledDocument doc = lockDocument(docExternalId, principalId);
         ImsDocumentRevision rev = requireRevision(doc, revExternalId);
         if (!"DRAFT".equals(rev.getStatus()) || !Objects.equals(rev.getCreatedByUserId(), principalId)) {
             throw new AccessDeniedException("Only the author can edit a DRAFT revision");
@@ -868,7 +896,7 @@ public class ImsControlledDocumentService {
             throw new InvalidDataException("reason is required to hand a draft over", "ims.error.reasonRequired");
         }
         requireCoordinator(principalId);
-        ImsControlledDocument doc = lockDocument(docExternalId);
+        ImsControlledDocument doc = lockDocument(docExternalId, principalId);
         scopeService.requireRead(principalId, doc.getOwnerUnitId(), doc.getConfidentiality(), true,
                 "controlled document " + doc.getCode());
         ImsDocumentRevision rev = requireRevision(doc, revExternalId);
@@ -925,7 +953,7 @@ public class ImsControlledDocumentService {
      */
     @Transactional
     public void sendDraftToImsCheck(String docExternalId, String revExternalId, String note, int principalId) {
-        ImsControlledDocument doc = lockDocument(docExternalId);
+        ImsControlledDocument doc = lockDocument(docExternalId, principalId);
         scopeService.requireRead(principalId, doc.getOwnerUnitId(), doc.getConfidentiality(),
                 isParticipant(doc, principalId), "controlled document " + doc.getCode());
         ImsDocumentRevision rev = requireRevision(doc, revExternalId);
@@ -952,7 +980,7 @@ public class ImsControlledDocumentService {
         workTaskService.closeOpenTasksBySubjectAndKind(SUBJECT_TYPE, doc.getId(), TASK_KIND_IMS_CHECK,
                 false, "ارسال مجدد پیش‌نویس برای بررسی مسئول IMS", principalId);
 
-        Set<Integer> coordinators = findAllImsDocumentManagers();
+        Set<Integer> coordinators = findAllImsDocumentManagers(doc);
         String link = "/ims/documents/" + doc.getExternalId();
         String taskTitle = "بررسی و به گردش انداختن سند " + doc.getCode() + " (" + rev.getRevisionLabel() + ")";
         String taskDesc = cleanNote != null ? cleanNote : doc.getTitle();
@@ -982,15 +1010,19 @@ public class ImsControlledDocumentService {
         }
     }
 
-    private Set<Integer> findAllImsDocumentManagers() {
+    private Set<Integer> findAllImsDocumentManagers(ImsControlledDocument doc) {
         Set<Integer> managers = new HashSet<>();
         managers.addAll(identityPort.findActiveUserIdsWithAuthority("IMS_DOCUMENT_MANAGE"));
         managers.addAll(identityPort.findActiveUserIdsWithAuthority("IMS_DOCUMENT_PUBLISH"));
+        // Only those cleared for it: its code, its title and the notes on it are what the level keeps (issue 153).
+        managers.removeIf(userId -> !isCleared(doc, userId));
         return managers;
     }
 
-    private Set<Integer> findAllImsPublishers() {
-        return new HashSet<>(identityPort.findActiveUserIdsWithAuthority("IMS_DOCUMENT_PUBLISH"));
+    private Set<Integer> findAllImsPublishers(ImsControlledDocument doc) {
+        Set<Integer> publishers = new HashSet<>(identityPort.findActiveUserIdsWithAuthority("IMS_DOCUMENT_PUBLISH"));
+        publishers.removeIf(userId -> !isCleared(doc, userId));
+        return publishers;
     }
 
     private void requireCoordinator(int userId) {
@@ -1046,7 +1078,7 @@ public class ImsControlledDocumentService {
     public void submitRevisionForReview(String docExternalId, String revExternalId, String approvalMode,
                                         List<ApproverSpec> approvers, int principalId) {
         requireCoordinator(principalId);
-        ImsControlledDocument doc = lockDocument(docExternalId);
+        ImsControlledDocument doc = lockDocument(docExternalId, principalId);
         ImsDocumentRevision rev = requireRevision(doc, revExternalId);
         if (!"PENDING_IMS_CHECK".equals(rev.getStatus())) {
             throw new BusinessException("only PENDING_IMS_CHECK revisions can be submitted for review — send draft to IMS manager first");
@@ -1123,7 +1155,7 @@ public class ImsControlledDocumentService {
                                            int approverUserId, String roleLabel,
                                            int stageNumber, String stageRule, int principalId) {
         requireCoordinator(principalId);
-        ImsControlledDocument doc = lockDocument(docExternalId);
+        ImsControlledDocument doc = lockDocument(docExternalId, principalId);
         ImsDocumentRevision rev = requireRevision(doc, revExternalId);
         if (!"IN_REVIEW".equals(rev.getStatus())) {
             throw new BusinessException("approvers can only be added while revision is IN_REVIEW");
@@ -1178,7 +1210,7 @@ public class ImsControlledDocumentService {
             throw new InvalidDataException("reason is required to replace an approver", "ims.error.reasonRequired");
         }
         requireCoordinator(principalId);
-        ImsControlledDocument doc = lockDocument(docExternalId);
+        ImsControlledDocument doc = lockDocument(docExternalId, principalId);
         ImsDocumentRevision rev = requireRevision(doc, revExternalId);
         if (!"IN_REVIEW".equals(rev.getStatus())) {
             throw new BusinessException("approvers can only be replaced while revision is IN_REVIEW");
@@ -1243,7 +1275,7 @@ public class ImsControlledDocumentService {
             throw new InvalidDataException("reason is required to remove an approver", "ims.error.reasonRequired");
         }
         requireCoordinator(principalId);
-        ImsControlledDocument doc = lockDocument(docExternalId);
+        ImsControlledDocument doc = lockDocument(docExternalId, principalId);
         ImsDocumentRevision rev = requireRevision(doc, revExternalId);
         if (!"IN_REVIEW".equals(rev.getStatus())) {
             throw new BusinessException("approvers can only be removed while revision is IN_REVIEW");
@@ -1294,7 +1326,7 @@ public class ImsControlledDocumentService {
     @Transactional
     public void decideApprovalStep(String docExternalId, String revExternalId, String stepExternalId,
                                    boolean approved, String comment, int principalId) {
-        ImsControlledDocument doc = lockDocument(docExternalId);
+        ImsControlledDocument doc = lockDocument(docExternalId, principalId);
         ImsDocumentRevision rev = requireRevision(doc, revExternalId);
         if (!"IN_REVIEW".equals(rev.getStatus())) {
             throw new BusinessException("approval decisions are only accepted while revision is IN_REVIEW");
@@ -1363,7 +1395,12 @@ public class ImsControlledDocumentService {
                     "برگشت سند برای بازبینی: " + doc.getCode() + " (" + rev.getRevisionLabel() + ")",
                     step.getRoleLabel() + ": " + cleanComment, principalId);
             String returnLink = "/ims/documents/" + doc.getExternalId();
-            for (int uid : findAllImsDocumentManagers()) {
+            Set<Integer> managers = findAllImsDocumentManagers(doc);
+            if (managers.isEmpty()) {
+                notifyAdministrators(doc, NotificationKind.DOCUMENT_RETURNED,
+                        "ims.notify.noManager.title", "ims.notify.noManager.body", rev, principalId);
+            }
+            for (int uid : managers) {
                 workTaskService.createTask(SUBJECT_TYPE, doc.getId(), doc.getOwnerUnitId(), TASK_KIND_IMS_CHECK,
                         "رسیدگی به برگشت سند " + doc.getCode() + " (" + rev.getRevisionLabel() + ")",
                         step.getRoleLabel() + ": " + cleanComment, uid, null,
@@ -1382,7 +1419,7 @@ public class ImsControlledDocumentService {
             throw new InvalidDataException("reason is required to return a revision to DRAFT", "ims.error.reasonRequired");
         }
         requireCoordinator(principalId);
-        ImsControlledDocument doc = lockDocument(docExternalId);
+        ImsControlledDocument doc = lockDocument(docExternalId, principalId);
         ImsDocumentRevision rev = requireRevision(doc, revExternalId);
         if (!"PENDING_IMS_CHECK".equals(rev.getStatus()) && !"IN_REVIEW".equals(rev.getStatus()) && !"APPROVED".equals(rev.getStatus())) {
             throw new BusinessException("only PENDING_IMS_CHECK, IN_REVIEW, or APPROVED revisions can be returned to DRAFT");
@@ -1451,7 +1488,7 @@ public class ImsControlledDocumentService {
     @Transactional
     public void approveRevision(String docExternalId, String revExternalId, String note, int principalId) {
         requirePublisher(principalId);
-        ImsControlledDocument doc = lockDocument(docExternalId);
+        ImsControlledDocument doc = lockDocument(docExternalId, principalId);
         ImsDocumentRevision rev = requireRevision(doc, revExternalId);
         requirePreviousPublication(doc);
         if (!"IN_REVIEW".equals(rev.getStatus())
@@ -1494,7 +1531,7 @@ public class ImsControlledDocumentService {
     @Transactional
     public ImsDocumentPort.StoredDocument generateSignedDocx(String docExternalId, String revExternalId, int principalId) {
         requirePublisher(principalId);
-        ImsControlledDocument doc = lockDocument(docExternalId);
+        ImsControlledDocument doc = lockDocument(docExternalId, principalId);
         ImsDocumentRevision rev = requireRevision(doc, revExternalId);
         if (!"APPROVED".equals(rev.getStatus()) && !"EFFECTIVE".equals(rev.getStatus())) {
             throw new BusinessException("signed Word copy can only be generated for APPROVED or EFFECTIVE revisions");
@@ -1608,7 +1645,7 @@ public class ImsControlledDocumentService {
     public void publishRevision(String docExternalId, String revExternalId, LocalDate effectiveFrom,
                                 boolean stampSignaturesIfDocx, int principalId) {
         requirePublisher(principalId);
-        ImsControlledDocument doc = lockDocument(docExternalId);
+        ImsControlledDocument doc = lockDocument(docExternalId, principalId);
         ImsDocumentRevision rev = requireRevision(doc, revExternalId);
         if (!"APPROVED".equals(rev.getStatus())) {
             throw new BusinessException("only APPROVED revisions can be published as EFFECTIVE");
@@ -1681,7 +1718,7 @@ public class ImsControlledDocumentService {
             throw new InvalidDataException("reason is required to obsolete a document", "ims.error.reasonRequired");
         }
         requirePublisher(principalId);
-        ImsControlledDocument doc = lockDocument(docExternalId);
+        ImsControlledDocument doc = lockDocument(docExternalId, principalId);
         if ("OBSOLETE".equals(doc.getStatus())) {
             throw new InvalidDataException("the document is already obsolete", "ims.error.alreadyObsolete");
         }
@@ -1775,6 +1812,10 @@ public class ImsControlledDocumentService {
         if (!identityPort.requireUser(approverUserId).enabled()) {
             throw new InvalidDataException("Inactive approver", "ims.error.inactiveApprover");
         }
+        if (!isCleared(doc, approverUserId)) {
+            throw new InvalidDataException("approver not cleared for the document's level, userId=" + approverUserId,
+                    "ims.error.approverNotCleared");
+        }
         String cleanRole = (roleLabel == null || roleLabel.isBlank()) ? "تأییدکننده" : roleLabel.trim();
         ImsDocumentApprovalStep step = new ImsDocumentApprovalStep();
         step.setExternalId(UUID.randomUUID().toString());
@@ -1800,6 +1841,13 @@ public class ImsControlledDocumentService {
     private void activateStepTaskAndNotify(ImsControlledDocument doc, ImsDocumentRevision rev,
                                            ImsDocumentApprovalStep step, int principalId) {
         String linkUrl = "/ims/documents/" + doc.getExternalId();
+        if (!isCleared(doc, step.getApproverUserId())) {
+            // Assigned while cleared, and not any more: the step waits for them, and the managers - not they - are told.
+            step.setStatus("PENDING");
+            step.setUpdatedAt(Instant.now(clock));
+            warnApprover(doc, rev, step, principalId, "ims.notify.notClearedApprover", "doc-approver-not-cleared:");
+            return;
+        }
         // notifyAssignee = false so the approver receives ONE single domain notification (fixes duplicate inbox alerts).
         WorkTaskDTO task = workTaskService.createTask(
                 SUBJECT_TYPE, doc.getId(), doc.getOwnerUnitId(), "DOCUMENT_APPROVAL",
@@ -1842,7 +1890,7 @@ public class ImsControlledDocumentService {
     }
 
     private void warnInactiveAuthor(ImsControlledDocument doc, ImsDocumentRevision rev) {
-        for (int uid : managersOrAdministrators(rev.getCreatedByUserId())) {
+        for (int uid : managersOrAdministrators(doc, rev.getCreatedByUserId())) {
             notificationService.notifyUser(uid, NotificationKind.SYSTEM,
                     messages.get("ims.notify.inactiveAuthor.title", doc.getCode(), rev.getRevisionLabel()),
                     messages.get("ims.notify.inactiveAuthor.body"),
@@ -1856,8 +1904,8 @@ public class ImsControlledDocumentService {
     }
 
     /** Whoever puts right what somebody who has left leaves standing, themself excepted. */
-    private Set<Integer> managersOrAdministrators(int exceptUserId) {
-        Set<Integer> recipients = new HashSet<>(findAllImsDocumentManagers());
+    private Set<Integer> managersOrAdministrators(ImsControlledDocument doc, int exceptUserId) {
+        Set<Integer> recipients = new HashSet<>(findAllImsDocumentManagers(doc));
         if (recipients.isEmpty()) {
             recipients.addAll(identityPort.findActiveAdministratorIds());
         }
@@ -1867,12 +1915,18 @@ public class ImsControlledDocumentService {
 
     private void warnInactiveApprover(ImsControlledDocument doc, ImsDocumentRevision rev,
                                       ImsDocumentApprovalStep step, int actorId) {
-        for (int uid : managersOrAdministrators(step.getApproverUserId())) {
+        warnApprover(doc, rev, step, actorId, "ims.notify.inactiveApprover", "doc-approver-inactive:");
+    }
+
+    /** Tells whoever may replace an approver that this one cannot decide, and why ({@code messageCode}). */
+    private void warnApprover(ImsControlledDocument doc, ImsDocumentRevision rev, ImsDocumentApprovalStep step, int actorId,
+                              String messageCode, String key) {
+        for (int uid : managersOrAdministrators(doc, step.getApproverUserId())) {
             notificationService.notifyUser(uid, NotificationKind.SYSTEM,
-                    messages.get("ims.notify.inactiveApprover.title", doc.getCode(), rev.getRevisionLabel()),
-                    messages.get("ims.notify.inactiveApprover.body", step.getRoleLabel()),
+                    messages.get(messageCode + ".title", doc.getCode(), rev.getRevisionLabel()),
+                    messages.get(messageCode + ".body", step.getRoleLabel()),
                     SUBJECT_TYPE, doc.getId(), "/ims/documents/" + doc.getExternalId(),
-                    "doc-approver-inactive:" + step.getExternalId() + ":" + uid);
+                    key + step.getExternalId() + ":" + uid);
         }
     }
 
@@ -1965,7 +2019,7 @@ public class ImsControlledDocumentService {
         String taskTitle = "نهایی‌سازی و انتشار سند " + doc.getCode() + " (" + rev.getRevisionLabel() + ")";
         String taskDesc = "تمامی مراحل تأیید سند «" + doc.getTitle() + "» تکمیل شد؛ آماده نهایی‌سازی (EFFECTIVE) و درج امضا است.";
 
-        Set<Integer> publishers = findAllImsPublishers();
+        Set<Integer> publishers = findAllImsPublishers(doc);
         for (int uid : publishers) {
             workTaskService.createTask(SUBJECT_TYPE, doc.getId(), doc.getOwnerUnitId(), TASK_KIND_FINALIZE,
                     taskTitle, taskDesc, uid, null, WorkTaskPriority.HIGH, null, link, false, actorId);
@@ -1981,10 +2035,11 @@ public class ImsControlledDocumentService {
 
     private void notifyManagersAndAuthor(ImsControlledDocument doc, ImsDocumentRevision rev,
                                          NotificationKind kind, String title, String body, int actorId) {
-        Set<Integer> recipients = new HashSet<>(findAllImsDocumentManagers());
+        Set<Integer> recipients = new HashSet<>(findAllImsDocumentManagers(doc));
         recipients.add(doc.getCreatedByUserId());
         recipients.add(rev.getCreatedByUserId());
         recipients.remove(actorId);
+        recipients.removeIf(userId -> !isCleared(doc, userId));
         String link = "/ims/documents/" + doc.getExternalId();
         for (int uid : recipients) {
             notificationService.notifyUser(uid, kind, title, body, SUBJECT_TYPE, doc.getId(), link, null);
@@ -2016,9 +2071,12 @@ public class ImsControlledDocumentService {
         return rev;
     }
 
-    private ImsControlledDocument lockDocument(String externalId) {
-        return documentRepository.findForUpdateByExternalId(externalId)
+    /** The document, held for a change to it by somebody cleared for its level - every change begins here (issue 153). */
+    private ImsControlledDocument lockDocument(String externalId, int principalId) {
+        ImsControlledDocument doc = documentRepository.findForUpdateByExternalId(externalId)
                 .orElseThrow(() -> new ResourceNotFoundException("controlled document not found"));
+        requireCleared(doc, principalId);
+        return doc;
     }
 
     // Finalization tasks are keyed by document. A successor can be drafted while the approved

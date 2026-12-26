@@ -5,11 +5,15 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -36,8 +40,14 @@ public class LoginAttempts {
 
     private static final Logger logger = LoggerFactory.getLogger(LoginAttempts.class);
 
-    /** Names remembered before the forgotten ones are cleared out - a bound on a flood of made-up names. */
-    private static final int REMEMBERED = 10_000;
+    /**
+     * Names remembered. Past it the forgotten ones are cleared out, then the oldest that are not locked: a flood of
+     * made-up names takes no more memory than this, and cannot let a locked name go before its time.
+     */
+    static final int REMEMBERED = 10_000;
+
+    /** The longest username an account can have ({@code app_user.username}); a longer name is no account's. */
+    static final int LONGEST_NAME = 150;
 
     /** Addresses kept per name, the latest first - enough to tell one client from a spread of them. */
     static final int ADDRESSES = 5;
@@ -100,7 +110,7 @@ public class LoginAttempts {
                     lock.toMinutes(), maxFailures, key(username), address);
         }
         if (states.size() > REMEMBERED) {
-            forgetExpired(now);
+            makeRoom(now);
         }
         return state.failures() == maxFailures;
     }
@@ -167,9 +177,31 @@ public class LoginAttempts {
         return state.lockedAt(now) || !state.lastFailure().plus(lock).isBefore(now);
     }
 
-    private void forgetExpired(Instant now) {
-        states.entrySet().removeIf(entry -> entry.getValue().lastFailure().plus(lock).isBefore(now)
-                && (entry.getValue().lockedUntil() == null || entry.getValue().lockedUntil().isBefore(now)));
+    /**
+     * Forgets what no longer counts, and then - when that was not enough - the names not locked, the oldest failure
+     * first, down to nine tenths of the bound, so a flood does not sort the names at every attempt. A locked name
+     * stays: five wrong passwords, each hashed, were paid for it, and its lock ends by itself in minutes.
+     */
+    private synchronized void makeRoom(Instant now) {
+        if (states.size() <= REMEMBERED) {
+            return;
+        }
+        states.values().removeIf(entry -> !isCurrent(entry, now));
+        int excess = states.size() - REMEMBERED * 9 / 10;
+        if (states.size() <= REMEMBERED) {
+            return;
+        }
+        states.values().stream()
+                .filter(entry -> !entry.lockedAt(now))
+                .sorted(Comparator.comparing(Entry::lastFailure))
+                .limit(excess)
+                .toList()
+                .forEach(entry -> states.remove(entry.key(), entry));
+    }
+
+    /** Whether no account can have this name, whoever typed it: it is longer than the column. */
+    static boolean isNobodys(String username) {
+        return username != null && username.trim().length() > LONGEST_NAME;
     }
 
     /** The address in front, once, and no more than {@link #ADDRESSES} of them. */
@@ -196,8 +228,20 @@ public class LoginAttempts {
         return typed.length() > SHOWN_NAME ? typed.substring(0, SHOWN_NAME) + "…" : typed;
     }
 
-    /** Names are compared without case, as accounts are. */
+    /**
+     * Names are compared without case, as accounts are. A name longer than any account's is counted by its digest:
+     * the form takes two megabytes of name, and kept as typed a few hundred of them filled the memory (issue 172).
+     */
     static String key(String username) {
-        return username == null ? "" : username.trim().toLowerCase(Locale.ROOT);
+        String name = username == null ? "" : username.trim().toLowerCase(Locale.ROOT);
+        return name.length() <= LONGEST_NAME ? name : "#" + digestOf(name);
+    }
+
+    private static String digestOf(String name) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(name.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is missing from this JVM", e);
+        }
     }
 }

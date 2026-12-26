@@ -108,7 +108,8 @@
                         <p class="form-text" th:text="#{file.upload.targetHint}">به پوشهٔ مقصد بروید و «انتخاب این پوشه» را بزنید.</p>
                     </div>
                     <!-- Private unless ticked: a public file is listed on the public files page. -->
-                    <div th:if="${#strings.equals(pageType, 'create')}" class="form-group md:col-span-2 choice-panel">
+                    <div th:if="${#strings.equals(pageType, 'create')}" class="form-group md:col-span-2 choice-panel"
+                        sec:authorize="hasAuthority('REST_CHANGE_FILE_INFO_STATE') || hasAuthority('ADMIN')">
                         <label class="flex items-center gap-2 text-sm">
                             <input type="checkbox" name="public-file" value="1" id="publicFile"
                                 th:checked="${publicFile}">

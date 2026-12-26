@@ -69,6 +69,9 @@ public class ApiKeyDTO {
     /** A V1 key's: giving people access where it may write (roadmap 13.25); never set on an S3 key. */
     private boolean mayGiveAccess;
 
+    /** A V1 key's: making a file public as it uploads it (issue 152); never set on an S3 key. */
+    private boolean mayPublish;
+
     /**
      * What the key may upload (roadmap 12.7): {@code GLOBAL} to follow the system-wide policy, {@code OWN}
      * for one of its own made of {@code uploadAllowed} and {@code uploadMax} - as a role's. Null when the

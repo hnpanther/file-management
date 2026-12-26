@@ -134,6 +134,36 @@ class LoginAttemptsTest {
     }
 
     @Test
+    @DisplayName("a name longer than any account's is kept as a digest: a megabyte of it takes no more memory than a short one")
+    void aHugeNameIsNotKept() {
+        String huge = "n".repeat(1_000_000);
+        attempts.failed(huge, "10.0.0.1");
+        LoginAttempts.Entry entry = attempts.entryFor(huge);
+        assertThat(entry.key()).hasSizeLessThan(100);
+        assertThat(entry.username()).hasSizeLessThan(200);
+        assertThat(LoginAttempts.isNobodys(huge)).isTrue();
+        assertThat(LoginAttempts.isNobodys("n".repeat(150))).as("the longest an account can have").isFalse();
+        assertThat(LoginAttempts.isNobodys(null)).isFalse();
+    }
+
+    @Test
+    @DisplayName("a flood of made-up names stays within the bound, forgets the oldest first, and lets no locked name go")
+    void aFloodIsBounded() {
+        for (int i = 0; i < 3; i++) {
+            attempts.failed("locked", "10.0.0.1");
+        }
+        attempts.failed("one-failure", "10.0.0.1");
+        clock.advance(Duration.ofSeconds(1));
+        for (int i = 0; i < LoginAttempts.REMEMBERED * 2; i++) {
+            attempts.failed("made-up-" + i, "10.0.0.9");
+        }
+        assertThat(attempts.current()).hasSizeLessThanOrEqualTo(LoginAttempts.REMEMBERED);
+        assertThat(attempts.isLocked("locked")).as("a lock outlives a flood").isTrue();
+        assertThat(attempts.entryFor("one-failure")).as("the oldest count goes first").isNull();
+        assertThat(attempts.entryFor("made-up-" + (LoginAttempts.REMEMBERED * 2 - 1))).isNotNull();
+    }
+
+    @Test
     @DisplayName("a name typed longer than any account's is shown cut short; its lock is still its own")
     void aVeryLongName() {
         String name = "x".repeat(5_000);

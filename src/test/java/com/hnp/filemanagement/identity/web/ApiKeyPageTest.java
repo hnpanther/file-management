@@ -5,6 +5,7 @@ import com.hnp.filemanagement.identity.domain.ApiKey;
 import com.hnp.filemanagement.identity.domain.ApiKeyDTO;
 import com.hnp.filemanagement.identity.domain.ApiKeyKind;
 import com.hnp.filemanagement.identity.domain.PermissionEnum;
+import com.hnp.filemanagement.identity.domain.PermissionGroup;
 import com.hnp.filemanagement.identity.persistence.ApiKeyRepository;
 import com.hnp.filemanagement.folder.persistence.FolderRepository;
 import com.hnp.filemanagement.identity.persistence.UserRepository;
@@ -106,7 +107,7 @@ class ApiKeyPageTest extends DatabaseSupport {
     @DisplayName("the create form offers the same three-state folder control as the role page")
     void theCreateFormRendersTheFolderTree() throws Exception {
         mockMvc.perform(get("/api-keys/create")
-                        .with(user(principal(PermissionEnum.CREATE_API_KEY_PAGE)))
+                        .with(user(principal(PermissionEnum.ADMIN)))
                         .accept(MediaType.TEXT_HTML))
                 .andExpect(status().isOk())
                 .andExpect(content().string(Matchers.containsString("folder-grant-tree")))
@@ -121,7 +122,7 @@ class ApiKeyPageTest extends DatabaseSupport {
                         .param("title", "nightly import")
                         .param("description", "pulls documents every night")
                         .param("folderGrants", rootFolderId + ":READ")
-                        .with(user(principal(PermissionEnum.SAVE_NEW_API_KEY)))
+                        .with(user(principal(PermissionEnum.ADMIN)))
                         .with(csrf())
                         .accept(MediaType.TEXT_HTML))
                 .andExpect(status().isOk())
@@ -150,6 +151,39 @@ class ApiKeyPageTest extends DatabaseSupport {
                 .andExpect(status().isOk());
 
         assertThat(apiKeyRepository.findById(id).orElseThrow().getRevokedAt()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("a key is made, changed, renewed, replaced and switched on by an administrator only; whoever looks after keys stops one (issue 154)")
+    void whoeverLooksAfterKeysOnlyStopsThem() throws Exception {
+        PermissionEnum[] keysAdmin = PermissionGroup.API_KEYS_ADMIN.members().toArray(PermissionEnum[]::new);
+        int id = apiKeyService.create(request("kept"), principalId).id();
+        int burned = apiKeyService.create(request("burned"), principalId).id();
+        apiKeyService.revoke(burned, principalId);
+        long keys = apiKeyRepository.count();
+
+        for (var attempt : List.of(
+                post("/api-keys").param("title", "mine").param("folderGrants", rootFolderId + ":WRITE"),
+                post("/api-keys/{id}", id).param("title", "mine").param("folderGrants", rootFolderId + ":WRITE"),
+                post("/api-keys/{id}/renew", id), post("/api-keys/{id}/reissue", burned), get("/api-keys/create"))) {
+            mockMvc.perform(attempt.with(user(principal(keysAdmin))).with(csrf()).accept(MediaType.TEXT_HTML)).andExpect(status().isForbidden());
+        }
+        assertThat(apiKeyRepository.count()).isEqualTo(keys);
+        assertThat(apiKeyService.getByIdWithGrants(id).getFolderGrants()).isEmpty();
+
+        // Stopped by them, and opened again only by an administrator.
+        mockMvc.perform(post("/api-keys/{id}/revoke", id).param("enabled", "0").with(user(principal(keysAdmin))).with(csrf())).andExpect(status().isOk());
+        assertThat(apiKeyRepository.findById(id).orElseThrow().getEnabled()).isZero();
+        mockMvc.perform(post("/api-keys/{id}/revoke", id).param("enabled", "1").with(user(principal(keysAdmin))).with(csrf())).andExpect(status().isForbidden());
+        assertThat(apiKeyRepository.findById(id).orElseThrow().getEnabled()).isZero();
+        mockMvc.perform(post("/api-keys/{id}/revoke", id).param("enabled", "1").with(user(principal(PermissionEnum.ADMIN))).with(csrf())).andExpect(status().isOk());
+        assertThat(apiKeyRepository.findById(id).orElseThrow().getEnabled()).isOne();
+
+        String list = mockMvc.perform(get("/api-keys").with(user(principal(keysAdmin))).accept(MediaType.TEXT_HTML))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(list).contains("/revoke").doesNotContain("/renew\"").doesNotContain("/reissue\"").doesNotContain("href=\"/api-keys/create\"");
+        assertThat(mockMvc.perform(get("/api-keys/{id}", id).with(user(principal(keysAdmin))).accept(MediaType.TEXT_HTML))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).doesNotContainPattern("btn btn-primary\"[^>]*type=\"submit|type=\"submit\" class=\"btn btn-primary");
     }
 
     // ---------------------------------------------------------------- the credential in use
@@ -228,7 +262,7 @@ class ApiKeyPageTest extends DatabaseSupport {
                         .param("kind", "S3")
                         .param("mayCreateFolders", "true")
                         .param("folderGrants", rootFolderId + ":WRITE")
-                        .with(user(principal(PermissionEnum.SAVE_NEW_API_KEY)))
+                        .with(user(principal(PermissionEnum.ADMIN)))
                         .with(csrf())
                         .accept(MediaType.TEXT_HTML))
                 .andExpect(status().isOk())
@@ -266,7 +300,7 @@ class ApiKeyPageTest extends DatabaseSupport {
                             .param("title", "edited " + id)
                             .param("kind", id == s3Id ? "V1" : "S3")
                             .param("mayCreateFolders", "true")
-                            .with(user(principal(PermissionEnum.SAVE_UPDATED_API_KEY)))
+                            .with(user(principal(PermissionEnum.ADMIN)))
                             .with(csrf())
                             .accept(MediaType.TEXT_HTML))
                     .andExpect(status().isOk());
@@ -312,7 +346,7 @@ class ApiKeyPageTest extends DatabaseSupport {
                         .with(user(principal(PermissionEnum.GET_ALL_API_KEY_PAGE))).with(csrf()).accept(MediaType.TEXT_HTML))
                 .andExpect(status().isForbidden());
         mockMvc.perform(post("/api-keys/{id}/renew", created.id()).param("expiresAt", newDate)
-                        .with(user(principal(PermissionEnum.RENEW_API_KEY))).with(csrf()).accept(MediaType.TEXT_HTML))
+                        .with(user(principal(PermissionEnum.ADMIN))).with(csrf()).accept(MediaType.TEXT_HTML))
                 .andExpect(status().isOk())
                 .andExpect(content().string(Matchers.containsString("کلید تمدید شد")));
 
@@ -331,7 +365,7 @@ class ApiKeyPageTest extends DatabaseSupport {
                 .andExpect(status().isForbidden());
 
         String page = mockMvc.perform(post("/api-keys/{id}/reissue", old.id())
-                        .with(user(principal(PermissionEnum.REISSUE_API_KEY))).with(csrf()).accept(MediaType.TEXT_HTML))
+                        .with(user(principal(PermissionEnum.ADMIN))).with(csrf()).accept(MediaType.TEXT_HTML))
                 .andExpect(status().isOk())
                 .andExpect(content().string(Matchers.containsString("fmk_")))
                 .andReturn().getResponse().getContentAsString();
@@ -346,7 +380,7 @@ class ApiKeyPageTest extends DatabaseSupport {
 
         // A second replacement is refused, and said so on the page.
         mockMvc.perform(post("/api-keys/{id}/reissue", old.id())
-                        .with(user(principal(PermissionEnum.REISSUE_API_KEY))).with(csrf()).accept(MediaType.TEXT_HTML))
+                        .with(user(principal(PermissionEnum.ADMIN))).with(csrf()).accept(MediaType.TEXT_HTML))
                 .andExpect(status().isOk())
                 .andExpect(content().string(Matchers.containsString("پیش‌تر کلید جایگزین ساخته شده است")));
     }

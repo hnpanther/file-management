@@ -157,7 +157,7 @@ class RolePagesTest extends DatabaseSupport {
     }
 
     @Test
-    @DisplayName("each tab needs its permission: the role's for the first two, the upload policy's too for the third")
+    @DisplayName("a role is changed by an administrator only: the role permissions show it and save nothing (issue 154)")
     void eachTabIsGuarded() throws Exception {
         mockMvc.perform(post("/roles/{id}/permissions", roleId).with(user(principal(adminId, PermissionEnum.UPDATE_ROLE_PAGE))).with(csrf()))
                 .andExpect(status().isForbidden());
@@ -168,7 +168,28 @@ class RolePagesTest extends DatabaseSupport {
                 .andExpect(status().isForbidden());
         mockMvc.perform(post("/roles/{id}/upload-policy", roleId).param("uploadPolicyMode", "GLOBAL")
                         .with(user(principal(adminId, PermissionEnum.SAVE_UPDATED_ROLE, PermissionEnum.SAVE_UPLOAD_POLICY))).with(csrf()))
-                .andExpect(redirectedUrl("/roles/" + roleId + "?tab=upload"));
+                .andExpect(status().isForbidden());
+
+        // Everything the group ROLES_ADMIN holds, and still nothing that would let its holder widen a role - their own included.
+        PermissionEnum[] rolesAdmin = PermissionGroup.ROLES_ADMIN.members().toArray(PermissionEnum[]::new);
+        long roles = roleRepository.count();
+        mockMvc.perform(post("/roles/{id}/permissions", roleId).param("permissionIds", String.valueOf(idsOf(List.of(PermissionEnum.GET_ALL_USER_PAGE)).getFirst()))
+                .with(user(principal(adminId, rolesAdmin))).with(csrf())).andExpect(status().isForbidden());
+        mockMvc.perform(post("/roles/{id}/folders", roleId).with(user(principal(adminId, rolesAdmin))).with(csrf())).andExpect(status().isForbidden());
+        mockMvc.perform(post("/roles/{id}/class-grants", roleId).with(user(principal(adminId, rolesAdmin))).with(csrf())).andExpect(status().isForbidden());
+        mockMvc.perform(post("/roles/{id}/copy", adminRoleId).param("newRoleName", "MINE").with(user(principal(adminId, rolesAdmin))).with(csrf()))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/roles").param("roleName", "MINE").with(user(principal(adminId, rolesAdmin))).with(csrf())).andExpect(status().isForbidden());
+        mockMvc.perform(get("/roles/create").with(user(principal(adminId, rolesAdmin)))).andExpect(status().isForbidden());
+        assertThat(roleRepository.count()).isEqualTo(roles);
+
+        String seen = mockMvc.perform(get("/roles/{id}", roleId).with(user(principal(adminId, rolesAdmin))).accept(MediaType.TEXT_HTML))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(seen).contains("id=\"read_only_notice\"").doesNotContain("id=\"fixed_notice\"").doesNotContain("??")
+                .doesNotContain("id=\"save-permissions\"").doesNotContain("id=\"save-folders\"").doesNotContain("copy-role-form")
+                .doesNotContainPattern("name=\"permissionIds\"(?![^>]*disabled)[^>]*>");
+        assertThat(mockMvc.perform(get("/roles").with(user(principal(adminId, rolesAdmin))).accept(MediaType.TEXT_HTML))
+                .andReturn().getResponse().getContentAsString()).doesNotContain("/copy\"").doesNotContain("href=\"/roles/create\"");
     }
 
     // ================================================================ the fixed roles
@@ -213,7 +234,7 @@ class RolePagesTest extends DatabaseSupport {
     @DisplayName("copying from the page opens the new role; a taken name comes back to the page with the reason")
     void copyFromThePage() throws Exception {
         MvcResult copied = mockMvc.perform(post("/roles/{id}/copy", userRoleId).param("newRoleName", "USER_PLUS_" + TestData.nextSequence())
-                        .with(user(principal(adminId, PermissionEnum.COPY_ROLE))).with(csrf()))
+                        .with(user(principal(adminId, PermissionEnum.ADMIN))).with(csrf()))
                 .andExpect(redirectedUrlPattern("/roles/*?tab=permissions"))
                 .andExpect(flash().attribute("valid", true))
                 .andReturn();
@@ -222,11 +243,11 @@ class RolePagesTest extends DatabaseSupport {
         assertThat(permissionNamesOf(copyId)).isEqualTo(FixedRole.USER_PERMISSIONS);
 
         mockMvc.perform(post("/roles/{id}/copy", roleId).param("newRoleName", "user")
-                        .with(user(principal(adminId, PermissionEnum.COPY_ROLE))).with(csrf()))
+                        .with(user(principal(adminId, PermissionEnum.ADMIN))).with(csrf()))
                 .andExpect(redirectedUrl("/roles/" + roleId))
                 .andExpect(flash().attribute("copyMessage", containsString("نقشی با این مشخصات")));
         mockMvc.perform(post("/roles/{id}/copy", roleId).param("newRoleName", " ").param("from", "list")
-                        .with(user(principal(adminId, PermissionEnum.COPY_ROLE))).with(csrf()))
+                        .with(user(principal(adminId, PermissionEnum.ADMIN))).with(csrf()))
                 .andExpect(redirectedUrl("/roles"))
                 .andExpect(flash().attribute("copyMessage", containsString("۱۰۰")));
         mockMvc.perform(post("/roles/{id}/copy", roleId).param("newRoleName", "NOPE")
@@ -250,10 +271,10 @@ class RolePagesTest extends DatabaseSupport {
     @DisplayName("creating a role opens it on the permissions tab")
     void creatingOpensTheRole() throws Exception {
         mockMvc.perform(post("/roles").param("roleName", "NEW_" + TestData.nextSequence())
-                        .with(user(principal(adminId, PermissionEnum.SAVE_NEW_ROLE))).with(csrf()))
+                        .with(user(principal(adminId, PermissionEnum.ADMIN))).with(csrf()))
                 .andExpect(redirectedUrlPattern("/roles/*?tab=permissions"));
         mockMvc.perform(post("/roles").param("roleName", "USER")
-                        .with(user(principal(adminId, PermissionEnum.SAVE_NEW_ROLE))).with(csrf()).accept(MediaType.TEXT_HTML))
+                        .with(user(principal(adminId, PermissionEnum.ADMIN))).with(csrf()).accept(MediaType.TEXT_HTML))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("warning_message")));
     }

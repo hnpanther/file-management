@@ -1,5 +1,7 @@
 package com.hnp.filemanagement.identity.web;
 
+import com.hnp.filemanagement.identity.domain.PermissionEnum;
+import org.springframework.security.access.AccessDeniedException;
 import com.hnp.filemanagement.file.domain.FileHistoryService;
 import com.hnp.filemanagement.file.domain.UploadPolicyService;
 import com.hnp.filemanagement.file.persistence.FileHistoryQuery;
@@ -106,8 +108,8 @@ public class ApiKeyController {
         return "api-key/api-keys.html";
     }
 
-    //CREATE_API_KEY_PAGE
-    @PreAuthorize("hasAuthority('CREATE_API_KEY_PAGE') || hasAuthority('ADMIN')")
+    //CREATE_API_KEY_PAGE - an administrator only (issue 154)
+    @PreAuthorize("hasAuthority('ADMIN')")
     @GetMapping("create")
     public String createApiKeyPage(@AuthenticationPrincipal UserDetailsImpl userDetails,
                                    Model model) {
@@ -118,8 +120,8 @@ public class ApiKeyController {
         return "api-key/save-api-key.html";
     }
 
-    //SAVE_NEW_API_KEY
-    @PreAuthorize("hasAuthority('SAVE_NEW_API_KEY') || hasAuthority('ADMIN')")
+    //SAVE_NEW_API_KEY - an administrator only (issue 154)
+    @PreAuthorize("hasAuthority('ADMIN')")
     @PostMapping
     public String saveNewApiKey(@AuthenticationPrincipal UserDetailsImpl userDetails,
                                 @ModelAttribute("apiKey") @Validated ApiKeyDTO apiKeyDTO,
@@ -161,8 +163,8 @@ public class ApiKeyController {
         return "api-key/save-api-key.html";
     }
 
-    //SAVE_UPDATED_API_KEY
-    @PreAuthorize("hasAuthority('SAVE_UPDATED_API_KEY') || hasAuthority('ADMIN')")
+    //SAVE_UPDATED_API_KEY - an administrator only (issue 154)
+    @PreAuthorize("hasAuthority('ADMIN')")
     @PostMapping("{id}")
     public String saveUpdatedApiKey(@AuthenticationPrincipal UserDetailsImpl userDetails,
                                     @PathVariable("id") int id,
@@ -204,6 +206,10 @@ public class ApiKeyController {
         if (enabled == null) {
             apiKeyService.revoke(id, userDetails.getId());
         } else {
+            // Stopping a key is anybody's who looks after them; what opens one again is an administrator's (issue 154).
+            if ("1".equals(enabled) && !userDetails.holds(PermissionEnum.ADMIN)) {
+                throw new AccessDeniedException("only an administrator switches a key on, id=" + id);
+            }
             apiKeyService.changeEnabled(id, "1".equals(enabled), userDetails.getId());
         }
 
@@ -218,8 +224,8 @@ public class ApiKeyController {
      *
      * @param expiresAt the new last day; empty for no expiry
      */
-    //RENEW_API_KEY
-    @PreAuthorize("hasAuthority('RENEW_API_KEY') || hasAuthority('ADMIN')")
+    //RENEW_API_KEY - an administrator only (issue 154)
+    @PreAuthorize("hasAuthority('ADMIN')")
     @PostMapping("{id}/renew")
     public String renewApiKey(@AuthenticationPrincipal UserDetailsImpl userDetails,
                               @PathVariable("id") int id,
@@ -247,8 +253,8 @@ public class ApiKeyController {
      * A new key, with a new secret, in place of a revoked one (roadmap 9.11): rendered as a key just
      * created is - the one render that carries its secret.
      */
-    //REISSUE_API_KEY
-    @PreAuthorize("hasAuthority('REISSUE_API_KEY') || hasAuthority('ADMIN')")
+    //REISSUE_API_KEY - an administrator only (issue 154)
+    @PreAuthorize("hasAuthority('ADMIN')")
     @PostMapping("{id}/reissue")
     public String reissueApiKey(@AuthenticationPrincipal UserDetailsImpl userDetails,
                                 @PathVariable("id") int id,

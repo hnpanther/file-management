@@ -121,7 +121,7 @@
                 <h3>[[#{ims.ui.revision.check}]]</h3>
                 <p>[[#{ims.ui.revision.check.hint}]]</p>
                 <div sec:authorize="hasAuthority('IMS_DOCUMENT_MANAGE') || hasAuthority('IMS_DOCUMENT_PUBLISH') || hasAuthority('ADMIN')" class="mt-4"
-                     th:attr="data-role-approver=#{ims.ui.approval.role},data-role-final=#{ims.ui.approval.role.final}" x-data="imsStageApproverBuilder()">
+                     th:attr="data-role-approver=#{ims.ui.approval.role},data-role-final=#{ims.ui.approval.role.final},data-document=${doc.externalId()}" x-data="imsStageApproverBuilder()">
                     <div hidden>
                         <span th:each="prior : ${r.previousRoute()}"
                               th:attr="data-prior-stage=${prior.stageNumber()},data-rule=${prior.stageRule()},data-role=${prior.roleLabel()},data-user=${prior.approverUserId()},data-label=${prior.approverName()}"></span>

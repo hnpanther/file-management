@@ -1,8 +1,11 @@
 package com.hnp.filemanagement.shared.web;
 
 import com.hnp.filemanagement.file.domain.UploadSpaceException;
+import com.hnp.filemanagement.archive.ArchiveInterruptedException;
+import com.hnp.filemanagement.archive.TooManyArchivesException;
 import com.hnp.filemanagement.file.domain.FileLockedException;
 import com.hnp.filemanagement.retention.RetainedException;
+import com.hnp.filemanagement.shared.exception.PublishNotAllowedException;
 import com.hnp.filemanagement.shared.exception.BusinessException;
 import com.hnp.filemanagement.shared.exception.DependencyResourceException;
 import com.hnp.filemanagement.shared.exception.DuplicateResourceException;
@@ -86,7 +89,8 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler({ResourceNotFoundException.class, DuplicateResourceException.class,
             DependencyResourceException.class, BusinessException.class, InvalidDataException.class,
-            PreconditionFailedException.class, FileLockedException.class, RetainedException.class})
+            PreconditionFailedException.class, FileLockedException.class, RetainedException.class,
+            PublishNotAllowedException.class, TooManyArchivesException.class})
     public Object domainException(RuntimeException e, @AuthenticationPrincipal UserDetailsImpl principal,
                                   HttpServletRequest request) {
 
@@ -103,6 +107,12 @@ public class GlobalExceptionHandler {
             detail = e.getMessage();
         }
         return respond(request, status, detail, e.getClass().getSimpleName());
+    }
+
+    /** Let through to the server, which cuts the connection: its bytes had begun to go ({@link ArchiveInterruptedException}). */
+    @ExceptionHandler(ArchiveInterruptedException.class)
+    public void archiveInterrupted(ArchiveInterruptedException e) {
+        throw e;
     }
 
     /**

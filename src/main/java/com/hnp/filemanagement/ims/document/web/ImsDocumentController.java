@@ -234,6 +234,8 @@ public class ImsDocumentController {
         }
         var doc = opened.get();
         model.addAttribute("doc", doc);
+        // The person pickers of this page offer whoever is cleared for this document (issue 153).
+        model.addAttribute("clearedFor", doc.externalId());
         var assignments = documentService.openAssignments(externalId, principal.getId());
         model.addAttribute("assignments", assignments.holders());
         model.addAttribute("mayRevise", assignments.mayRevise());

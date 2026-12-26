@@ -39,6 +39,11 @@ public class UserDetailsImpl implements UserDetails {
         return permissions.stream().map(p -> new SimpleGrantedAuthority(p.name())).toList();
     }
 
+    /** Whether this request may do what the permission names, as an endpoint's guard asks: the permission itself, or {@code ADMIN}. */
+    public boolean holds(PermissionEnum permission) {
+        return permissions.contains(permission) || permissions.contains(PermissionEnum.ADMIN);
+    }
+
     @Override
     public String getPassword() {
         return password;

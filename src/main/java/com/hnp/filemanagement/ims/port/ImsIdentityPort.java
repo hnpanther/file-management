@@ -35,7 +35,12 @@ public interface ImsIdentityPort {
     List<UserSummary> listActiveUsers();
 
     /** Searches active users by personnel code, full name, or username (case-insensitive). */
-    List<UserSummary> searchActiveUsers(String query, int limit);
+    default List<UserSummary> searchActiveUsers(String query, int limit) {
+        return searchActiveUsers(query, limit, userId -> true);
+    }
+
+    /** The same, among those {@code among} accepts. */
+    List<UserSummary> searchActiveUsers(String query, int limit, java.util.function.IntPredicate among);
 
     /** Lists active users assigned to the given organizational unit. */
     List<UserSummary> listUsersByOrgUnit(int orgUnitId);

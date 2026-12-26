@@ -16,6 +16,8 @@ import com.hnp.filemanagement.shared.exception.ResourceNotFoundException;
 import com.hnp.filemanagement.folder.persistence.FolderRepository;
 import com.hnp.filemanagement.identity.persistence.PermissionRepository;
 import com.hnp.filemanagement.identity.persistence.RoleRepository;
+import com.hnp.filemanagement.identity.persistence.UserRepository;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -66,6 +68,15 @@ public class RoleService {
     private final UploadPolicyService uploadPolicyService;
     private final FolderGrantTreeService folderGrantTreeService;
     private final RoleClassGrantService roleClassGrantService;
+    private final UserRepository userRepository;
+    private final ApplicationEventPublisher events;
+
+    /**
+     * Permissions were taken from a role: who loses them, and which. A session carries the authorities it signed in
+     * with, so these people's end once the change commits; a permission <b>given</b> ends nobody's, and reaches them
+     * at their next sign-in. An administrator who also holds the role is not among them - they lose nothing by it.
+     */
+    public record RolePermissionsRemoved(int roleId, List<Integer> userIds, Set<PermissionEnum> removed, int actorId) {}
 
     public RoleService(RoleRepository roleRepository,
                        PermissionRepository permissionRepository,
@@ -73,7 +84,9 @@ public class RoleService {
                        ActionHistoryService actionHistoryService,
                        UploadPolicyService uploadPolicyService,
                        FolderGrantTreeService folderGrantTreeService,
-                       RoleClassGrantService roleClassGrantService) {
+                       RoleClassGrantService roleClassGrantService,
+                       UserRepository userRepository,
+                       ApplicationEventPublisher events) {
         this.roleRepository = roleRepository;
         this.permissionRepository = permissionRepository;
         this.folderRepository = folderRepository;
@@ -81,6 +94,8 @@ public class RoleService {
         this.uploadPolicyService = uploadPolicyService;
         this.folderGrantTreeService = folderGrantTreeService;
         this.roleClassGrantService = roleClassGrantService;
+        this.userRepository = userRepository;
+        this.events = events;
     }
 
     /** Creates a role with these permissions, and answers its id. */
@@ -201,7 +216,17 @@ public class RoleService {
         role.getPermissions().stream()
                 .filter(permission -> PermissionGroup.NOT_ASSIGNABLE.contains(permission.getPermissionName()))
                 .forEach(requested::add);
+        Set<PermissionEnum> removed = role.getPermissions().stream()
+                .filter(permission -> !requested.contains(permission))
+                .map(Permission::getPermissionName)
+                .collect(Collectors.toSet());
         role.setPermissions(requested);
+        if (!removed.isEmpty()) {
+            List<Integer> holders = userRepository.findHolderIdsOfRoleWithout(roleId, FixedRole.ADMIN.roleName());
+            if (!holders.isEmpty()) {
+                events.publishEvent(new RolePermissionsRemoved(roleId, holders, removed, principalId));
+            }
+        }
 
         actionHistoryService.saveActionHistory(EntityEnum.PermissionRole, role.getId(), ActionEnum.UPDATE_VALUES,
                 principalId, "UPDATE PERMISSION_ROLE", "UPDATE PERMISSION_ROLE");

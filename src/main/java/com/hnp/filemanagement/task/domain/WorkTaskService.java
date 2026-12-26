@@ -126,18 +126,32 @@ public class WorkTaskService {
     @org.springframework.context.event.EventListener
     @Transactional
     public void retireLostAssignments(com.hnp.filemanagement.identity.domain.UserService.RolesChanged event) {
-        var assigned = taskRepository.openDocumentPools(event.userId());
+        retireLostAssignmentsOf(event.userId(), event.actorId());
+    }
+
+    /** The same when a role lost the permission itself: each holder's pooled document tasks (issue 155). */
+    @org.springframework.context.event.EventListener
+    @Transactional
+    public void retireLostAssignments(com.hnp.filemanagement.identity.domain.RoleService.RolePermissionsRemoved event) {
+        if (event.removed().contains(PermissionEnum.IMS_DOCUMENT_PUBLISH)
+                || event.removed().contains(PermissionEnum.IMS_DOCUMENT_MANAGE)) {
+            event.userIds().forEach(userId -> retireLostAssignmentsOf(userId, event.actorId()));
+        }
+    }
+
+    private void retireLostAssignmentsOf(int userId, int actorId) {
+        var assigned = taskRepository.openDocumentPools(userId);
         var retained = eligibleTasks(assigned);
         for (var task : assigned) {
             if (retained.contains(task)) continue;
-            cancelExternally(task.getId(), "تغییر دسترسی مسئول سند", event.actorId());
+            cancelExternally(task.getId(), "تغییر دسترسی مسئول سند", actorId);
             if ("DOCUMENT_IMS_CHECK".equals(task.getKind())) {
                 notificationService.retirePooledRequests(task.getSubjectType(), task.getSubjectId(),
-                        NotificationKind.DOCUMENT_RETURNED, Set.of(event.userId()));
+                        NotificationKind.DOCUMENT_RETURNED, Set.of(userId));
             }
             notificationService.retirePooledRequests(task.getSubjectType(), task.getSubjectId(),
                     "DOCUMENT_FINALIZE".equals(task.getKind()) ? NotificationKind.DOCUMENT_APPROVED
-                            : NotificationKind.DOCUMENT_REVIEW_REQUESTED, Set.of(event.userId()));
+                            : NotificationKind.DOCUMENT_REVIEW_REQUESTED, Set.of(userId));
         }
     }
 

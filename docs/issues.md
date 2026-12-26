@@ -1719,7 +1719,8 @@ either, which locks an installation out of its own role and settings pages.
 > so the profile page's switches say why. The role page warns on the three groups whose holders
 > can still widen what a role reaches - `USERS_ADMIN`, `ROLES_ADMIN` (any permission and folder to
 > any role, their own included) and `API_KEYS_ADMIN` (a key may be given any folder): those are
-> trust decisions, not bugs. `AdministratorAccountTest`, `UserEnablingTest`.
+> trust decisions, not bugs. `AdministratorAccountTest`, `UserEnablingTest`. *(The last two are no longer so: roles and
+> keys are changed by administrators only since [issue 154](#154-non-admin-holders-of-roles_admin-or-api_keys_admin-can-escalate-to-full-permissions-and-root-write-access--s1-owasp-a01).)*
 
 ### 92. A user form wrote the password it carried to the log — **S1**
 
@@ -2266,7 +2267,7 @@ parts to the server's disk until the upload expired - bounded by the upload cap,
   is masked in every logged path; no password, key or token is logged); **no dead code, no `TODO`,
   no swallowed exception, no `System.out`**; every page size from a URL is clamped (`PageRequests`).
 * **Kept as decisions, not defects**: `USERS_ADMIN`, `ROLES_ADMIN` and `API_KEYS_ADMIN` can widen
-  what a role or a key reaches (issue 91); the largest classes (`FileService`, 1,057 lines, much of
+  what a role or a key reaches (issue 91; the last two decided otherwise since, issue 154); the largest classes (`FileService`, 1,057 lines, much of
   it explanation) are cohesive and left whole - splitting them is a refactor with risk and no
   defect behind it.
 
@@ -2701,6 +2702,12 @@ Fix:
   while keeping `DEFAULT FALSE` for all newly created keys so APEX continues uninterrupted on
   upgrade and administrators can untick non-publishing keys in `/api-keys`.
 
+> **Fixed** (2026-12-26, not released) as proposed. The web form asks `REST_CHANGE_FILE_INFO_STATE`, and hides the box without it; v1 asks
+> `API_PUBLISH_FILE`, which a key holds when `api_key.may_publish` is on. `V3.42` switches it on for every `V1` key there was, revoked ones
+> included, so APEX and every other client go on unchanged; a new key starts without it, and a replacement takes what the old key had.
+> The refusal is a `403` that says why (`PublishNotAllowedException`), and nothing is stored. `UploadVisibilityTest`,
+> `MigrationTest.keysAlreadyThereMayPublish`, `ApiKeyPageTest`.
+
 ### 153. IMS confidentiality clearance can be bypassed by coordinators/publishers and leaks metadata via pooled inbox tasks — **S1** *(OWASP A01, A04)*
 
 In `ims/document/domain/ImsControlledDocumentService.java`:
@@ -2729,6 +2736,12 @@ Fix: enforce `scopeService.requireRead(..., doc.getConfidentiality(), ...)` /
 `decideApprovalStep`/`updateDraftRevisionInternal`, and filter pooled task/notification recipients
 and inbox queries by `hasConfidentialityClearance`.
 
+> **Fixed** (2026-12-26, not released). *The severity was S2 rather than S1*: the roles as shipped give coordinators both clearances, so it took a role made by
+> hand to be open. Decided by the owner: naming somebody an approver is not a clearance. Whoever is not cleared for the document is not offered
+> in the pickers and is refused as an approver or a draft's new author; reads, decides, coordinates and publishes nothing of it; and gets
+> neither a task nor a notification about it ([ims.md](ims.md#3-access-control--organizational-unit-visibility), with the SQL that lists the reviews in progress this would
+> stop). `ImsClearanceTest`.
+
 ### 154. Non-`ADMIN` holders of `ROLES_ADMIN` or `API_KEYS_ADMIN` can escalate to full permissions and `ROOT` write access — **S1** *(OWASP A01)*
 
 `RoleService` (`identity/domain/RoleService.java`, lines 77-130, 182-200, 255-275) blocks editing
@@ -2743,6 +2756,11 @@ Fix: restrict `ROLES_ADMIN` and `API_KEYS_ADMIN` mutations to holders of `ADMIN`
 `UserService.requireAdministratorFor`, username changes, and signature administration, avoiding
 fragile cross-feature subset checks across roles, folder grants, class grants, and upload policies).
 
+> **Fixed** (2026-12-26, not released), decided by the owner on 2026-12-25 - until then this was recorded as a decision, not a defect (issue 91, and "Kept as
+> decisions" above). Making and changing roles, their grants, class grants and upload policy, and making, changing, renewing, reissuing and
+> switching on API keys ask for `ADMIN`. Whoever holds the pages' own permissions sees them read-only; switching a key off and revoking it
+> stay with `REVOKE_API_KEY`, since they only take away. `RolePagesTest`, `ApiKeyPageTest`, `FolderClassPagesTest`, `UploadPolicyPageTest`.
+
 ### 155. Editing a role's permissions leaves revoked authorities active in live sessions — **S1** *(OWASP A01, A07)*
 
 `UserService.updateUserRoles` publishes `RolesChanged`, which `ActiveUserSessions.expireAfterRoleChange`
@@ -2753,6 +2771,9 @@ no event, so signed-in holders of that role keep revoked permissions in their se
 
 Fix: publish a role-permissions-changed event in `RoleService.updatePermissionsOfRole` and expire
 active sessions for every user holding that role in `ActiveUserSessions`.
+
+> **Fixed** (2026-12-26, not released): `RoleService.RolePermissionsRemoved`, on which `ActiveUserSessions` ends, after the commit, the sessions of whoever held the role -
+> not an administrator's, who loses nothing. A permission *added* ends nobody's session. `RolePermissionSessionsTest`.
 
 ### 156. S3 pre-signed downloads lack `CSP` and `Content-Disposition: attachment`, and custom content kinds allow browser-active MIME types — **S2** *(OWASP A03, A05)*
 
@@ -2790,6 +2811,9 @@ Fix: default `webhooks.enabled=false` and `allowed-hosts=` (empty); bound respon
 (and restrict ports unless explicitly allow-listed); enforce folder read checks in
 `FolderWebhookService.toggleRuleEnabled` and `deleteRule`.
 
+> **Read again on 2026-12-25**: an SSRF is unlikely as it stands, since the hosts a webhook may call are a closed list (`allowed-hosts`), which the
+> entry does not weigh. What is real: the response read without a bound (3) and the missing folder checks (4). Open.
+
 ### 158. IMS form templates allow `ownerUnitId == null` write-scope bypass and `createUnit` accepts `IMS_COORDINATE` — **S2** *(OWASP A01)*
 
 `ImsScopeService.canWrite` (`ims/core/domain/ImsScopeService.java`, lines 71-82) returns `true`
@@ -2806,6 +2830,9 @@ Fix: require `ownerUnitId != null` for non-`ADMIN` users in `ImsFormTemplateServ
 require `ADMIN` (or explicit `IMS_COORDINATE`) in `ImsScopeService.canWrite` for `null` units, and
 annotate `ImsSettingsController.createUnit` with
 `@PreAuthorize("hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')")`.
+
+> **Read again on 2026-12-25**: half of it is no defect. Creating a unit with `IMS_COORDINATE` is documented and meant
+> ([ims.md](ims.md), "Cross-unit scope and creation of units"). The template without a unit is real. Open.
 
 ### 159. `DocxTemplateEngine` does not filter external OOXML relationships, VBA macros, or duplicate ZIP entries — **S2** *(OWASP A08)*
 
@@ -2830,6 +2857,9 @@ prefixes only values whose first character is `=`, `+`, or `@`. Values starting 
 
 Fix: guard any cell (including headers) starting with `=`, `+`, `-`, `@`, `\t`, `\r`, `\n`, or whose
 first non-whitespace character is `=`, `+`, `-`, `@`.
+
+> **Read again on 2026-12-25**: Excel does not run a text cell of an `.xlsx` as a formula, whatever it begins with; the risk is only in a sheet
+> saved again as CSV and opened from there. S3 rather than S2. Open.
 
 ### 161. Deployment and transport defaults weaken production hardening — **S2** *(OWASP A05, A07)*
 
@@ -2905,6 +2935,12 @@ neither `@Version` nor `@DynamicUpdate`. Because Hibernate emits a full-row `UPD
 Fix: acquire `lockAndReadFolderPath` (`FOR UPDATE OF fi`) at the start of every mutating `FileInfo`
 operation (and add `@Version` + `@DynamicUpdate` on `FileInfo`).
 
+> **Fixed** (2026-12-26, not released). *S2 rather than S1*: with the steps arranged by hand a deleted file came back from the bin and a check-out was wiped, as
+> described; in forty races left to themselves no version was doubled. Every change to a file - its description, state, folder, metadata, a new
+> version, by the web, v1, S3 and the drive - holds the file's row first (`FileInfoRepository.lockForChange`, `FOR NO KEY UPDATE`) and reads the
+> file after it; and `FileInfo` and `FileDetails` write only the columns that changed (`@DynamicUpdate`). No `@Version`: with the row held there
+> is nothing left for it to catch. `FileChangeConcurrencyTest`.
+
 ### 164. `StorageSweeper` can permanently delete bytes of a slow live upload — **S1** *(OWASP A08)*
 
 `StorageWriter.write` (`storage/StorageWriter.java`, lines 56-75) commits a `file_storage_write`
@@ -2917,6 +2953,9 @@ commits, the database permanently references deleted bytes.
 
 Fix: track active in-flight storage keys (in-JVM active set + periodic lease/heartbeat column on
 `file_storage_write`) so `StorageSweeper` never deletes a key whose writer is still alive.
+
+> **Read again on 2026-12-25**: it takes an upload whose *bytes to the store* take longer than `unfinished-after-minutes` (60) - not one a slow client
+> sends, which is received before the note is written. S2 rather than S1. Open.
 
 ### 165. `StorageWriter` drops journal notes on ambiguous storage timeouts, and `FilesystemBlobStore.put` is non-atomic — **S2**
 
@@ -2966,6 +3005,13 @@ Fix: call `tagMirrorService.retagFilesUnder(home)` in `renameHomeOf`; acquire
 `folderClassLock.exclusive()` in `rename` and `renameHomeOf`; refresh `Folder` and check
 `!Bin.holds(folder)` after locking in `makeTemplate`; acquire `folderClassLock.shared()` in
 `FileService.createNewFileInternal` and `moveFile`.
+
+> **Fixed** (2026-12-26, not released), all four. The files of a renamed personal folder are tagged again; a rename that changes a name holds `FolderClassLock`
+> exclusively and reads the folder after it (a new label alone waits for nobody); the rules applied read the folder under the lock and refuse
+> one in the bin. (4) is not that lock but the target folder's own row, held once the bytes are written: a delete of the folder does not wait for
+> a large upload, and an upload that finds it gone is refused, its bytes removed. `FileChangeConcurrencyTest`.
+>
+> *Files whose owner was renamed before this keep the old tag until their next move or rename*: nothing goes back over them.
 
 ### 168. `ON DELETE CASCADE` on `retention_rule.folder_id` can strip retention from binned files — **S2**
 
@@ -3029,6 +3075,14 @@ Fix: decouple storage I/O and POI generation from DB transactions — write jour
 out of `FileService`'s read-only transaction; and run POI `.docx` rendering before acquiring row
 locks/transactions in IMS.
 
+> **The deadlock of (1) is fixed** (2026-12-26, not released); the rest is open. It was reproduced first: with a pool of six, 3 of 6 uploads at once
+> failed, and 19 of 24. The notes are now written on up to four connections of their own (`JournalConnections`), so an upload takes one connection
+> of the pool, never a second. `UploadsAtOnceTest`.
+>
+> **Still so**: an upload holds that one connection while its bytes go to the store ([issue 110](#110-an-upload-holds-a-database-connection-while-its-bytes-go-to-the-store--s3)),
+> so more uploads at once than the pool has connections (20) make the others wait - for each other, not for ever; and (2) and (3) are as
+> described. Moving the bytes out of the transaction is a change to every way in, to be done by itself.
+
 ### 171. Fourteen `@Scheduled` jobs share Spring Boot's single default scheduler thread — **S2**
 
 `SchedulingConfig` (`shared/config/SchedulingConfig.java`, lines 14-18) enables scheduling without
@@ -3042,6 +3096,9 @@ and 15-minute jobs behind them.
 Fix: set `spring.task.scheduling.pool.size=4` (or configure a dedicated `ThreadPoolTaskScheduler`)
 and isolate long-running nightly batch jobs from short-interval sweepers.
 
+> **Fixed** (2026-12-26, not released): `spring.task.scheduling.pool.size=4` (`FILEMANAGEMENT_SCHEDULER_THREADS`). A job never runs beside itself; beside each other they do
+> what they always could beside a request.
+
 ### 172. Unauthenticated memory exhaustion and O(N²) CPU burn in `LoginAttempts` — **S1** *(OWASP A04, A07)*
 
 `LoginAttempts.failed` (`identity/security/LoginAttempts.java`, lines 67, 86-106) inserts an entry
@@ -3053,6 +3110,12 @@ every subsequent failed login (O(N²) CPU).
 
 Fix: enforce a hard upper bound (bounded LRU / Caffeine cache) with periodic sweep throttling and
 per-IP rate limiting.
+
+> **Fixed** (2026-12-26, not released). At most 10,000 names are remembered: past that the ones that no longer count go, then the oldest not locked - in one pass
+> for a tenth of them, not at each attempt. A name longer than any account's (150) is refused without asking the database or the directory, and
+> kept by its digest. `LoginAttemptsTest`, `LoginLockoutTest`.
+>
+> No limit by address was added: behind the proxy one address can be a whole office.
 
 ### 173. Missing database indexes in `V3.37` and `V3.40` — **S2**
 
@@ -3127,3 +3190,15 @@ inbox; file command vs. query; per-report query services); promote `OrgUnit` to 
 host port) and add automated architecture boundary checks across all features; route controllers
 through services and return DTOs from `S3ObjectService`; evaluate virtual threads and background job
 execution for large user Excel imports.
+
+---
+
+## Found while exporting folders as ZIP (2026-12-26)
+
+### 176. The downloads report leaves out the network drive — **S3**
+
+`ReportService.CHANNELS` (`report/ReportService.java`) is a list written by hand, and `DAV` - the channel `WebDavService` records - was never added
+to it: downloads over the drive are in the downloads log and not in the report's counts by channel. (`ARCHIVE`, the channel of the ZIP, was added
+with it.)
+
+Fix: read the channels from `DownloadChannel`, with the label of each in `messages.properties`, and a test that every one has it.

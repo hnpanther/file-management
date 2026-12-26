@@ -260,7 +260,13 @@ public class FolderClassAssignment {
                 folderId, run.classified, run.foldersToComplete);
         for (int id : run.toComplete) {
             try {
-                int made = transactions.execute(status -> folderService.makeTemplate(requireFolder(id), principalId));
+                int made = transactions.execute(status -> {
+                    // The lock before the folder is read: one moved or reclassed meanwhile is seen as it is now.
+                    folderClassLock.shared();
+                    Folder folder = requireFolder(id);
+                    FolderAccessService.requireOutsideBin(folder);
+                    return folderService.makeTemplate(folder, principalId);
+                });
                 run.completed(made);
             } catch (RuntimeException e) {
                 logger.warn("folder classes: the template of folder id={} not made: {}", id, e.getClass().getSimpleName());

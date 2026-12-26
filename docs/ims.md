@@ -66,6 +66,40 @@ IMS enforces **two-tier authorization**:
 | `IMS_ADMIN` | `IMS_SETTINGS_MANAGE` | No | Manage assignments, supervisors, grants and unit status. |
 | `IMS_COORDINATION` | `IMS_COORDINATE` | No | Cross-unit scope and creation of units. Confidentiality clearance is still checked. |
 
+**Confidentiality is asked of everybody** (issue 153). Being assigned as an approver, being a coordinator or a publisher,
+or belonging to the unit says which documents are a person's to handle; none of them is a clearance. For a
+`CONFIDENTIAL` or `HIGHLY_CONFIDENTIAL` document whoever lacks `IMS_READ_CONFIDENTIAL` / `IMS_READ_HIGHLY_CONFIDENTIAL`:
+
+* is not offered in the pickers of the document's page, and is refused as an approver or as a draft's new author;
+* cannot open, download, coordinate, decide or publish it, and does not see it in the inbox or its Excel export;
+* gets no task and no notification about it. When no manager is cleared for a document, the administrators are told.
+
+An approver whose clearance is taken away while a review waits for them can no longer decide; a coordinator replaces them
+on the document's page (or an administrator gives the clearance back). When a later stage reaches such an approver, the
+managers are notified. The fixed `IMS_MANAGER` role holds both clearances.
+
+Before upgrading an installation that has reviews in progress, list the approvals that would stop. Give each person the
+clearance, or replace them:
+
+```sql
+-- Approvals in progress whose approver is not cleared for the document's level (issue 153)
+SELECT d.code, d.confidentiality, r.revision_label, s.status, s.role_label, u.username
+FROM ims_document_approval_step s
+JOIN ims_document_revision r ON r.id = s.revision_id AND r.review_cycle = s.review_cycle AND r.status = 'IN_REVIEW'
+JOIN ims_controlled_document d ON d.id = r.document_id AND d.confidentiality <> 'ORDINARY'
+JOIN app_user u ON u.id = s.approver_user_id
+WHERE s.status IN ('PENDING', 'WAITING')
+  AND NOT EXISTS (
+    SELECT 1 FROM user_role ur
+    JOIN role ro ON ro.id = ur.role_id
+    LEFT JOIN permission_role rp ON rp.role_id = ro.id
+    LEFT JOIN permission p ON p.id = rp.permission_id
+    WHERE ur.user_id = u.id
+      AND (upper(ro.role_name) = 'ADMIN'
+           OR p.permission_name = 'IMS_READ_' || d.confidentiality))
+ORDER BY d.code, s.stage_number, u.username;
+```
+
 The fixed **IMS_MANAGER** role combines core, document control and coordination.
 It can register units. It cannot change memberships or role grants, administer signatures, edit another author's draft
 or decide a review assigned to someone else. A normal author submits a draft with automatic
@@ -184,7 +218,7 @@ DRAFT ──▶ PENDING_IMS_CHECK ──▶ IN_REVIEW (Stage 1 ──▶ Stage 2
 * The approver needs only the inbox page to decide, and the author of a draft only `IMS_DOCUMENT_SUBMIT_DRAFT` to open it.
 * The configured IMS root and all descendants are read-only through the ordinary DMS, including for administrators. Use the IMS upload and revision workflows. Moving or deleting an ancestor of the protected tree is also blocked.
 * Approved document filters list the member’s unit and units covered by role grants. The registration picker uses membership and write grants. The confidentiality check still applies. The document manager’s register is separate from the approved library.
-* An assigned approver can open the assigned revision from the inbox without a unit grant. Reassignment, skipping or returning to draft ends this exception. The inbox shows up to 100 personal review, return, handoff and publication actions. Links require current access.
+* An assigned approver can open the assigned revision from the inbox without a unit grant - not without the clearance its confidentiality asks for (issue 153). Reassignment, skipping or returning to draft ends this exception. The inbox shows up to 100 personal review, return, handoff and publication actions. Links require current access.
 * Pooled review and publication exclude administrators, including dual-role administrators. Explicitly assigned reviewers and authors still get their own work. V3.32 retires ineligible open pooled tasks and links to skipped, removed and replaced reviews. User role changes retire obsolete pooled assignments and expire existing sessions after commit.
 * A decision in an ANY stage retires peer requests and notifications in the same transaction. Returning a document for correction preserves the last route as editable defaults on resubmission, including skipped peers and later stages. Changing the draft upload replaces its private file at version one and retains the revision label. Shared sources remain protected.
 * Opening a record marks its linked notifications read for the viewer. The document shows the current task holders. Only the author with an open correction task sees the return banner. The event history retains the reason.
