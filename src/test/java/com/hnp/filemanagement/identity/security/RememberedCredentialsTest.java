@@ -34,6 +34,7 @@ class RememberedCredentialsTest {
     private final UserService users = mock(UserService.class);
     private final LoginAttempts attempts = mock(LoginAttempts.class);
     private RememberedCredentials underTest;
+    private boolean codeAsked;
 
     @BeforeEach
     void setUp() {
@@ -42,7 +43,7 @@ class RememberedCredentialsTest {
             @Override public Clock withZone(ZoneId zone) { return this; }
             @Override public Instant instant() { return now.get(); }
         };
-        underTest = new RememberedCredentials(delegate, users, attempts, clock);
+        underTest = new RememberedCredentials(delegate, users, attempts, clock, account -> codeAsked);
         when(delegate.authenticate(any())).thenAnswer(call -> {
             Authentication asked = call.getArgument(0);
             if (!"right".equals(asked.getCredentials())) {

@@ -43,6 +43,14 @@ public interface UserRepository extends JpaRepository<User, Integer> {
 
     boolean existsByPhoneNumber(String phoneNumber);
 
+    /** Whether the address is taken - without case, as {@code uq_user_email} has it. */
+    boolean existsByEmailIgnoreCase(String email);
+
+    boolean existsByEmailIgnoreCaseAndIdNot(String email, Integer id);
+
+    /** How many accounts are asked for a one-time code (roadmap 13.23). */
+    long countByOtpEnabledTrueAndEnabled(int enabled);
+
     // The same four, leaving one account out: what an edit asks, since the account being edited
     // holds its own values and must not count as the duplicate of itself (issue 88).
 

@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl"
+      xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:th="http://www.thymeleaf.org">
+<head>
+    <th:block th:replace="~{fragments.html :: head-assets}"></th:block>
+    <title th:text="#{login.pageTitle(#{app.name})}">ورود | سامانه مدیریت اسناد</title>
+</head>
+<!-- The second step of signing in (roadmap 13.23): OneTimeCodeController; the code is posted to the security chain. -->
+<body class="auth-page">
+<main class="auth-shell">
+    <section class="auth-form-panel" aria-labelledby="code-title">
+        <div class="auth-form-inner">
+            <div class="auth-form-heading">
+                <span class="auth-eyebrow" th:text="#{login.eyebrow}">ورود کاربران</span>
+                <h1 id="code-title" class="auth-title" th:text="#{login.code.title}">کد ورود ارسال شد</h1>
+                <p class="auth-subtitle" id="code-destination">
+                    <span th:text="#{login.code.subtitle}">کد ۶ رقمی را وارد کنید.</span>
+                    <bdi th:if="${destination.phone() != null}" class="technical" dir="ltr" th:text="${destination.phone()}"></bdi>
+                    <span th:if="${destination.phone() != null and destination.email() != null}">·</span>
+                    <bdi th:if="${destination.email() != null}" class="technical" dir="ltr" th:text="${destination.email()}"></bdi>
+                </p>
+            </div>
+
+            <div th:if="${param.wrong != null}" class="alert alert-danger" role="alert" id="code-wrong" th:text="#{login.code.wrong}">کد درست نیست.</div>
+            <div th:if="${param.gone != null}" class="alert alert-warning" role="alert" id="code-gone" th:text="#{login.code.gone}">این کد دیگر معتبر نیست.</div>
+            <div th:if="${param.notSent != null}" class="alert alert-danger" role="alert" id="code-not-sent" th:text="#{login.codeNotSent}">ارسال کد ممکن نشد.</div>
+            <div th:if="${param.tooMany != null}" class="alert alert-warning" role="alert" id="code-too-many" th:text="#{login.codeTooMany}">کدهای زیادی خواسته شده است.</div>
+            <div th:if="${param.resent != null}" class="alert alert-success" role="status" id="code-resent" th:text="#{login.code.resent}">کد جدید ارسال شد.</div>
+            <div th:if="${param.already != null}" class="alert alert-info" role="status" id="code-already" th:text="#{login.code.already}">کدی که لحظاتی پیش فرستاده شد هنوز معتبر است.</div>
+
+            <form id="code-form" class="auth-form" th:action="@{/login/code}" method="post">
+                <div class="form-group">
+                    <label for="code" th:text="#{login.code.field}">کد ورود</label>
+                    <input type="text" name="code" id="code" class="form-control technical" dir="ltr" inputmode="numeric"
+                           autocomplete="one-time-code" maxlength="12" autofocus required>
+                </div>
+                <button type="submit" class="btn btn-primary" th:text="#{login.submit}">ورود</button>
+            </form>
+
+            <div class="flex flex-wrap items-center justify-between gap-2 mt-4">
+                <form th:action="@{/login/code/resend}" method="post" id="resend-form">
+                    <button type="submit" class="btn btn-outline-secondary btn-sm" id="resend"
+                            th:data-wait="${destination.resendAfterSeconds()}">
+                        <span th:text="#{login.code.resend}">ارسال دوبارهٔ کد</span>
+                        <bdi class="technical" id="resend-wait"></bdi>
+                    </button>
+                </form>
+                <a th:href="@{/login}" class="btn btn-sm btn-secondary" th:text="#{login.code.back}">بازگشت به ورود</a>
+            </div>
+        </div>
+    </section>
+
+    <aside class="auth-intro" th:aria-label="#{login.intro.aria}">
+        <div class="auth-brand">
+            <span class="brand-mark" aria-hidden="true"><i class="bi bi-folder-fill"></i></span>
+            <div>
+                <strong th:text="#{app.name}">سامانه مدیریت اسناد</strong>
+                <div th:text="#{login.intro.subtitle}">فضای داخلی نگهداری و دسترسی به فایل‌ها</div>
+            </div>
+        </div>
+    </aside>
+</main>
+<th:block th:replace="~{fragments.html :: scripts}"></th:block>
+<script th:nonce="${cspNonce}">
+    // The button waits as long as the server would refuse another code; without this script the server says so.
+    (function () {
+        const button = document.getElementById("resend");
+        const shown = document.getElementById("resend-wait");
+        let left = Number(button.dataset.wait);
+        function tick() {
+            button.disabled = left > 0;
+            shown.textContent = left > 0 ? "(" + left + ")" : "";
+            if (left > 0) {
+                left -= 1;
+                window.setTimeout(tick, 1000);
+            }
+        }
+        tick();
+    })();
+</script>
+</body>
+</html>

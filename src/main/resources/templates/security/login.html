@@ -26,6 +26,15 @@
             <div th:if="${param.error != null}" class="alert alert-danger" role="alert" id="login-error" th:text="#{login.error}">
                 نام کاربری یا رمز عبور صحیح نیست.
             </div>
+            <div th:if="${param.codeNotSent != null}" class="alert alert-danger" role="alert" id="login-code-not-sent" th:text="#{login.codeNotSent}">
+                ارسال کد ورود ممکن نشد.
+            </div>
+            <div th:if="${param.codeTooMany != null}" class="alert alert-warning" role="alert" id="login-code-too-many" th:text="#{login.codeTooMany}">
+                کدهای زیادی خواسته شده است.
+            </div>
+            <div th:if="${param.codeAgain != null}" class="alert alert-warning" role="alert" id="login-code-again" th:text="#{login.codeAgain}">
+                زمان وارد کردن کد گذشته است؛ دوباره وارد شوید.
+            </div>
             <div th:if="${param.logout != null}" class="alert alert-success" role="status" id="login-logout" th:text="#{login.loggedOut}">
                 با موفقیت از سامانه خارج شدید.
             </div>

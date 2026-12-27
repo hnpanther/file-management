@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.content;
 
+import com.hnp.filemanagement.form.MetadataRange;
 import java.time.Instant;
 import java.util.List;
 
@@ -20,12 +21,15 @@ import java.util.List;
  * @param until          uploaded before, or null
  * @param allVersions    every version of a file, or its latest only (every format of it)
  * @param sort           the order of the results
+ * @param metadataRanges       keys of the file's own document, each within its range - or empty
+ * @param folderMetadataRanges keys of the folder above, the one that holds {@code folderMetadata} - or empty
  */
 public record SearchCriteria(ContentQuery text, String nameKey, String folderPath, List<List<String>> metadata,
                              List<List<String>> folderMetadata, List<String> askedKeys, List<String> extensions,
                              Instant from, Instant until, boolean allVersions, Sort sort,
                              String uploaderPattern, Long minSizeBytes, Long maxSizeBytes,
-                             Visibility visibility, TextSource source) {
+                             Visibility visibility, TextSource source,
+                             List<MetadataRange> metadataRanges, List<MetadataRange> folderMetadataRanges) {
 
     /** The order of the results. */
     public enum Sort {
@@ -63,6 +67,8 @@ public record SearchCriteria(ContentQuery text, String nameKey, String folderPat
         sort = sort == null ? Sort.RELEVANCE : sort;
         visibility = visibility == null ? Visibility.ANY : visibility;
         source = source == null ? TextSource.ANY : source;
+        metadataRanges = metadataRanges == null ? List.of() : List.copyOf(metadataRanges);
+        folderMetadataRanges = folderMetadataRanges == null ? List.of() : List.copyOf(folderMetadataRanges);
     }
 
     /** Compatibility constructor for searches without uploader, size, visibility or source filters. */
@@ -70,7 +76,7 @@ public record SearchCriteria(ContentQuery text, String nameKey, String folderPat
                           List<List<String>> folderMetadata, List<String> askedKeys, List<String> extensions,
                           Instant from, Instant until, boolean allVersions, Sort sort) {
         this(text, nameKey, folderPath, metadata, folderMetadata, askedKeys, extensions, from, until, allVersions,
-                sort, null, null, null, Visibility.ANY, TextSource.ANY);
+                sort, null, null, null, Visibility.ANY, TextSource.ANY, List.of(), List.of());
     }
 
     /** Words only, in every folder, the latest versions - the search of 2.15.0. */
@@ -82,7 +88,8 @@ public record SearchCriteria(ContentQuery text, String nameKey, String folderPat
     /** The same search for other words. */
     SearchCriteria withText(ContentQuery other) {
         return new SearchCriteria(other, nameKey, folderPath, metadata, folderMetadata, askedKeys, extensions, from, until,
-                allVersions, sort, uploaderPattern, minSizeBytes, maxSizeBytes, visibility, source);
+                allVersions, sort, uploaderPattern, minSizeBytes, maxSizeBytes, visibility, source, metadataRanges,
+                folderMetadataRanges);
     }
 
     public boolean hasText() {
@@ -94,7 +101,8 @@ public record SearchCriteria(ContentQuery text, String nameKey, String folderPat
         return nameKey != null || folderPath != null || !metadata.isEmpty() || !folderMetadata.isEmpty()
                 || !extensions.isEmpty() || from != null || until != null
                 || uploaderPattern != null || minSizeBytes != null || maxSizeBytes != null
-                || visibility != Visibility.ANY || source != TextSource.ANY;
+                || visibility != Visibility.ANY || source != TextSource.ANY
+                || !metadataRanges.isEmpty() || !folderMetadataRanges.isEmpty();
     }
 
     /** Whether anything at all is asked. */
@@ -106,7 +114,8 @@ public record SearchCriteria(ContentQuery text, String nameKey, String folderPat
     public String toString() {
         // Never the words, the name, the uploader or the documents - any may be personal.
         return "SearchCriteria[text=" + hasText() + ", name=" + (nameKey != null) + ", folder=" + (folderPath != null)
-                + ", metadata=" + metadata.size() + ", folderMetadata=" + folderMetadata.size() + ", kinds="
+                + ", metadata=" + metadata.size() + ", folderMetadata=" + folderMetadata.size() + ", ranges="
+                + (metadataRanges.size() + folderMetadataRanges.size()) + ", kinds="
                 + extensions.size() + ", dates=" + (from != null || until != null) + ", uploader=" + (uploaderPattern != null)
                 + ", size=" + (minSizeBytes != null || maxSizeBytes != null) + ", visibility=" + visibility
                 + ", source=" + source + ", allVersions=" + allVersions + ", sort=" + sort + "]";

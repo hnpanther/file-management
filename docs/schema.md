@@ -112,7 +112,7 @@ written by Hibernate in the JVM's zone; `created_by` / `updated_by` are foreign 
 the magic-number columns described in [arch.md](arch.md#magic-number-columns).
 
 <!-- generated from information_schema by SchemaDocumentationTest: do not edit below this line -->
-_As of migration `V3.42`. Types and defaults are PostgreSQL's own; every table is in the `public` schema of a `UTF8` database with ICU's root collation ([deployment.md](deployment.md#creating-the-database-and-its-account))._
+_As of migration `V3.44`. Types and defaults are PostgreSQL's own; every table is in the `public` schema of a `UTF8` database with ICU's root collation ([deployment.md](deployment.md#creating-the-database-and-its-account))._
 
 ### `access_review`
 
@@ -278,6 +278,7 @@ _As of migration `V3.42`. Types and defaults are PostgreSQL's own; every table i
 | `password_changed_at` | `timestamptz(0)` | yes |  |  |
 | `must_change_password` | `boolean` | no | `false` |  |
 | `org_unit_id` | `integer` | yes |  |  |
+| `otp_enabled` | `boolean` | no | `false` |  |
 
 * **primary key** `id`
 * **unique** `uq_user_email` (`upper(email)`)
@@ -522,6 +523,20 @@ _As of migration `V3.42`. Types and defaults are PostgreSQL's own; every table i
 * **index** `ix_file_info_search_name_trgm` (`replace(search_name, ' ', '')`, trigram GIN for `LIKE '%term%'` (`gin_trgm_ops`))
 * **index** `ix_file_info_state` (`state`)
 
+### `file_metadata_value`
+
+| Column | Type | Null | Default | Notes |
+|---|---|---|---|---|
+| `file_details_id` | `integer` | no |  |  |
+| `field_key` | `text` | no |  |  |
+| `number_value` | `numeric` | yes |  |  |
+| `date_value` | `date` | yes |  |  |
+
+* **primary key** `file_details_id`, `field_key`
+* **foreign key** `fk_file_metadata_value_file_details` `file_details_id` → `file_details` (`id`), on delete cascade
+* **index** `ix_file_metadata_value_date` (`field_key`, `date_value`, `file_details_id`, only where `(date_value IS NOT NULL)`)
+* **index** `ix_file_metadata_value_number` (`field_key`, `number_value`, `file_details_id`, only where `(number_value IS NOT NULL)`)
+
 ### `file_share_link`
 
 | Column | Type | Null | Default | Notes |
@@ -714,6 +729,20 @@ _As of migration `V3.42`. Types and defaults are PostgreSQL's own; every table i
 * **index** `fk_folder_metadata_change_api_key` (`api_key_id`)
 * **index** `fk_folder_metadata_change_user` (`user_id`)
 * **index** `ix_folder_metadata_change_folder` (`folder_id`, `occurred_at`, `id`)
+
+### `folder_metadata_value`
+
+| Column | Type | Null | Default | Notes |
+|---|---|---|---|---|
+| `folder_id` | `integer` | no |  |  |
+| `field_key` | `text` | no |  |  |
+| `number_value` | `numeric` | yes |  |  |
+| `date_value` | `date` | yes |  |  |
+
+* **primary key** `folder_id`, `field_key`
+* **foreign key** `fk_folder_metadata_value_folder` `folder_id` → `folder` (`id`), on delete cascade
+* **index** `ix_folder_metadata_value_date` (`field_key`, `date_value`, `folder_id`, only where `(date_value IS NOT NULL)`)
+* **index** `ix_folder_metadata_value_number` (`field_key`, `number_value`, `folder_id`, only where `(number_value IS NOT NULL)`)
 
 ### `folder_webhook_rule`
 
@@ -1075,6 +1104,47 @@ _As of migration `V3.42`. Types and defaults are PostgreSQL's own; every table i
 * **index** `ix_legal_hold_item_file` (`file_info_id`, only where `(file_info_id IS NOT NULL)`)
 * **index** `ix_legal_hold_item_folder` (`folder_id`, only where `(folder_id IS NOT NULL)`)
 
+### `metadata_form`
+
+| Column | Type | Null | Default | Notes |
+|---|---|---|---|---|
+| `id` | `integer` | no |  | identity |
+| `class_id` | `integer` | no |  |  |
+| `target` | `varchar(10)` | no |  |  |
+| `mode` | `varchar(10)` | no |  |  |
+| `created_at` | `timestamptz(0)` | no |  |  |
+| `created_by` | `integer` | yes |  |  |
+| `updated_at` | `timestamptz(0)` | yes |  |  |
+| `updated_by` | `integer` | yes |  |  |
+
+* **primary key** `id`
+* **unique** `uq_metadata_form_class_target` (`class_id`, `target`)
+* **foreign key** `fk_metadata_form_class` `class_id` → `folder_class` (`id`), on delete cascade
+* **foreign key** `fk_metadata_form_created_by` `created_by` → `app_user` (`id`)
+* **foreign key** `fk_metadata_form_updated_by` `updated_by` → `app_user` (`id`)
+* **index** `ix_metadata_form_created_by` (`created_by`)
+* **index** `ix_metadata_form_updated_by` (`updated_by`)
+
+### `metadata_form_field`
+
+| Column | Type | Null | Default | Notes |
+|---|---|---|---|---|
+| `id` | `integer` | no |  | identity |
+| `form_id` | `integer` | no |  |  |
+| `position` | `integer` | no |  |  |
+| `field_key` | `varchar(100)` | no |  |  |
+| `title` | `varchar(200)` | no |  |  |
+| `field_type` | `varchar(10)` | no |  |  |
+| `required` | `boolean` | no | `false` |  |
+| `pattern` | `varchar(200)` | yes |  |  |
+| `min_value` | `varchar(40)` | yes |  |  |
+| `max_value` | `varchar(40)` | yes |  |  |
+| `options` | `text` | yes |  |  |
+
+* **primary key** `id`
+* **unique** `uq_metadata_form_field_key` (`form_id`, `lower(field_key)`)
+* **foreign key** `fk_metadata_form_field_form` `form_id` → `metadata_form` (`id`), on delete cascade
+
 ### `notification`
 
 | Column | Type | Null | Default | Notes |
@@ -1127,6 +1197,26 @@ _As of migration `V3.42`. Types and defaults are PostgreSQL's own; every table i
 * **index** `fk_org_unit_supervisor` (`supervisor_user_id`)
 * **index** `ix_org_unit_parent` (`parent_id`)
 * **index** `ix_org_unit_path` (`path`)
+
+### `otp_setting`
+
+| Column | Type | Null | Default | Notes |
+|---|---|---|---|---|
+| `id` | `integer` | no |  | identity |
+| `singleton` | `boolean` | no | `true` |  |
+| `enabled` | `boolean` | no | `false` |  |
+| `url` | `varchar(2000)` | yes |  |  |
+| `header_name` | `varchar(100)` | yes |  |  |
+| `header_value` | `varchar(4000)` | yes |  |  |
+| `message` | `varchar(1000)` | yes |  |  |
+| `tested_at` | `timestamptz(0)` | yes |  |  |
+| `updated_at` | `timestamptz(0)` | yes |  |  |
+| `updated_by` | `integer` | yes |  |  |
+
+* **primary key** `id`
+* **unique** `uq_otp_setting_singleton` (`singleton`)
+* **foreign key** `fk_otp_setting_updated_by` `updated_by` → `app_user` (`id`), on delete set null
+* **index** `ix_otp_setting_updated_by` (`updated_by`)
 
 ### `permission`
 

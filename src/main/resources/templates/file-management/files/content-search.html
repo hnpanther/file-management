@@ -162,10 +162,12 @@
                         <section id="content-search-file-metadata">
                             <h3 class="text-sm font-semibold mb-1" th:text="#{contentSearch.metadata}">متادیتای فایل</h3>
                             <div th:replace="~{fragments.html :: metadata-editor(${metadataText}, #{contentSearch.metadata.hint}, 'metadata')}"></div>
+                            <div th:replace="~{fragments.html :: metadata-ranges(${metadataRangeText}, 'metadataRange')}"></div>
                         </section>
                         <section id="content-search-folder-metadata">
                             <h3 class="text-sm font-semibold mb-1" th:text="#{contentSearch.folderMetadata}">متادیتای پوشه‌های بالاتر</h3>
                             <div th:replace="~{fragments.html :: metadata-editor(${folderMetadataText}, #{contentSearch.folderMetadata.hint}, 'folderMetadata')}"></div>
+                            <div th:replace="~{fragments.html :: metadata-ranges(${folderMetadataRangeText}, 'folderMetadataRange')}"></div>
                         </section>
                     </div>
                 </details>

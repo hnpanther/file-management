@@ -993,6 +993,16 @@
         };
     };
 
+    /* A number a double cannot hold keeps its digits, where the browser can (JSON.rawJSON). */
+    function parseDocument(text) {
+        return JSON.parse(text, typeof JSON.rawJSON !== "function" ? undefined : function (key, value, context) {
+            return typeof value === "number" && context && context.source && String(value) !== context.source
+                ? JSON.rawJSON(context.source) : value;
+        });
+    }
+
+    var metadataFieldNumber = 0;
+
     /**
      * The metadata editor (roadmap 12.2, 12.3): a document as rows of a key and a text value, or as
      * JSON for what rows cannot say - a nested value, a number, a list. Whichever is on screen is
@@ -1000,7 +1010,12 @@
      * checks it (MetadataRules) and says which rule it breaks; what is checked here only saves a
      * round trip.
      *
-     * config: { initial: "<the document as JSON, or empty>", copy: { invalid, notFlat, duplicate } }
+     * With a form - of the folder's class - its fields come first, each by its title and in its own kind of input, and
+     * the rows below are the document's other keys; what they post the server puts into the fields' own types. On the
+     * upload page the form is the chosen folder's, asked as it is chosen (followFolder).
+     *
+     * config: { initial: "<the document as JSON, or empty>", form: "<the form as JSON, or empty>",
+     *           formUrl: "<where a folder's form is asked, its id written 0>", copy: { invalid, notFlat, duplicate, loadFailed } }
      */
     window.metadataEditor = function (config) {
         function isFlat(doc) {
@@ -1012,44 +1027,136 @@
             rows: [],
             text: "",
             error: "",
+            form: null,
+            fields: [],
+            asked: 0,
+
+            /** Shows a document by the form: each field with its value, and the other keys as rows - or, without a form, as JSON. */
+            show: function (doc) {
+                var self = this;
+                var ofForm = {};
+                this.fields = (this.form ? this.form.fields : []).map(function (field) {
+                    ofForm[field.key] = true;
+                    var held = Object.prototype.hasOwnProperty.call(doc, field.key) && doc[field.key] !== null;
+                    var value = held ? self.written(doc[field.key]) : "";
+                    metadataFieldNumber += 1;
+                    return {
+                        id: "metadata-field-" + metadataFieldNumber, key: field.key, title: field.title, type: field.type,
+                        required: field.required, options: field.options,
+                        text: field.type === "TEXT", number: field.type === "NUMBER", date: field.type === "DATE",
+                        choice: field.type === "CHOICE", yesNo: field.type === "BOOLEAN", value: value,
+                        // A choice that is none of the form's: shown as it is, for the person to put right.
+                        foreign: value !== "" && (field.type === "CHOICE" ? field.options.indexOf(value) < 0
+                            : field.type === "BOOLEAN" && value !== "true" && value !== "false")
+                    };
+                });
+                // A row of a value that is no text keeps it as it was, unless the person writes over it.
+                this.rows = Object.keys(doc).filter(function (key) { return !ofForm[key]; }).map(function (key) {
+                    var text = self.written(doc[key]);
+                    return typeof doc[key] === "string" ? { key: key, value: text }
+                        : { key: key, value: text, was: text, raw: doc[key] };
+                });
+                if (!this.rows.length && !this.form) {
+                    this.rows = [{ key: "", value: "" }];
+                }
+            },
+            written: function (value) {
+                return typeof value === "string" ? value : JSON.stringify(value);
+            },
+            /** Rows can say it: any object where there is a form, one of texts alone where there is none. */
+            fits: function (doc) {
+                return this.form ? doc !== null && typeof doc === "object" && !Array.isArray(doc) : isFlat(doc);
+            },
+            get warnsOnly() {
+                return this.form !== null && this.form.mode === "WARN";
+            },
+            /** The form of the folder an upload is to go to; what was typed so far stays, by its key. */
+            followFolder: async function (folderId) {
+                if (!config.formUrl) {
+                    return;
+                }
+                this.asked += 1;
+                var mine = this.asked;
+                var form = null;
+                var failed = false;
+                if (folderId) {
+                    try {
+                        var answer = await fetch(config.formUrl.replace("/0/", "/" + folderId + "/"),
+                            { headers: { Accept: "application/json", "X-Requested-With": "XMLHttpRequest" } });
+                        if (answer.status === 401) {
+                            window.appSessionExpired();
+                            return;
+                        }
+                        failed = !answer.ok;
+                        form = answer.ok ? (await answer.json()).files : null;
+                    } catch (e) {
+                        failed = true;
+                    }
+                }
+                if (mine !== this.asked) {
+                    return;
+                }
+                this.error = failed ? config.copy.loadFailed : "";
+                if (this.mode === "json") {
+                    this.form = form;
+                    return;
+                }
+                var typed = this.rowsDocument().doc;
+                this.form = form;
+                if (this.fits(typed)) {
+                    this.show(typed);
+                } else {
+                    this.text = JSON.stringify(typed, null, 2);
+                    this.mode = "json";
+                }
+            },
 
             init: function () {
                 var form = this.$el.closest("form");
                 if (form) {
                     form.addEventListener("submit", this.check.bind(this));
                 }
+                this.form = config.form ? JSON.parse(config.form) : null;
+                if (config.formUrl) {
+                    // The folder the page opened on may have been told before this began to listen.
+                    this.$nextTick(function () {
+                        var chosen = document.getElementById("folderId");
+                        if (chosen && chosen.value) {
+                            this.followFolder(Number(chosen.value));
+                        }
+                    }.bind(this));
+                }
                 var initial = (config.initial || "").trim();
                 this.text = initial;
-                if (!initial) {
-                    this.rows = [{ key: "", value: "" }];
-                    return;
-                }
                 try {
-                    var doc = JSON.parse(initial);
-                    if (isFlat(doc)) {
-                        this.rows = Object.keys(doc).map(function (key) { return { key: key, value: doc[key] }; });
-                    } else {
-                        this.mode = "json";
+                    var doc = initial ? parseDocument(initial) : {};
+                    if (this.fits(doc)) {
+                        this.show(doc);
+                        return;
                     }
                 } catch (e) {
-                    this.mode = "json";
+                    // not JSON: shown as it was typed
                 }
-                if (!this.rows.length) {
-                    this.rows = [{ key: "", value: "" }];
-                }
+                this.show({});
+                this.mode = "json";
             },
             addRow: function () {
                 this.rows.push({ key: "", value: "" });
             },
             removeRow: function (index) {
                 this.rows.splice(index, 1);
-                if (!this.rows.length) {
+                if (!this.rows.length && !this.form) {
                     this.addRow();
                 }
             },
             rowsDocument: function () {
                 var doc = {};
                 var duplicate = false;
+                this.fields.forEach(function (field) {
+                    if (field.value.trim()) {
+                        doc[field.key] = field.value;
+                    }
+                });
                 this.rows.forEach(function (row) {
                     var key = (row.key || "").trim();
                     if (!key) {
@@ -1058,7 +1165,7 @@
                     if (Object.prototype.hasOwnProperty.call(doc, key)) {
                         duplicate = true;
                     }
-                    doc[key] = row.value || "";
+                    doc[key] = row.raw !== undefined && row.value === row.was ? row.raw : row.value || "";
                 });
                 return { doc: doc, duplicate: duplicate };
             },
@@ -1071,19 +1178,16 @@
             toRows: function () {
                 var doc;
                 try {
-                    doc = this.text.trim() ? JSON.parse(this.text) : {};
+                    doc = this.text.trim() ? parseDocument(this.text) : {};
                 } catch (e) {
                     this.error = config.copy.invalid;
                     return;
                 }
-                if (!isFlat(doc)) {
+                if (!this.fits(doc)) {
                     this.error = config.copy.notFlat;
                     return;
                 }
-                this.rows = Object.keys(doc).map(function (key) { return { key: key, value: doc[key] }; });
-                if (!this.rows.length) {
-                    this.addRow();
-                }
+                this.show(doc);
                 this.error = "";
                 this.mode = "rows";
             },
@@ -1384,6 +1488,132 @@
         };
     };
 
+    /** The picker for one field of a form or a filter: the field's {@code value} is the day - or what was typed, when it is none. */
+    window.jalaliDateField = function (field, part) {
+        part = part || "value";
+        var picker = window.jalaliDatePicker(field[part]);
+        var manual = picker.onManualInput;
+        if (!picker.iso) {
+            picker.display = field[part];
+        }
+        function follow(changed) {
+            return function () {
+                changed.apply(this, arguments);
+                field[part] = this.iso;
+            };
+        }
+        picker.pick = follow(picker.pick);
+        picker.clear = follow(picker.clear);
+        picker.onManualInput = function () {
+            this.iso = "";
+            manual.call(this);
+            field[part] = this.iso || this.display;
+        };
+        return picker;
+    };
+
+    /**
+     * Keys within ranges, for a search: rows of a key, from and to, posted as metadataRange's JSON.
+     * config: { initial: "<that JSON, or empty>" }
+     */
+    window.metadataRanges = function (config) {
+        return {
+            rows: [],
+            init: function () {
+                try {
+                    var asked = config.initial ? JSON.parse(config.initial) : {};
+                    this.rows = Object.keys(asked).map(function (key) {
+                        return { key: key, from: String(asked[key].from || ""), to: String(asked[key].to || "") };
+                    });
+                } catch (e) {
+                    this.rows = [];
+                }
+                if (!this.rows.length) {
+                    this.add();
+                }
+            },
+            add: function () { this.rows.push({ key: "", from: "", to: "" }); },
+            remove: function (index) { this.rows.splice(index, 1); },
+            get value() {
+                var asked = {};
+                this.rows.forEach(function (row) {
+                    if (row.key.trim() && (row.from.trim() || row.to.trim())) {
+                        asked[row.key.trim()] = rangeOf(row);
+                    }
+                });
+                return Object.keys(asked).length ? JSON.stringify(asked) : "";
+            }
+        };
+    };
+
+    function rangeOf(row) {
+        var range = {};
+        if (row.from.trim()) {
+            range.from = row.from.trim();
+        }
+        if (row.to.trim()) {
+            range.to = row.to.trim();
+        }
+        return range;
+    }
+
+    /**
+     * The filter of a class's records by the fields of its form: a part of a text, a choice, yes or no, a range of
+     * numbers or days - posted as the three JSON objects the server asks.
+     * config: { form, holds, texts, ranges }, each JSON or empty
+     */
+    window.metadataFilter = function (config) {
+        function read(text) {
+            try {
+                return text ? JSON.parse(text) : {};
+            } catch (e) {
+                return {};
+            }
+        }
+        return {
+            fields: [],
+            init: function () {
+                var holds = read(config.holds);
+                var texts = read(config.texts);
+                var ranges = read(config.ranges);
+                this.fields = JSON.parse(config.form).fields.map(function (field) {
+                    var range = ranges[field.key] || {};
+                    var held = holds[field.key];
+                    return {
+                        id: "metadata-filter-" + field.key, key: field.key, title: field.title, options: field.options,
+                        text: field.type === "TEXT", choice: field.type === "CHOICE", yesNo: field.type === "BOOLEAN",
+                        number: field.type === "NUMBER", date: field.type === "DATE",
+                        value: field.type === "TEXT" ? String(texts[field.key] || "") : held === undefined ? "" : String(held),
+                        from: String(range.from === undefined ? "" : range.from), to: String(range.to === undefined ? "" : range.to)
+                    };
+                });
+            },
+            json: function (pick) {
+                var asked = {};
+                this.fields.forEach(function (field) {
+                    var value = pick(field);
+                    if (value !== undefined) {
+                        asked[field.key] = value;
+                    }
+                });
+                return Object.keys(asked).length ? JSON.stringify(asked) : "";
+            },
+            get holds() {
+                return this.json(function (field) {
+                    return !field.value ? undefined : field.choice ? field.value : field.yesNo ? field.value === "true" : undefined;
+                });
+            },
+            get texts() {
+                return this.json(function (field) { return field.text && field.value.trim() ? field.value.trim() : undefined; });
+            },
+            get ranges() {
+                return this.json(function (field) {
+                    return (field.number || field.date) && (field.from.trim() || field.to.trim()) ? rangeOf(field) : undefined;
+                });
+            }
+        };
+    };
+
     /**
      * The limit a chosen file is above, in megabytes, or null: {@code limits} is extension → megabytes. A kind
      * that is not in it is left to the server, which says which kinds are.
@@ -1443,7 +1673,8 @@
 
     /* Alpine's CSP build knows no global names: a component is one it was told of. */
     document.addEventListener("alpine:init", function () {
-        ["folderChooser", "shareLinkPanel", "searchFolderChooser", "metadataEditor", "jalaliDatePicker",
+        ["folderChooser", "shareLinkPanel", "searchFolderChooser", "metadataEditor", "jalaliDatePicker", "jalaliDateField",
+            "metadataRanges", "metadataFilter",
             "copyButton", "driveAddress", "accessPanel"].forEach(function (name) {
             window.Alpine.data(name, window[name]);
         });

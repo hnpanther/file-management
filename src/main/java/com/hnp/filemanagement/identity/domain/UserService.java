@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.identity.domain;
 
+import com.hnp.filemanagement.identity.otp.UserContacts;
 import com.hnp.filemanagement.audit.domain.ActionHistoryService;
 import com.hnp.filemanagement.folder.domain.UserHomeService;
 import com.hnp.filemanagement.identity.security.UserDetailsImpl;
@@ -115,8 +116,10 @@ public class UserService {
 
         Role defaultRole = roleService.getRoleEntityByName(DEFAULT_ROLE);
 
+        String phoneNumber = UserContacts.phone(userDTO.getPhoneNumber());
+        String email = UserContacts.email(userDTO.getEmail());
         requireNoDuplicate(userDTO.getUsername(), userDTO.getPersonelCode(),
-                userDTO.getNationalCode(), userDTO.getPhoneNumber(), userDTO);
+                userDTO.getNationalCode(), phoneNumber, email, userDTO);
 
         int loginType = userDTO.getLoginType() != null ? userDTO.getLoginType() : 0;
         passwordPolicyService.validateForCreate(userDTO.getUsername(), userDTO.getPassword(), loginType);
@@ -127,11 +130,11 @@ public class UserService {
         user.setUsername(userDTO.getUsername());
         user.setPersonelCode(userDTO.getPersonelCode());
         user.setNationalCode(userDTO.getNationalCode());
-        user.setPhoneNumber(userDTO.getPhoneNumber());
+        user.setPhoneNumber(phoneNumber);
         user.setPassword(encodedPassword);
         user.setFirstName(userDTO.getFirstName());
         user.setLastName(userDTO.getLastName());
-        user.setEmail(userDTO.getEmail());
+        user.setEmail(email);
         user.setEnabled(userDTO.getEnabled() != null && userDTO.getEnabled() == 0 ? 0 : 1);
         user.setState(1);
         user.setLoginType(loginType);
@@ -171,6 +174,10 @@ public class UserService {
      * "is there a user whose username is the empty string, or whose personnel code is zero, …". It
      * happened to work because no such row exists, and it dereferenced {@code getPhoneNumber()}
      * without a null check on a nullable column.
+     *
+     * <p><b>Where a one-time code goes is an administrator's</b> (roadmap 13.23): the number and the
+     * address of a person who is asked for one are changed by an administrator only, and not both
+     * taken away - whoever could send the codes to a phone of their own would not need the code.
      */
     @Transactional
     public void updateUser(UserDTO userDTO, int principalId) {
@@ -179,7 +186,10 @@ public class UserService {
 
         String newUsername = changedOrNull(user.getUsername(), userDTO.getUsername());
         String newNationalCode = changedOrNull(user.getNationalCode(), userDTO.getNationalCode());
-        String newPhoneNumber = changedOrNull(user.getPhoneNumber(), userDTO.getPhoneNumber());
+        String phoneNumber = UserContacts.phone(userDTO.getPhoneNumber());
+        String email = UserContacts.email(userDTO.getEmail());
+        String newPhoneNumber = changedOrNull(user.getPhoneNumber(), phoneNumber);
+        String newEmail = changedOrNull(user.getEmail(), email);
         Integer newPersonelCode = Objects.equals(user.getPersonelCode(), userDTO.getPersonelCode())
                 ? null : userDTO.getPersonelCode();
 
@@ -188,9 +198,20 @@ public class UserService {
                     "user.usernameAdminOnly");
         }
         requireAdministratorFor(user.getId(), principalId);
+        if (user.isOtpEnabled()) {
+            boolean moved = !Objects.equals(user.getPhoneNumber(), phoneNumber) || !Objects.equals(user.getEmail(), email);
+            if (moved && !roleService.isAdministrator(principalId)) {
+                throw new InvalidDataException("only an administrator may change where the one-time codes of user id="
+                        + user.getId() + " go", "user.otp.contactAdminOnly");
+            }
+            if (phoneNumber == null && email == null) {
+                throw new InvalidDataException("user id=" + user.getId() + " is asked for a one-time code and needs a number"
+                        + " or an address", "user.otp.contactRequired");
+            }
+        }
 
         requireNoDuplicateOfAnother(user.getId(), newUsername, newPersonelCode, newNationalCode, newPhoneNumber,
-                userDTO);
+                newEmail, userDTO);
 
         if (newUsername != null) {
             user.setUsername(newUsername);
@@ -203,12 +224,11 @@ public class UserService {
         if (newPersonelCode != null) {
             user.setPersonelCode(newPersonelCode);
         }
-        if (newPhoneNumber != null) {
-            user.setPhoneNumber(newPhoneNumber);
-        }
+        // Both may be taken away, so what is asked for is set, changed or not.
+        user.setPhoneNumber(phoneNumber);
+        user.setEmail(email);
         user.setFirstName(userDTO.getFirstName());
         user.setLastName(userDTO.getLastName());
-        user.setEmail(userDTO.getEmail());
 
         actionHistoryService.saveActionHistory(EntityEnum.User, user.getId(), ActionEnum.UPDATE_VALUES, principalId,
                 "UPDATE USER", "UPDATE USER");
@@ -394,6 +414,7 @@ public class UserService {
         userDetails.setState(user.getState());
         userDetails.setLoginType(user.getLoginType());
         userDetails.setMustChangePassword(user.isMustChangePassword());
+        userDetails.setOtpEnabled(user.isOtpEnabled());
         userDetails.setPermissions(authorities);
 
         return userDetails;
@@ -515,13 +536,14 @@ public class UserService {
      * argument means "this field did not change", and is not checked.
      */
     private void requireNoDuplicate(String username, Integer personelCode, String nationalCode,
-                                    String phoneNumber, UserDTO context) {
+                                    String phoneNumber, String email, UserDTO context) {
 
         boolean duplicate =
                 (username != null && userRepository.existsByUsernameIgnoreCase(username))
                         || (personelCode != null && userRepository.existsByPersonelCode(personelCode))
                         || (nationalCode != null && userRepository.existsByNationalCode(nationalCode))
-                        || (phoneNumber != null && userRepository.existsByPhoneNumber(phoneNumber));
+                        || (phoneNumber != null && userRepository.existsByPhoneNumber(phoneNumber))
+                        || (email != null && userRepository.existsByEmailIgnoreCase(email));
 
         if (duplicate) {
             throw new DuplicateResourceException("duplicate user info=" + context);
@@ -536,13 +558,14 @@ public class UserService {
      * was refused as a duplicate of itself.
      */
     private void requireNoDuplicateOfAnother(int userId, String username, Integer personelCode,
-                                             String nationalCode, String phoneNumber, UserDTO context) {
+                                             String nationalCode, String phoneNumber, String email, UserDTO context) {
 
         boolean duplicate =
                 (username != null && userRepository.existsByUsernameIgnoreCaseAndIdNot(username, userId))
                         || (personelCode != null && userRepository.existsByPersonelCodeAndIdNot(personelCode, userId))
                         || (nationalCode != null && userRepository.existsByNationalCodeAndIdNot(nationalCode, userId))
-                        || (phoneNumber != null && userRepository.existsByPhoneNumberAndIdNot(phoneNumber, userId));
+                        || (phoneNumber != null && userRepository.existsByPhoneNumberAndIdNot(phoneNumber, userId))
+                        || (email != null && userRepository.existsByEmailIgnoreCaseAndIdNot(email, userId));
 
         if (duplicate) {
             throw new DuplicateResourceException("duplicate user info=" + context);

@@ -56,6 +56,9 @@ public enum PermissionGroup {
     /** Editing a file's metadata on its page (roadmap 12.2); seeing it needs only the file page. */
     FILE_METADATA(EDIT_FILE_METADATA),
 
+    /** The files and folders of a class listed by the fields of its metadata form. */
+    METADATA_RECORDS(METADATA_RECORDS_PAGE),
+
     /** Editing a folder's metadata, and the queue of folders still to be described (roadmap 12.3). */
     FOLDER_METADATA(EDIT_FOLDER_METADATA, FOLDER_METADATA_QUEUE_PAGE),
 

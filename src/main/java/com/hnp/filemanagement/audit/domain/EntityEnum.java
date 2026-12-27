@@ -54,7 +54,8 @@ public enum EntityEnum {
     FileWebhookResponse("file_webhook_response"),
     RetentionRule("retention_rule"),
     LegalHold("legal_hold"),
-    AccessShare("access_share")
+    AccessShare("access_share"),
+    OtpSetting("otp_setting")
     ;
 
 

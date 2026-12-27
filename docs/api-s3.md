@@ -213,6 +213,11 @@ and search ([api-v1.md](api-v1.md#metadata-2130)):
 
 A folder's metadata is not an object here (S3 has no folders): it is the pages' and v1's.
 
+**A metadata form refuses no `PUT`**, a compulsory one neither (after 2.19.0; so with v2 and the network drive): a client here could not be told which
+field is missing. What does not fit its folder's form is stored and listed on «فهرست بر اساس متادیتا» as defective. A value that means the kind its field
+asks is stored as that kind (`amount: 1500` as a number, so a search by range finds it) and answered as it was sent - names are lower case here, so
+give a form that S3 clients fill keys in lower case.
+
 ## Errors
 
 S3's XML (`<Error><Code>…</Code><Message>…</Message><Resource>…</Resource></Error>`):

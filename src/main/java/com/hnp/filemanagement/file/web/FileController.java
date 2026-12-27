@@ -1,5 +1,12 @@
 package com.hnp.filemanagement.file.web;
 
+import com.hnp.filemanagement.form.MetadataForm;
+import com.hnp.filemanagement.form.MetadataForms;
+import com.hnp.filemanagement.form.web.MetadataFormView;
+import com.hnp.filemanagement.file.domain.FileMetadataService;
+import com.hnp.filemanagement.shared.metadata.MetadataView;
+import java.util.List;
+import java.util.Optional;
 import com.hnp.filemanagement.identity.domain.PermissionEnum;
 import com.hnp.filemanagement.shared.exception.PublishNotAllowedException;
 import com.hnp.filemanagement.retention.LegalHolds;
@@ -77,10 +84,16 @@ public class FileController {
     private final com.hnp.filemanagement.webhook.FolderWebhookService folderWebhookService;
     private final RetentionProtection retentionProtection;
     private final LegalHolds legalHolds;
+    private final MetadataForms metadataForms;
+    private final MetadataFormView metadataFormView;
+    private final MetadataView metadataView;
+    private final FileMetadataService fileMetadataService;
 
     private final int defaultPageSize;
 
     public FileController(GlobalGeneralLogging globalGeneralLogging, FileService fileService,
+                          MetadataForms metadataForms, MetadataFormView metadataFormView, MetadataView metadataView,
+                          FileMetadataService fileMetadataService,
                           UploadPolicyService uploadPolicyService, FileManagementProperties properties,
                           UiMessages messages, FileHistoryService fileHistoryService,
                           FileDownloadService fileDownloadService, DownloadAudit downloadAudit,
@@ -91,6 +104,10 @@ public class FileController {
                           RetentionProtection retentionProtection, LegalHolds legalHolds) {
         this.retentionProtection = retentionProtection;
         this.legalHolds = legalHolds;
+        this.metadataForms = metadataForms;
+        this.metadataFormView = metadataFormView;
+        this.metadataView = metadataView;
+        this.fileMetadataService = fileMetadataService;
         this.globalGeneralLogging = globalGeneralLogging;
         this.fileService = fileService;
         this.uploadPolicyService = uploadPolicyService;
@@ -357,6 +374,10 @@ public class FileController {
         model.addAttribute("totalRevisions", page.revisions().totalElements());
         // The file's metadata is its newest revision's (roadmap 12.2) - always the current revision, whatever page is open.
         model.addAttribute("currentMetadata", page.currentRevision() == null ? null : page.currentRevision().getMetadata());
+        Optional<MetadataForm> form = metadataForms.ofFilesIn(fileInfoDTO.getFolderId());
+        model.addAttribute("metadataForm", form.orElse(null));
+        model.addAttribute("metadataDefects", form.isEmpty() || page.currentRevision() == null ? List.of()
+                : metadataFormView.defects(form.get(), page.currentRevision().getMetadata()));
         // The file's own history, for whoever may read the history at all - asked only then.
         if (!page.openedOnly() && holds(userDetails, "FILE_HISTORY_PAGE")) {
             model.addAttribute("history", fileHistoryService.ofFile(fileInfoDTO.getExternalId()));
@@ -498,6 +519,12 @@ public class FileController {
 
         fileUploadDTO.setType(type);
         fileUploadDTO.setFileDetailsId(fileDetailsId);
+        // With a form, the new version's document starts as the file's: the fields are shown, so they show what they hold.
+        Optional<MetadataForm> form = metadataForms.ofFilesIn(fileInfoDTO.getFolderId());
+        model.addAttribute("metadataForm", form.orElse(null));
+        if (form.isPresent()) {
+            fileUploadDTO.setMetadata(metadataView.json(fileMetadataService.ofFile(fileInfoId, principalId).tree()));
+        }
 
 
         model.addAttribute("file", fileUploadDTO);
@@ -575,6 +602,8 @@ public class FileController {
         }
 
         model.addAttribute("file", fileUploadDTO);
+        model.addAttribute("metadataForm", metadataForms.ofFilesIn(
+                fileService.getFileInfoDtoWithFileDetails(fileUploadDTO.getFileId(), principalId).getFolderId()).orElse(null));
         model.addAttribute("lock", fileLockService.statusOf(fileUploadDTO.getFileId(), principalId));
         model.addAttribute("lastVersion", fileUploadDTO.getVersion());
         model.addAttribute("pageType", fileUploadDTO.getType());

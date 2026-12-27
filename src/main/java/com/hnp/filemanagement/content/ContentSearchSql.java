@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.content;
 
+import com.hnp.filemanagement.form.MetadataRange;
 import com.hnp.filemanagement.folder.domain.FolderReadScope;
 import com.hnp.filemanagement.folder.domain.ReadScopeSql;
 import com.hnp.filemanagement.shared.util.SearchTerms;
@@ -88,7 +89,7 @@ final class ContentSearchSql {
                        %s, %s AS metadata,
                        d.created_at, d.file_size, u.username AS created_by,
                        (d.state = 0 AND fi.state = 0) AS public_visible
-                """.formatted(ofTheMatch, criteria.metadata().isEmpty() ? "NULL" : "d.metadata::text");
+                """.formatted(ofTheMatch, criteria.askedKeys().isEmpty() ? "NULL" : "d.metadata::text");
     }
 
     /** The results of {@code ctes}, whose last is {@code found (id, rank, name_matched)}. */
@@ -369,19 +370,26 @@ final class ContentSearchSql {
         for (int i = 0; i < criteria.metadata().size(); i++) {
             conditions.add(anyOf("d.metadata", "m" + i, criteria.metadata().get(i).size()));
         }
-        if (!criteria.folderMetadata().isEmpty()) {
+        conditions.addAll(MetadataRange.conditions(criteria.metadataRanges(), MetadataRange.Of.FILE, "d.id", "mr"));
+        if (!criteria.folderMetadata().isEmpty() || !criteria.folderMetadataRanges().isEmpty()) {
             // A folder above the file holding every row, readable itself: a reader of the files below a
             // folder, granted only deeper, would otherwise learn its document one guessed value at a time.
-            List<String> held = new ArrayList<>();
+            List<String> held = new ArrayList<>(MetadataRange.conditions(criteria.folderMetadataRanges(), MetadataRange.Of.FOLDER,
+                    "described.id", "fmr"));
             for (int i = 0; i < criteria.folderMetadata().size(); i++) {
                 held.add(anyOf("described.metadata", "fm" + i, criteria.folderMetadata().get(i).size()));
             }
-            conditions.add("""
+            if (!criteria.folderMetadataRanges().isEmpty()) {
+                held.add(ReadScopeSql.readable(scope, "described"));
+                conditions.add(MetadataRange.below("fi.folder_id", held));
+            } else {
+                conditions.add("""
                     fi.folder_id IN (
                         SELECT below.id FROM folder described
                         JOIN folder below ON below.path ~>=~ described.path AND below.path ~<~ (described.path || ':')
                         WHERE %s
                           AND %s)""".formatted(String.join(" AND ", held), ReadScopeSql.readable(scope, "described")));
+            }
         }
         if (!criteria.extensions().isEmpty()) {
             conditions.add("lower(d.file_extension) IN (:extensions)");
@@ -455,6 +463,8 @@ final class ContentSearchSql {
                 parameters.addValue("fm" + i + "_" + j, alternatives.get(j));
             }
         }
+        MetadataRange.parameters(criteria.metadataRanges(), "mr", parameters);
+        MetadataRange.parameters(criteria.folderMetadataRanges(), "fmr", parameters);
         if (!criteria.extensions().isEmpty()) {
             parameters.addValue("extensions", criteria.extensions());
         }

@@ -54,6 +54,8 @@ public class ContentSearchController {
                                     @RequestParam(value = "folder", required = false) Integer folder,
                                     @RequestParam(value = "metadata", required = false) String metadata,
                                     @RequestParam(value = "folderMetadata", required = false) String folderMetadata,
+                                    @RequestParam(value = "metadataRange", required = false) String metadataRange,
+                                    @RequestParam(value = "folderMetadataRange", required = false) String folderMetadataRange,
                                     @RequestParam(value = "type", required = false) List<String> types,
                                     @RequestParam(value = "from", required = false) String from,
                                     @RequestParam(value = "to", required = false) String to,
@@ -79,6 +81,8 @@ public class ContentSearchController {
         model.addAttribute("folder", contentSearchService.folderChoice(folder, userDetails.getId()).orElse(null));
         model.addAttribute("metadataText", metadata == null ? "" : metadata);
         model.addAttribute("folderMetadataText", folderMetadata == null ? "" : folderMetadata);
+        model.addAttribute("metadataRangeText", metadataRange == null ? "" : metadataRange);
+        model.addAttribute("folderMetadataRangeText", folderMetadataRange == null ? "" : folderMetadataRange);
         model.addAttribute("types", kinds);
         model.addAttribute("from", from == null ? "" : from);
         model.addAttribute("to", to == null ? "" : to);
@@ -96,6 +100,7 @@ public class ContentSearchController {
         // a URI template would take a metadata document's braces for variables.
         StringBuilder link = new StringBuilder("?sort=").append(encoded(order));
         String[][] parts = {{"name", name}, {"metadata", metadata}, {"folderMetadata", folderMetadata},
+                {"metadataRange", metadataRange}, {"folderMetadataRange", folderMetadataRange},
                 {"type", kinds}, {"from", from}, {"to", to}, {"folder", folder == null ? null : String.valueOf(folder)},
                 {"all", allVersions ? "1" : null}, {"period", chosenPeriod}, {"uploader", chosenUploader},
                 {"minSizeKb", minSizeKb == null ? null : String.valueOf(minSizeKb)},
@@ -111,7 +116,7 @@ public class ContentSearchController {
 
         // The advanced part of the form is open when any of its fields was used.
         boolean advanced = folder != null || !kinds.isBlank() || minSizeKb != null || maxSizeKb != null
-                || Stream.of(name, metadata, folderMetadata, from, to, chosenUploader, chosenVisibility, chosenSource)
+                || Stream.of(name, metadata, folderMetadata, metadataRange, folderMetadataRange, from, to, chosenUploader, chosenVisibility, chosenSource)
                 .anyMatch(value -> value != null && !value.isBlank());
         model.addAttribute("advanced", advanced);
 
@@ -125,7 +130,8 @@ public class ContentSearchController {
         try {
             ContentSearchService.Results results = contentSearchService.search(new ContentSearchService.SearchRequest(
                     q, name, folder, metadata, folderMetadata, types, from, to, allVersions, order,
-                    chosenPeriod, chosenUploader, minSizeKb, maxSizeKb, chosenVisibility, chosenSource),
+                    chosenPeriod, chosenUploader, minSizeKb, maxSizeKb, chosenVisibility, chosenSource,
+                    metadataRange, folderMetadataRange),
                     page, null, userDetails.getId());
             model.addAttribute("results", results);
             model.addAttribute("didYouMeanQuery", withoutTheWords + wordsOf(results.didYouMean()));

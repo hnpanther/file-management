@@ -83,6 +83,13 @@ public class User extends AbstractEntity {
     @Column(name = "must_change_password", nullable = false)
     private boolean mustChangePassword;
 
+    /**
+     * Asked for a one-time code after the password, while the installation's switch is on (roadmap 13.23). Never without
+     * an e-mail address or a number ({@code ck_app_user_otp_contact}). Written by {@code UserOtpService} only.
+     */
+    @Column(name = "otp_enabled", nullable = false)
+    private boolean otpEnabled;
+
     @Column(name = "first_name", nullable = false)
     private String firstName;
 

@@ -183,6 +183,10 @@ follow it. This file adds only the points worth repeating for an AI assistant wo
   `Folder.metadata` elsewhere: those are what check access, record the change with both documents and
   read the stored text back for its tag. A document may be personal: **never log one, and never let a
   DTO that carries one print it** (`@ToString.Exclude`). `{}` is no document - the column is `NULL`.
+* **A folder class's form is asked by `MetadataForms`** (V3.44, package `form`): a new way to write a document of metadata calls `accept` / `acceptChange`; S3, v2 and the drive are never
+  refused by one. A rule is written twice, `FormCheck` and `FormDefectSql`, and `FormDefectSqlTest` holds them equal. `file_metadata_value` / `folder_metadata_value` are written by triggers alone.
+  A range on a folder above a file goes through `MetadataRange.below` (as an `IN`: a minute at 100,000 files).
+* **A one-time code** (V3.43, package `identity.otp`): a new way to sign in with a password asks `OtpSignIn` or refuses the account. The code, the text sent and the header's value are never logged or shown.
 * **New files are stored by their own id, under a key that names nothing a person wrote**
   (`files/{shard}/{file id}/rev/v{n}/{revision external id}.{ext}`, 2.10.0, `StorageLayout` — the
   one place a key is written and the one place a file's directory is read back off a key, by its

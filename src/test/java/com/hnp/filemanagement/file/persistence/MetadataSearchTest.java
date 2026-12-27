@@ -12,6 +12,7 @@ import com.hnp.filemanagement.folder.domain.FolderReadScope;
 import com.hnp.filemanagement.folder.domain.UserFolderGrant;
 import com.hnp.filemanagement.folder.persistence.FolderRepository;
 import com.hnp.filemanagement.folder.persistence.TagGroupRepository;
+import com.hnp.filemanagement.form.MetadataRange;
 import com.hnp.filemanagement.identity.domain.User;
 import com.hnp.filemanagement.identity.persistence.RoleRepository;
 import com.hnp.filemanagement.identity.persistence.UserRepository;
@@ -250,6 +251,35 @@ class MetadataSearchTest extends DatabaseSupport {
         assertThat(plan(MetadataSearchRepository.filesSql(true, true, FolderReadScope.everything()), parameters))
                 .containsAnyOf("ix_file_details_metadata", "ix_folder_metadata").contains("ix_folder_path");
         assertThat(plan(MetadataSearchRepository.foldersSql(restricted), parameters)).contains("ix_folder_metadata");
+    }
+
+    @Test
+    @DisplayName("the files of the folders within a range: the folders found once, off their indexes, then their files off theirs")
+    void rangesOfFoldersArePlannedOnce() {
+        Folder wide = FolderFixture.tag(folderRepository, erp, admin, "ranged" + TestData.nextSequence());
+        entityManager.flush();
+        jdbc.update("""
+                INSERT INTO folder (id, parent_id, name, search_name, display_name, search_display_name, path, key_path,
+                                    depth, kind, enabled, state, created_at, metadata)
+                SELECT n.id, ?, 'R-' || n.g, 'R-' || n.g, 'R-' || n.g, 'R-' || n.g, ? || n.id || '/', ? || 'R-' || n.g || '/',
+                       ?, 'FOLDER', 1, 0, now(), jsonb_build_object('end_date', to_char(date '2026-01-01' + n.g, 'YYYY-MM-DD'))
+                FROM (SELECT nextval(pg_get_serial_sequence('folder', 'id')) AS id, g FROM generate_series(1, 2000) g) n
+                """, wide.getId(), wide.getPath(), wide.getKeyPath(), wide.getDepth() + 1);
+        jdbc.update("""
+                INSERT INTO file_info (external_id, file_name, search_name, code_name, file_name_description, last_version,
+                                       folder_id, enabled, state, created_at, created_by)
+                SELECT gen_random_uuid()::text, 'r-' || f.id || '-' || g, 'r', 'r', 'r', 1, f.id, 1, 0, now(), ?
+                FROM folder f CROSS JOIN generate_series(1, 3) g WHERE f.parent_id = ?""", adminId, wide.getId());
+        for (String table : List.of("folder", "folder_metadata_value", "file_info")) {
+            jdbc.execute("ANALYZE " + table);
+        }
+        List<MetadataRange> ranges = List.of(new MetadataRange("end_date", java.time.LocalDate.of(2026, 3, 1), java.time.LocalDate.of(2026, 3, 3)));
+        MapSqlParameterSource parameters = MetadataSearchRepository.scoped(FolderReadScope.everything()).addValue("limit", 51).addValue("offset", 0L);
+        MetadataRange.parameters(ranges, "fr", parameters);
+        String sql = MetadataSearchRepository.filesSql(MetadataSearchRepository.Asked.NOTHING,
+                new MetadataSearchRepository.Asked(null, ranges), FolderReadScope.everything());
+        assertThat(plan(sql, parameters)).contains("InitPlan", "ix_folder_metadata_value_date", "ix_folder_path").containsPattern("Index.*file_info")
+                .doesNotContain("Seq Scan on file_info");
     }
 
     // ================================================================ helpers

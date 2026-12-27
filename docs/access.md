@@ -38,6 +38,8 @@ A few further gates sit beside these two and narrow, never widen:
 |---|---|---|
 | **Upload policy** | which kinds of file and what size a role, or an API key, may upload | `UploadPolicyService`, the role and key pages, `/settings/upload` |
 | **Quota** | how many bytes may be stored below a folder | `FolderQuotaService`, a folder's `quota_bytes` |
+| **A metadata form** | what the metadata of a class's folders, and of the files below them, must hold; it says nothing of who may read or write | `MetadataForms`, `/settings/folder-classes/{id}/forms` |
+| **A one-time code** | whether the password alone signs a person in (13.23): set for each account, with the administrator's setting on | `OtpSignIn`, `/settings/otp`, the user's page |
 | **A folder's class** | whether a folder takes files directly, and which subfolders may be made in it (roadmap Phase 14) | `FolderClassRules`, `FolderService.acceptsFiles` |
 | **An API key's own capabilities** | an S3 key: may create folders, delete files, delete folders; a v1 key: may give people access (13.25) | the key's page |
 | **File check-out lock** (roadmap 13.4) | blocks conflicting writes, moves, metadata edits, and deletes while another user holds an active check-out (409); downloads stay open; auto-expires after timeout | `FileLockService`, `file_info.checked_out_*` |
@@ -270,6 +272,8 @@ reads the same statements (`AccessGrantReader`), so the two cannot disagree.
 | Move a file | `REST_MOVE_FILE_INFO` | `WRITE` on both folders; the target must take files; quota |
 | Delete a file or a revision | `REST_DELETE_FILE_INFO` / `REST_DELETE_FILE_DETAILS` / `API_DELETE_FILE_DETAILS` | `WRITE` on the file's folder |
 | Describe a file (metadata) | `EDIT_FILE_METADATA` / `API_SET_METADATA` | `WRITE` (read it: `READ`) |
+| List a class's folders or files by their metadata, with what is missing | `METADATA_RECORDS_PAGE` / `API_SEARCH_METADATA` | readable folders (and files given to the reader), in the query |
+| Define a class's metadata forms | `FOLDER_CLASSES_PAGE` to see, `SAVE_FOLDER_CLASS` to change | - (administration, not files) |
 | Make a folder | `REST_CREATE_FOLDER` (S3: the key may create folders) | `WRITE` on the parent; the parent's class may refuse the name |
 | Rename a folder | `REST_RENAME_FOLDER` | `WRITE` on its parent, as for a move or a delete (issue 111); the parent's class may refuse the new name |
 | Move a folder | `REST_MOVE_FOLDER` | `WRITE` on its old and new parent; the new parent's class may refuse it |
@@ -284,6 +288,7 @@ reads the same statements (`AccessGrantReader`), so the two cannot disagree.
 | See what is watched, and be told of every alert (13.8) | `MONITORING_PAGE` | - (administration, not files) |
 | Make a share link | `CREATE_SHARE_LINK` | `READ` on the revision's folder |
 | Define classes; users | the settings permissions | - (administration, not files) |
+| The one-time code: its settings, and who is asked for one | `ADMIN` alone | - (administration, not files) |
 | Make or change a role, its grants, class grants and upload policy; make or change an API key | `ADMIN` alone (issue 154); the pages' own permissions show them | - (administration, not files) |
 | See, make, change, delete webhooks (2.19.0) | `WEBHOOKS_PAGE`, `SAVE_WEBHOOK`, `DELETE_WEBHOOK` | **none** - see "Webhooks" below |
 | Check out, extend, or check in a file (roadmap 13.4) | `CHECK_OUT_FILE` (included in `USER` via `FILE_WRITE`) | `WRITE` on the file's folder |

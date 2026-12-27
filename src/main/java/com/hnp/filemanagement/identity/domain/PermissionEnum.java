@@ -54,6 +54,11 @@ public enum PermissionEnum {
     //newest first: what the ERP's uploads made and a person is still to describe
     FOLDER_METADATA_QUEUE_PAGE,
 
+    // MetadataRecordsController @RequestMapping("/files/metadata-records")
+    //@GetMapping, @GetMapping("excel") - the folders and the files of a folder class by the fields of its metadata form,
+    //and those that do not fit it; only what the person may read
+    METADATA_RECORDS_PAGE,
+
     // ===================================================================================================
 
     // ContentSearchController @RequestMapping("/files") (roadmap 11.2 - 2.15.0) ==========================

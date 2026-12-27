@@ -84,7 +84,7 @@ public class GlobalGeneralLogging {
      * advanced search takes (12.8), for the same reason.
      */
     private static final java.util.Set<String> MASKED_PARAMETERS = java.util.Set.of(
-            "metadata", "folderMetadata", "q", "name", "uploader");
+            "metadata", "folderMetadata", "metadataText", "metadataRange", "folderMetadataRange", "q", "name", "uploader");
 
     /**
      * A path as it may be written down. A share link's token is the whole access to a file

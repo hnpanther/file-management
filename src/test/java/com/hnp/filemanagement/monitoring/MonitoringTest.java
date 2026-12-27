@@ -158,7 +158,7 @@ class MonitoringTest extends DatabaseSupport {
     void thePage() throws Exception {
         mockMvc.perform(get("/settings/monitoring").with(as(PermissionEnum.RETENTION_PAGE))).andExpect(status().isForbidden());
         SystemMonitor.Look look = monitor.look();
-        assertThat(look.sections()).extracting(SystemMonitor.Section::key).containsExactlyInAnyOrder("disk", "storage", "reading", "errors", "backup");
+        assertThat(look.sections()).extracting(SystemMonitor.Section::key).containsExactlyInAnyOrder("disk", "storage", "reading", "errors", "backup", "otp");
         String failed = messages.get("monitoring.checkFailed");
         assertThat(look.sections()).allSatisfy(s -> assertThat(s.readings()).isNotEmpty().noneMatch(r -> r.text().equals(failed)));
         for (SystemCheck check : checks) {

@@ -80,7 +80,7 @@
                     </div>
                     <!-- The new revision's metadata (roadmap 12.2); left empty, it takes the file's current. -->
                     <div class="form-group md:col-span-2">
-                        <div th:replace="~{fragments.html :: metadata-editor(${file.metadata}, #{metadata.editor.versionHint}, 'metadata')}"></div>
+                        <div th:replace="~{fragments.html :: metadata-form-editor(${file.metadata}, ${metadataForm == null ? #messages.msg('metadata.editor.versionHint') : null}, 'metadata', ${metadataForm}, null)}"></div>
                     </div>
                     <div th:if="${lock != null and lock.locked() and lock.heldByCurrentUser()}"
                          class="form-group md:col-span-2 choice-panel" id="release-lock-option">

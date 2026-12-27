@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl"
+      xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+    <th:block th:replace="~{fragments.html :: head-assets}"></th:block>
+    <title th:text="#{metadataRecords.pageTitle}">فهرست بر اساس متادیتا | سامانه مدیریت اسناد</title>
+</head>
+<!-- A class's folders or files by the fields of its metadata form (MetadataRecordsController). -->
+<body>
+<div th:replace="~{navbar.html :: navbar}"></div>
+
+<main class="container-fluid app-content">
+    <header class="page-header">
+        <div class="page-kicker" th:text="#{metadata.title}">متادیتا</div>
+        <h1 th:text="#{metadataRecords.heading}">فهرست بر اساس متادیتا</h1>
+        <p class="page-description" th:text="#{metadataRecords.description}">پوشه‌ها یا فایل‌های یک طبقه.</p>
+    </header>
+
+    <section class="card">
+        <div class="card-body">
+            <div th:if="${#lists.isEmpty(forms)}" class="empty-state empty-state-panel" id="metadata-records-no-forms"
+                 th:text="#{metadataRecords.noForms}">هنوز فرمی تعریف نشده است.</div>
+            <th:block th:unless="${#lists.isEmpty(forms)}">
+                <form method="get" th:action="@{/files/metadata-records}" class="max-w-md mb-4">
+                    <label for="metadata-records-form" th:text="#{metadataRecords.form}">فرم</label>
+                    <select id="metadata-records-form" name="form" class="form-control" data-submit-on-change>
+                        <option th:each="f : ${forms}" th:value="|${f.classId()}-${f.target()}|"
+                                th:selected="${chosen == f.classId() + '-' + f.target()}"
+                                th:text="#{'metadataRecords.of.' + ${f.target()}(${f.classTitle()})}">پوشه‌های قرارداد</option>
+                    </select>
+                </form>
+
+                <form method="get" th:action="@{/files/metadata-records}" id="metadata-records-filter" role="search"
+                      th:with="formJson=${@metadataFormView.json(chosenForm)}"
+                      th:attr="data-form=${formJson},data-holds=${metadata},data-texts=${metadataText},data-ranges=${metadataRange}"
+                      x-data="metadataFilter({ form: $el.dataset.form, holds: $el.dataset.holds, texts: $el.dataset.texts, ranges: $el.dataset.ranges })">
+                    <input type="hidden" name="form" th:value="${chosen}">
+                    <input type="hidden" name="metadata" :value="holds" :disabled="!holds">
+                    <input type="hidden" name="metadataText" :value="texts" :disabled="!texts">
+                    <input type="hidden" name="metadataRange" :value="ranges" :disabled="!ranges">
+                    <div class="form-grid">
+                        <template x-for="field in fields" :key="field.key">
+                            <div class="form-group">
+                                <label :for="field.date ? field.id + 'from' : field.id" x-text="field.title"></label>
+                                <template x-if="field.text">
+                                    <input type="text" class="form-control" dir="auto" :id="field.id" x-model="field.value" autocomplete="off">
+                                </template>
+                                <template x-if="field.choice">
+                                    <select class="form-control" :id="field.id" x-model="field.value">
+                                        <option value="" :selected="field.value === ''" th:text="#{metadataRecords.any}">همه</option>
+                                        <template x-for="option in field.options" :key="option">
+                                            <option :value="option" :selected="option === field.value" x-text="option"></option>
+                                        </template>
+                                    </select>
+                                </template>
+                                <template x-if="field.yesNo">
+                                    <select class="form-control" :id="field.id" x-model="field.value">
+                                        <option value="" :selected="field.value === ''" th:text="#{metadataRecords.any}">همه</option>
+                                        <option value="true" :selected="field.value === 'true'" th:text="#{metadata.form.true}">بله</option>
+                                        <option value="false" :selected="field.value === 'false'" th:text="#{metadata.form.false}">خیر</option>
+                                    </select>
+                                </template>
+                                <template x-if="field.number">
+                                    <div class="grid grid-cols-2 gap-2">
+                                        <input type="text" class="form-control technical" dir="ltr" inputmode="decimal" :id="field.id" x-model="field.from"
+                                               th:placeholder="#{metadata.range.from}" th:attr="aria-label=#{metadata.range.from}" autocomplete="off">
+                                        <input type="text" class="form-control technical" dir="ltr" inputmode="decimal" x-model="field.to"
+                                               th:placeholder="#{metadata.range.to}" th:attr="aria-label=#{metadata.range.to}" autocomplete="off">
+                                    </div>
+                                </template>
+                                <template x-if="field.date">
+                                    <div class="grid grid-cols-2 gap-2">
+                                        <div th:replace="~{fragments.html :: jalali-date-field('from', #{metadata.range.from})}"></div>
+                                        <div th:replace="~{fragments.html :: jalali-date-field('to', #{metadata.range.to})}"></div>
+                                    </div>
+                                </template>
+                            </div>
+                        </template>
+                    </div>
+                    <label class="flex items-center gap-2 text-sm mb-3">
+                        <input type="checkbox" name="defective" value="1" th:checked="${defective}">
+                        <span th:text="#{metadataRecords.defective}">فقط ناقص‌ها</span>
+                    </label>
+                    <div class="flex flex-wrap gap-2 mb-4">
+                        <button type="submit" class="btn btn-primary" th:text="#{metadataRecords.apply}">جستجو</button>
+                        <a class="btn btn-outline-secondary" th:href="@{/files/metadata-records(form=${chosen})}" th:text="#{metadataRecords.clear}">پاک کردن</a>
+                        <a class="btn btn-outline-secondary" id="metadata-records-excel" th:href="@{/files/metadata-records/excel} + ${query}">
+                            <i class="bi bi-file-earmark-excel" aria-hidden="true"></i>
+                            <span th:text="#{metadataRecords.excel}">خروجی Excel</span>
+                        </a>
+                    </div>
+                </form>
+
+                <div th:if="${message != null}" class="alert alert-warning" role="alert" id="metadata-records-message" th:text="${message}"></div>
+                <th:block th:if="${records != null}">
+                    <div th:if="${#lists.isEmpty(records.items())}" class="empty-state empty-state-panel" role="status"
+                         th:text="#{metadataRecords.empty}">چیزی پیدا نشد.</div>
+                    <div th:unless="${#lists.isEmpty(records.items())}" class="overflow-x-auto">
+                        <table class="table" id="metadata-records">
+                            <thead>
+                            <tr>
+                                <th th:text="#{metadataRecords.name}">نام</th>
+                                <th th:each="field : ${records.form().fields()}" th:text="${field.title()}"></th>
+                                <th th:text="#{metadataRecords.defects}">ایرادها</th>
+                            </tr>
+                            </thead>
+                            <tbody>
+                            <tr th:each="record : ${records.items()}">
+                                <td>
+                                    <a th:href="${record.externalId() == null} ? @{/files/folders/{id}/metadata(id=${record.id()})} : @{/files/file-info/{id}(id=${record.id()})}"
+                                       dir="auto" th:text="${record.name()}"></a>
+                                    <div class="text-xs text-ink-500" dir="auto" th:text="${#strings.listJoin(record.trail(), ' / ')}"></div>
+                                </td>
+                                <td th:each="field : ${records.form().fields()}" dir="auto"
+                                    th:text="${@metadataFormView.shown(field, record.document())}"></td>
+                                <td>
+                                    <ul th:unless="${#lists.isEmpty(record.defects())}" class="metadata-record-defects">
+                                        <li th:each="defect : ${@metadataFormView.sentences(record.defects())}" th:text="${defect}"></li>
+                                    </ul>
+                                </td>
+                            </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <nav th:if="${records.page() > 0 or records.hasNext()}" class="mt-3" th:aria-label="#{metadataRecords.heading}">
+                        <ul class="pagination mb-0">
+                            <li th:if="${records.page() > 0}" class="page-item">
+                                <a class="page-link" th:href="@{/files/metadata-records} + ${query} + '&amp;page=' + ${records.page() - 1}" th:text="#{action.previous}">قبلی</a>
+                            </li>
+                            <li class="page-item active" aria-current="page"><span class="page-link" th:text="${records.page() + 1}">1</span></li>
+                            <li th:if="${records.hasNext()}" class="page-item">
+                                <a class="page-link" th:href="@{/files/metadata-records} + ${query} + '&amp;page=' + ${records.page() + 1}" th:text="#{action.next}">بعدی</a>
+                            </li>
+                        </ul>
+                    </nav>
+                </th:block>
+            </th:block>
+        </div>
+    </section>
+</main>
+
+<th:block th:replace="~{fragments.html :: scripts}"></th:block>
+</body>
+</html>

@@ -74,6 +74,8 @@ public class ContentSearchApi {
                        @RequestParam(value = "folderId", required = false) Integer folderId,
                        @RequestParam(value = "metadata", required = false) String metadata,
                        @RequestParam(value = "folderMetadata", required = false) String folderMetadata,
+                       @RequestParam(value = "metadataRange", required = false) String metadataRange,
+                       @RequestParam(value = "folderMetadataRange", required = false) String folderMetadataRange,
                        @RequestParam(value = "type", required = false) List<String> types,
                        @RequestParam(value = "from", required = false) String from,
                        @RequestParam(value = "to", required = false) String to,
@@ -92,7 +94,7 @@ public class ContentSearchApi {
                 + (every ? " (every version)" : ""));
         ContentSearchService.Results results = contentSearchService.search(new ContentSearchService.SearchRequest(
                 q, name, folderId, metadata, folderMetadata, types, from, to, every, sort,
-                period, uploader, minSizeKb, maxSizeKb, visibility, source), page, size, userDetails.getId());
+                period, uploader, minSizeKb, maxSizeKb, visibility, source, metadataRange, folderMetadataRange), page, size, userDetails.getId());
         List<Hit> hits = new ArrayList<>(results.items().size());
         for (ContentSearchService.Result result : results.items()) {
             ContentSearch.Hit hit = result.hit();

@@ -1,5 +1,11 @@
 package com.hnp.filemanagement.file.web;
 
+import com.hnp.filemanagement.folder.domain.FolderClassAssignment;
+import com.hnp.filemanagement.folder.domain.FolderClassService;
+import com.hnp.filemanagement.form.FormMode;
+import com.hnp.filemanagement.form.FormTarget;
+import com.hnp.filemanagement.form.MetadataFormSettings;
+import com.hnp.filemanagement.support.ClassFixture;
 import com.hnp.filemanagement.identity.domain.ApiKeyDTO;
 import com.hnp.filemanagement.identity.domain.User;
 import com.hnp.filemanagement.folder.persistence.FolderRepository;
@@ -62,6 +68,12 @@ class ObjectStoreApiTest extends DatabaseSupport {
     @Autowired
     private com.hnp.filemanagement.file.persistence.FileInfoRepository fileInfoRepository;
 
+    @Autowired
+    private FolderClassService folderClassService;
+    @Autowired
+    private FolderClassAssignment folderClassAssignment;
+    @Autowired
+    private MetadataFormSettings metadataFormSettings;
     private int creatorId;
     private String bucket;
     private String prefix;
@@ -375,4 +387,26 @@ class ObjectStoreApiTest extends DatabaseSupport {
         return apiKeyService.create(request, creatorId).credential();
     }
 
+    @Test
+    @DisplayName("a compulsory metadata form refuses no object of v2, which carries no metadata")
+    void aFormRefusesNothing() throws Exception {
+        // Of its own grant: this class commits, and a role ADMIN it left would be in every other test's way.
+        User keeper = TestData.user();
+        keeper.setFolderGrants(new java.util.ArrayList<>(List.of(new com.hnp.filemanagement.folder.domain.UserFolderGrant(keeper,
+                folderRepository.findById(bucketFolderId).orElseThrow(), com.hnp.filemanagement.folder.domain.FolderPermission.WRITE))));
+        classWithForm(tagFolderId, userRepository.save(keeper).getId());
+        mockMvc.perform(put("/api/v2/" + bucket + "/" + prefix + "/formed/formed.txt")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + keyWith(tagFolderId + ":WRITE"))
+                        .contentType(MediaType.TEXT_PLAIN).content("x".getBytes(StandardCharsets.UTF_8)))
+                .andExpect(status().isCreated());
+    }
+
+    private int classWithForm(int folderId, int adminId) {
+        int id = folderClassService.create(ClassFixture.definition("formed" + TestData.nextSequence(), "با فرم", false, "NONE", null, List.of()), adminId);
+        folderClassAssignment.set(folderId, id, adminId);
+        metadataFormSettings.save(id, FormTarget.FILE, FormMode.REQUIRE, List.of(
+                new MetadataFormSettings.Row("contract-no", "شماره", "TEXT", true, "", "", "", ""),
+                new MetadataFormSettings.Row("amount", "مبلغ", "NUMBER", false, "", "", "", "")), adminId);
+        return id;
+    }
 }

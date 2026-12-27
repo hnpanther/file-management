@@ -111,6 +111,32 @@ public class MetadataRules {
         return checked(object);
     }
 
+    /**
+     * A stored document with a part of it changed, as JSON Merge Patch (RFC 7396) has it: a key given a value takes it, a
+     * key given {@code null} is taken away, an object is merged into the object there is, and every other key stays. The
+     * whole is held to the same limits. Empty when nothing is left.
+     */
+    public Optional<MetadataDocument> patched(Optional<MetadataDocument> stored, MetadataDocument patch) {
+        ObjectNode tree = stored.map(document -> (ObjectNode) treeOf(document)).orElseGet(JSON::createObjectNode);
+        merge(tree, treeOf(patch));
+        return checked(tree);
+    }
+
+    private static void merge(ObjectNode into, JsonNode patch) {
+        for (Map.Entry<String, JsonNode> change : patch.properties()) {
+            JsonNode value = change.getValue();
+            if (value.isNull()) {
+                into.remove(change.getKey());
+            } else if (value.isObject()) {
+                ObjectNode merged = into.get(change.getKey()) instanceof ObjectNode there ? there : JSON.createObjectNode();
+                merge(merged, value);
+                into.set(change.getKey(), merged);
+            } else {
+                into.set(change.getKey(), value);
+            }
+        }
+    }
+
     /** The document's tree, for a page or an answer to render. */
     public static JsonNode treeOf(MetadataDocument document) {
         try {

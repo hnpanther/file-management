@@ -45,6 +45,10 @@ class EndpointGuardTest extends DatabaseSupport {
             // checked in ShareLinkService.
             "ShareLinkController#landing",
             "ShareLinkController#download",
+            // Between the password and the session: the code's page and its "send again". Nobody is signed in yet; both
+            // work only for a session whose password was right a moment ago (OtpSignIn), and lead to /login otherwise.
+            "OneTimeCodeController#page",
+            "OneTimeCodeController#resend",
             // A browser's report of what the content security policy stopped, from any page, signed in or not.
             "CspReportController#report",
             // Spring Boot's error page, served to whoever reached the application.

@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl"
+      xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+    <th:block th:replace="~{fragments.html :: head-assets}"></th:block>
+    <title th:text="#{metadataForm.pageTitle}">فرم متادیتا | سامانه مدیریت اسناد</title>
+</head>
+<!-- A folder class's two metadata forms (MetadataFormController): the folders' own, and the files' below them. -->
+<body>
+<div th:replace="~{navbar.html :: navbar}"></div>
+
+<main class="container-fluid app-content">
+    <header class="page-header">
+        <div class="page-kicker" th:text="#{uploadPolicy.kicker}">تنظیمات</div>
+        <h1 th:text="#{metadataForm.heading(${folderClass.title()})}">فرم متادیتا</h1>
+        <p class="page-description" th:text="#{metadataForm.description}">فیلدهای متادیتای این طبقه.</p>
+        <a th:href="@{/settings/folder-classes}" class="btn btn-sm btn-outline-secondary mt-2">
+            <i class="bi bi-arrow-right" aria-hidden="true"></i>
+            <span th:text="#{metadataForm.back}">بازگشت به طبقه‌ها</span>
+        </a>
+    </header>
+
+    <div th:if="${saved != null}" class="alert alert-success mb-5" role="status" id="success_message" th:text="${saved}"></div>
+    <div th:if="${refused != null}" class="alert alert-warning mb-5" role="alert" id="warning_message" th:text="${refused}"></div>
+
+    <section th:each="form : ${forms}" class="card mb-5" th:id="|form-${form.target()}|" th:aria-labelledby="|title-${form.target()}|">
+        <div class="card-body">
+            <h2 th:id="|title-${form.target()}|" class="mb-1 text-base font-semibold" th:text="#{'metadataForm.target.' + ${form.target()}}">فرم</h2>
+            <p class="field-hint mb-4" th:text="#{'metadataForm.hint.' + ${form.target()}}"></p>
+            <p th:unless="${form.exists()}" class="field-hint mb-3" th:text="#{metadataForm.none}">هنوز فرمی تعریف نشده است.</p>
+            <form method="post" th:action="@{/settings/folder-classes/{id}/forms/{target}(id=${folderClass.id()},target=${form.target()})}">
+                <div class="form-group max-w-md">
+                    <label th:for="|mode-${form.target()}|" th:text="#{metadataForm.mode}">سخت‌گیری</label>
+                    <select th:id="|mode-${form.target()}|" name="mode" class="form-control">
+                        <option th:each="mode : ${form.modes()}" th:value="${mode}" th:selected="${mode.name() == form.mode()}"
+                                th:text="#{'metadataForm.mode.' + ${mode}}">فقط هشدار</option>
+                    </select>
+                    <p class="field-hint" th:text="#{metadataForm.modeHint}"></p>
+                </div>
+                <div class="overflow-x-auto mt-3">
+                    <table class="table metadata-form-fields">
+                        <thead>
+                        <tr>
+                            <th th:text="#{metadataForm.field.key}">کلید</th>
+                            <th th:text="#{metadataForm.field.title}">عنوان</th>
+                            <th th:text="#{metadataForm.field.type}">نوع</th>
+                            <th th:text="#{metadataForm.field.required}">الزامی؟</th>
+                            <th th:text="#{metadataForm.field.min}">از / حداقل</th>
+                            <th th:text="#{metadataForm.field.max}">تا / حداکثر</th>
+                            <th th:text="#{metadataForm.field.rule}">گزینه‌ها یا الگو</th>
+                            <th><span class="sr-only" th:text="#{apiKey.column.actions}">عملیات</span></th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <tr th:each="row : ${form.rows()}" th:insert="~{:: field-cells(${row})}"></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p class="field-hint" th:text="#{metadataForm.field.keyHint}">بهتر است انگلیسی و با حروف کوچک باشد.</p>
+                <div class="form-actions" sec:authorize="hasAuthority('SAVE_FOLDER_CLASS') || hasAuthority('ADMIN')">
+                    <button type="button" class="btn btn-outline-secondary add-metadata-field">
+                        <i class="bi bi-plus" aria-hidden="true"></i>
+                        <span th:text="#{metadataForm.addField}">فیلد دیگر</span>
+                    </button>
+                    <button type="submit" class="btn btn-primary">
+                        <i class="bi bi-check2" aria-hidden="true"></i>
+                        <span th:text="#{action.save}">ذخیره</span>
+                    </button>
+                </div>
+            </form>
+            <form th:if="${form.exists()}" method="post" class="mt-3" sec:authorize="hasAuthority('SAVE_FOLDER_CLASS') || hasAuthority('ADMIN')"
+                  th:action="@{/settings/folder-classes/{id}/forms/{target}/delete(id=${folderClass.id()},target=${form.target()})}">
+                <button type="submit" class="btn btn-danger-outline btn-sm" th:attr="data-confirm=#{metadataForm.deleteConfirm}">
+                    <i class="bi bi-trash" aria-hidden="true"></i>
+                    <span th:text="#{metadataForm.deleteForm}">حذف فرم</span>
+                </button>
+            </form>
+        </div>
+    </section>
+
+    <template id="metadata-field-row">
+        <tr th:insert="~{:: field-cells(${empty})}"></tr>
+    </template>
+    <th:block th:if="${false}">
+        <th:block th:fragment="field-cells(row)">
+            <td><input name="fieldKey" th:value="${row.key()}" class="form-control technical" dir="ltr" type="text" maxlength="100"
+                       th:attr="aria-label=#{metadataForm.field.key}" placeholder="end_date"></td>
+            <td><input name="fieldTitle" th:value="${row.title()}" class="form-control" type="text" maxlength="200"
+                       th:attr="aria-label=#{metadataForm.field.title}"></td>
+            <td>
+                <select name="fieldType" class="form-control" th:attr="aria-label=#{metadataForm.field.type}">
+                    <option th:each="type : ${types}" th:value="${type}" th:selected="${type.name() == row.type()}"
+                            th:text="#{'metadataForm.type.' + ${type}}">متن</option>
+                </select>
+            </td>
+            <td>
+                <select name="fieldRequired" class="form-control" th:attr="aria-label=#{metadataForm.field.required}">
+                    <option value="false" th:selected="${!row.required()}" th:text="#{metadata.form.false}">خیر</option>
+                    <option value="true" th:selected="${row.required()}" th:text="#{metadata.form.true}">بله</option>
+                </select>
+            </td>
+            <td><input name="fieldMin" th:value="${row.min()}" class="form-control technical" dir="ltr" type="text" maxlength="60"
+                       th:attr="aria-label=#{metadataForm.field.min}"></td>
+            <td><input name="fieldMax" th:value="${row.max()}" class="form-control technical" dir="ltr" type="text" maxlength="60"
+                       th:attr="aria-label=#{metadataForm.field.max}"></td>
+            <td>
+                <textarea name="fieldOptions" class="form-control" rows="3" th:text="${row.options()}"
+                          th:attr="aria-label=#{metadataForm.field.options},placeholder=#{metadataForm.field.options}"></textarea>
+                <input name="fieldPattern" th:value="${row.pattern()}" class="form-control technical" dir="ltr" type="text" maxlength="200"
+                       th:attr="aria-label=#{metadataForm.field.pattern},placeholder=#{metadataForm.field.pattern}">
+            </td>
+            <td class="text-nowrap">
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-field-up th:title="#{metadataForm.moveUp}"
+                        th:attr="aria-label=#{metadataForm.moveUp}"><i class="bi bi-arrow-up" aria-hidden="true"></i></button>
+                <button type="button" class="btn btn-sm btn-danger-outline" data-field-remove th:title="#{metadataForm.removeField}"
+                        th:attr="aria-label=#{metadataForm.removeField}"><i class="bi bi-trash" aria-hidden="true"></i></button>
+            </td>
+        </th:block>
+    </th:block>
+</main>
+
+<th:block th:replace="~{fragments.html :: scripts}"></th:block>
+<script th:nonce="${cspNonce}">
+    (function () {
+        /* What a kind of field does not have is not shown; a hidden input still posts, so the rows stay in step. */
+        function fit(row) {
+            const type = row.querySelector("[name=fieldType]").value;
+            row.querySelector("[name=fieldOptions]").hidden = type !== "CHOICE";
+            row.querySelector("[name=fieldPattern]").hidden = type !== "TEXT";
+            ["fieldMin", "fieldMax"].forEach(name => {
+                row.querySelector("[name=" + name + "]").style.visibility = type === "CHOICE" || type === "BOOLEAN" ? "hidden" : "";
+            });
+        }
+        document.querySelectorAll(".metadata-form-fields tbody tr").forEach(fit);
+        document.addEventListener("change", event => {
+            if (event.target.matches("[name=fieldType]")) {
+                fit(event.target.closest("tr"));
+            }
+        });
+        document.addEventListener("click", event => {
+            const add = event.target.closest(".add-metadata-field");
+            const up = event.target.closest("[data-field-up]");
+            const remove = event.target.closest("[data-field-remove]");
+            if (add) {
+                const row = document.getElementById("metadata-field-row").content.firstElementChild.cloneNode(true);
+                add.closest("form").querySelector("tbody").appendChild(row);
+                fit(row);
+                row.querySelector("input").focus();
+            } else if (up) {
+                const row = up.closest("tr");
+                if (row.previousElementSibling) {
+                    row.parentElement.insertBefore(row, row.previousElementSibling);
+                    up.focus();
+                }
+            } else if (remove) {
+                remove.closest("tr").remove();
+            }
+        });
+    }());
+</script>
+</body>
+</html>

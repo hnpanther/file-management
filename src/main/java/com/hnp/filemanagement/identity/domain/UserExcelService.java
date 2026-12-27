@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.identity.domain;
 
+import com.hnp.filemanagement.shared.util.Digits;
 import com.hnp.filemanagement.identity.persistence.UserRepository;
 import com.hnp.filemanagement.shared.exception.InvalidDataException;
 import com.hnp.filemanagement.shared.util.ExcelWorkbookBuilder;
@@ -139,7 +140,7 @@ public class UserExcelService {
                 List.of(
                         List.of("کد پرسنلی", "بله", "عدد یکتا (مثلاً 2051)"),
                         List.of("نام / نام خانوادگی", "بله", "متن فارسی یا انگلیسی"),
-                        List.of("شماره تلفن", "بله", "۱۱ رقم با صفر ابتدا (مثلاً 09121234567) — یکتا"),
+                        List.of("شماره تلفن", "اختیاری", "۱۱ رقم با صفر ابتدا (مثلاً 09121234567) — یکتا"),
                         List.of("کد ملی", "بله", "۱۰ رقم (مثلاً 0012345678) — یکتا"),
                         List.of("نام کاربری", "بله", "یکتا بدون فاصله (مثلاً a.rezaei)"),
                         List.of("رمز عبور", "برای داخلی بله", "مطابق سیاست رمز عبور سامانه؛ برای اکتیو دایرکتوری می‌تواند خالی باشد"),
@@ -251,11 +252,11 @@ public class UserExcelService {
     }
 
     private UserDTO parseRow(Row row, DataFormatter formatter) {
-        String personelRaw = toAsciiDigits(cellText(row, 0, formatter));
+        String personelRaw = Digits.toAscii(cellText(row, 0, formatter));
         String firstName = cellText(row, 1, formatter);
         String lastName = cellText(row, 2, formatter);
-        String phoneRaw = toAsciiDigits(cellText(row, 3, formatter));
-        String nationalRaw = toAsciiDigits(cellText(row, 4, formatter));
+        String phoneRaw = Digits.toAscii(cellText(row, 3, formatter));
+        String nationalRaw = Digits.toAscii(cellText(row, 4, formatter));
         String username = cellText(row, 5, formatter);
         String password = cellText(row, 6, formatter);
         String authTypeRaw = cellText(row, 7, formatter);
@@ -279,7 +280,7 @@ public class UserExcelService {
             throw new InvalidDataException("نام کاربری الزامی است و نباید شامل فاصله باشد");
         }
         String phone = normalizePhone(phoneRaw);
-        if (phone.length() != 11) {
+        if (!phoneRaw.isEmpty() && phone.length() != 11) {
             throw new InvalidDataException("شماره تلفن باید ۱۱ رقم باشد: " + phoneRaw);
         }
         String nationalCode = normalizeNationalCode(nationalRaw);
@@ -305,7 +306,7 @@ public class UserExcelService {
         dto.setPersonelCode(personelCode);
         dto.setFirstName(firstName);
         dto.setLastName(lastName);
-        dto.setPhoneNumber(phone);
+        dto.setPhoneNumber(phone.isEmpty() ? null : phone);
         dto.setNationalCode(nationalCode);
         dto.setUsername(username);
         dto.setPassword(effectivePassword);
@@ -320,7 +321,7 @@ public class UserExcelService {
         if (raw == null || raw.isBlank()) {
             return 0;
         }
-        String v = toAsciiDigits(raw).trim().toLowerCase(Locale.ROOT);
+        String v = Digits.toAscii(raw).trim().toLowerCase(Locale.ROOT);
         return switch (v) {
             case "0", "both", "either", "هر دو", "هردو", "داخلی و اکتیو دایرکتوری" -> 0;
             case "1", "local", "داخلی", "محلی", "فقط داخلی" -> 1;
@@ -333,7 +334,7 @@ public class UserExcelService {
         if (raw == null || raw.isBlank()) {
             return defaultValue;
         }
-        String v = toAsciiDigits(raw).trim().toLowerCase(Locale.ROOT);
+        String v = Digits.toAscii(raw).trim().toLowerCase(Locale.ROOT);
         return switch (v) {
             case "1", "true", "yes", "active", "enabled", "فعال", "بله", "دارد", "آری" -> true;
             case "0", "false", "no", "inactive", "disabled", "غیرفعال", "خیر", "ندارد", "نه" -> false;
@@ -357,24 +358,6 @@ public class UserExcelService {
             return "0".repeat(10 - clean.length()) + clean;
         }
         return clean;
-    }
-
-    private static String toAsciiDigits(String input) {
-        if (input == null || input.isEmpty()) {
-            return "";
-        }
-        StringBuilder sb = new StringBuilder(input.length());
-        for (int i = 0; i < input.length(); i++) {
-            char ch = input.charAt(i);
-            if (ch >= '\u06F0' && ch <= '\u06F9') {
-                sb.append((char) ('0' + (ch - '\u06F0')));
-            } else if (ch >= '\u0660' && ch <= '\u0669') {
-                sb.append((char) ('0' + (ch - '\u0660')));
-            } else {
-                sb.append(ch);
-            }
-        }
-        return sb.toString().trim();
     }
 
     private static String cellText(Row row, int colIndex, DataFormatter formatter) {

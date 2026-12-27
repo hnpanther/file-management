@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.Optional;
 
 /**
  * Gregorian to Jalali (Solar Hijri) conversion, for the dates the pages show - and the one place
@@ -67,6 +68,11 @@ public class JalaliDate {
 
     /** {@code ۱۴۰۵/۰۶/۲۴}, or an empty string for a missing value. A date has no zone to apply. */
     public String format(LocalDate value) {
+        return written(value);
+    }
+
+    /** {@link #format(LocalDate)} where there is no bean to ask: a day has no zone. */
+    public static String written(LocalDate value) {
         return value == null ? "" : persianDigits(date(value));
     }
 
@@ -117,6 +123,16 @@ public class JalaliDate {
         public String iso() {
             return String.format("%04d-%02d", year, month);
         }
+    }
+
+    /** The Gregorian day of a Jalali date as somebody wrote it, or empty when there is no such day (30 Esfand of most years). */
+    public static Optional<LocalDate> gregorianOf(int year, int month, int day) {
+        if (month < 1 || month > 12 || day < 1 || day > 31 || year < BREAKS[0] + 1 || year >= BREAKS[BREAKS.length - 1] - 1) {
+            return Optional.empty();
+        }
+        LocalDate date = toGregorian(year, month, day);
+        int[] back = toJalali(date);
+        return back[0] == year && back[1] == month && back[2] == day ? Optional.of(date) : Optional.empty();
     }
 
     /** The Gregorian day a Jalali date falls on - the inverse of the conversion the pages show. */

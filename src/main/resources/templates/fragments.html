@@ -488,18 +488,69 @@
   x-data scope this fragment opens. `initial` is the document as JSON text, or empty; `hint` a
   message for under it, or null.
 -->
-<div th:fragment="metadata-editor(initial, hint, field)" class="metadata-editor"
-     th:attr="data-initial=${initial},data-invalid=#{metadata.editor.invalid},data-not-flat=#{metadata.editor.notFlat},data-duplicate=#{metadata.editor.duplicate}"
-     x-data="metadataEditor({ initial: $el.dataset.initial, copy: { invalid: $el.dataset.invalid, notFlat: $el.dataset.notFlat, duplicate: $el.dataset.duplicate } })">
+<div th:fragment="metadata-editor(initial, hint, field)"
+     th:replace="~{fragments.html :: metadata-form-editor(${initial}, ${hint}, ${field}, null, null)}"></div>
+
+<!--
+  The same with the metadata form of the folder's class (`form`, a MetadataForm or null): its fields first, each in its
+  own kind of input, then the other keys. `formUrl` on the upload page alone, where the form is the chosen folder's.
+-->
+<div th:fragment="metadata-form-editor(initial, hint, field, form, formUrl)" class="metadata-editor"
+     th:with="formJson=${@metadataFormView.json(form)}"
+     th:attr="data-initial=${initial},data-form=${formJson},data-form-url=${formUrl},data-invalid=#{metadata.editor.invalid},data-not-flat=#{metadata.editor.notFlat},data-duplicate=#{metadata.editor.duplicate},data-load-failed=#{metadata.form.loadFailed}"
+     x-data="metadataEditor({ initial: $el.dataset.initial, form: $el.dataset.form, formUrl: $el.dataset.formUrl, copy: { invalid: $el.dataset.invalid, notFlat: $el.dataset.notFlat, duplicate: $el.dataset.duplicate, loadFailed: $el.dataset.loadFailed } })"
+     @upload-folder.window="followFolder($event.detail.id)">
     <input type="hidden" th:name="${field}" :value="value">
     <div class="flex flex-wrap items-center gap-2 mb-2">
-        <span class="text-sm font-medium" th:text="#{metadata.editor.title}">متادیتا</span>
+        <span class="text-sm font-medium" x-show="!form" th:text="#{metadata.editor.title}">متادیتا (اختیاری)</span>
+        <span class="text-sm font-medium" x-show="form" x-cloak th:text="#{metadata.title}">متادیتا</span>
+        <span class="badge metadata-form-badge" x-show="form" x-cloak x-text="form ? form.title : ''"></span>
         <button type="button" class="btn btn-sm btn-outline-secondary" x-show="mode === 'rows'" @click="toJson()"
                 th:text="#{metadata.editor.asJson}">نمایش به صورت JSON</button>
         <button type="button" class="btn btn-sm btn-outline-secondary" x-show="mode === 'json'" x-cloak @click="toRows()"
                 th:text="#{metadata.editor.asRows}">نمایش به صورت ردیف</button>
     </div>
     <div x-show="mode === 'rows'" class="metadata-editor-rows">
+        <div class="form-grid mb-3" x-show="fields.length" x-cloak>
+            <template x-for="field in fields" :key="field.id">
+                <div class="form-group metadata-form-field">
+                    <label :for="field.date ? field.id + 'value' : field.id">
+                        <span x-text="field.title"></span>
+                        <span class="metadata-form-required" x-show="field.required" th:title="#{metadata.form.required}" aria-hidden="true">*</span>
+                        <span class="sr-only" x-show="field.required" th:text="#{metadata.form.required}">الزامی</span>
+                    </label>
+                    <template x-if="field.text">
+                        <input type="text" class="form-control" dir="auto" :id="field.id" x-model="field.value" autocomplete="off">
+                    </template>
+                    <template x-if="field.number">
+                        <input type="text" class="form-control technical" dir="ltr" inputmode="decimal" :id="field.id" x-model="field.value"
+                               autocomplete="off">
+                    </template>
+                    <template x-if="field.date">
+                        <div th:replace="~{fragments.html :: jalali-date-field('value', null)}"></div>
+                    </template>
+                    <template x-if="field.choice">
+                        <select class="form-control" :id="field.id" x-model="field.value">
+                            <option value="" :selected="field.value === ''" th:text="#{metadata.form.choose}">انتخاب کنید</option>
+                            <option x-show="field.foreign" :disabled="!field.foreign" :value="field.foreign ? field.value : '-'"
+                                    :selected="field.foreign" x-text="field.value"></option>
+                            <template x-for="option in field.options" :key="option">
+                                <option :value="option" :selected="option === field.value" x-text="option"></option>
+                            </template>
+                        </select>
+                    </template>
+                    <template x-if="field.yesNo">
+                        <select class="form-control" :id="field.id" x-model="field.value">
+                            <option value="" :selected="field.value === ''" th:text="#{metadata.form.choose}">انتخاب کنید</option>
+                            <option value="true" :selected="field.value === 'true'" th:text="#{metadata.form.true}">بله</option>
+                            <option value="false" :selected="field.value === 'false'" th:text="#{metadata.form.false}">خیر</option>
+                        </select>
+                    </template>
+                </div>
+            </template>
+        </div>
+        <p class="field-hint mb-2" x-show="warnsOnly" x-cloak th:text="#{metadata.form.warnHint}">این فرم فقط هشدار می‌دهد.</p>
+        <p class="text-sm mb-2" x-show="form && rows.length" x-cloak th:text="#{metadata.form.otherKeys}">کلیدهای دیگر</p>
         <template x-for="(row, index) in rows" :key="index">
             <div class="flex flex-wrap gap-2 mb-2">
                 <input type="text" class="form-control metadata-editor-key" dir="auto" maxlength="100"
@@ -516,6 +567,48 @@
               x-model="text" th:attr="aria-label=#{metadata.editor.title}" spellcheck="false"></textarea>
     <p class="alert alert-warning mt-2" role="alert" x-show="error" x-cloak x-text="error"></p>
     <p class="field-hint mt-2" th:if="${hint != null}" th:text="${hint}"></p>
+</div>
+
+<!-- A document by its form: the fields by their titles, then its other keys; and what does not fit. -->
+<div th:fragment="metadata-form-table(document, form, defects)" class="metadata-document">
+    <div th:unless="${form == null or #lists.isEmpty(defects)}" class="alert alert-warning mb-2" role="note" id="metadata-defects">
+        <span th:text="#{metadata.form.defects}">این متادیتا با فرم پوشه نمی‌خواند:</span>
+        <ul class="mb-0"><li th:each="defect : ${defects}" th:text="${defect}"></li></ul>
+    </div>
+    <th:block th:if="${form == null}">
+        <div th:replace="~{fragments.html :: metadata-table(${document})}"></div>
+    </th:block>
+    <table th:unless="${form == null}" class="table metadata-rows">
+        <tbody>
+        <tr th:each="row : ${@metadataFormView.rows(form, document)}">
+            <th scope="row" class="metadata-key" dir="auto" th:text="${row.title()}" th:title="${row.key()}"></th>
+            <td dir="auto">
+                <pre th:if="${row.structured()}" class="metadata-structured" dir="ltr" th:text="${row.value()}"></pre>
+                <span th:unless="${row.structured()}" class="metadata-value" th:text="${#strings.isEmpty(row.value()) ? '—' : row.value()}"></span>
+            </td>
+        </tr>
+        </tbody>
+    </table>
+</div>
+
+<!-- Ranges of numbers or days asked of a document's keys (metadataRanges in app.js), posted as `field`. -->
+<div th:fragment="metadata-ranges(initial, field)" class="metadata-ranges" th:attr="data-initial=${initial}"
+     x-data="metadataRanges({ initial: $el.dataset.initial })">
+    <input type="hidden" th:name="${field}" :value="value">
+    <h4 class="text-sm mb-1" th:text="#{metadata.range.title}">بازهٔ عدد یا تاریخ</h4>
+    <template x-for="(row, index) in rows" :key="index">
+        <div class="flex flex-wrap gap-2 mb-2">
+            <input type="text" class="form-control metadata-editor-key" dir="auto" maxlength="100" x-model="row.key"
+                   th:placeholder="#{metadata.range.key}" th:attr="aria-label=#{metadata.range.key}">
+            <input type="text" class="form-control technical metadata-range-end" dir="ltr" x-model="row.from"
+                   th:placeholder="#{metadata.range.from}" th:attr="aria-label=#{metadata.range.from}">
+            <input type="text" class="form-control technical metadata-range-end" dir="ltr" x-model="row.to"
+                   th:placeholder="#{metadata.range.to}" th:attr="aria-label=#{metadata.range.to}">
+            <button type="button" class="btn btn-sm btn-danger-outline" @click="remove(index)" th:text="#{metadata.range.remove}">حذف بازه</button>
+        </div>
+    </template>
+    <button type="button" class="btn btn-sm btn-outline-secondary" @click="add()" th:text="#{metadata.range.add}">افزودن بازه</button>
+    <p class="field-hint mt-2" th:text="#{metadata.range.hint}">عدد یا تاریخ.</p>
 </div>
 
 <!--
@@ -545,7 +638,11 @@
             <i class="bi bi-calendar3" aria-hidden="true"></i>
         </button>
     </div>
-    <div class="jalali-picker-popup" x-show="open" x-cloak x-transition.opacity.duration.120ms role="dialog">
+    <div th:replace="~{fragments.html :: jalali-picker-popup}"></div>
+</div>
+
+<!-- The calendar of a picker, for the component around it. -->
+    <div th:fragment="jalali-picker-popup" class="jalali-picker-popup" x-show="open" x-cloak x-transition.opacity.duration.120ms role="dialog">
         <div class="jalali-picker-head">
             <div class="jalali-picker-nav">
                 <button type="button" @click="prevYear()" th:title="#{jalali.picker.prevYear}" th:attr="aria-label=#{jalali.picker.prevYear}">
@@ -585,6 +682,19 @@
             <button type="button" class="btn btn-sm btn-outline-secondary" @click="clear()" th:text="#{jalali.picker.clear}">پاک کردن</button>
         </div>
     </div>
+
+<!-- A day of one field of a form or a filter, inside its x-for: `part` is which of the field's values. -->
+<div th:fragment="jalali-date-field(part, label)" class="jalali-picker" th:attr="data-part=${part}"
+     x-data="jalaliDateField(field, $el.dataset.part)" @click.outside="close()" @keydown.escape="close()">
+    <div class="jalali-picker-input-wrap">
+        <input type="text" :id="field.id + $root.dataset.part" class="form-control technical" dir="ltr" x-model="display"
+               @focus="open = true" @input="onManualInput()" th:placeholder="#{jalali.picker.placeholder}" autocomplete="off"
+               th:attr="aria-label=${label}">
+        <button type="button" class="jalali-picker-trigger" @click="toggle()" th:attr="aria-label=#{jalali.picker.open}">
+            <i class="bi bi-calendar3" aria-hidden="true"></i>
+        </button>
+    </div>
+    <div th:replace="~{fragments.html :: jalali-picker-popup}"></div>
 </div>
 
 <!-- Reusable search bar for IMS lists -->

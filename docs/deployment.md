@@ -864,6 +864,28 @@ use meanwhile. Until a file has had its turn, a word written with `ة` or `ۀ` i
 SELECT count(*) FROM file_content WHERE state = 'DONE' AND indexed = 0;
 ```
 
+**A one-time code at sign-in** (`V3.43`; off until an administrator switches it on at `/settings/otp`).
+
+1. Set the address, the header and its value, and the text (`{code}` in it is the code). The value of the header is stored encrypted with
+   `FILEMANAGEMENT_S3_SECRET_ENCRYPTION_KEY` - **give that a value of its own first** ([issue 151](issues.md)); changed later, the value has to be typed again.
+2. Send the test, and only then switch it on. The server must reach that address; only an administrator can name it.
+3. On a person's page, their phone or e-mail and then «ورود با کد». With the setting off nobody is asked, whatever their page says; switched on again, those
+   who had it are asked again.
+4. **Whoever is asked for a code cannot use the network drive** while the setting is on - Windows has nowhere to type one.
+5. **Keep one administrator without it**, or know the way back: `FILEMANAGEMENT_AUTH_OTP_SUSPENDED=true` and a restart, for when the sending service is down.
+
+| Variable | Default | |
+|---|---|---|
+| `FILEMANAGEMENT_AUTH_OTP_SUSPENDED` | `false` | nobody is asked for a code - an emergency |
+| `FILEMANAGEMENT_AUTH_OTP_VALIDITY_SECONDS` | `120` | how long a code is good |
+| `FILEMANAGEMENT_AUTH_OTP_RESEND_SECONDS` | `60` | before another can be asked for |
+| `FILEMANAGEMENT_AUTH_OTP_TIMEOUT_SECONDS` | `10` | how long the sending service is waited for |
+
+**Metadata forms** (`V3.44`). Nothing is asked of anybody until a form is defined on a folder class. The migration goes once through every document of metadata
+there is, to list its numbers and days for the searches by range: with hundreds of thousands of documents, minutes. Define a form as «فقط هشدار» first, look
+at «فهرست بر اساس متادیتا» for what is missing, tell the integrations that upload there ([api-v1.md](api-v1.md#metadata-forms)), and only then make it
+compulsory: **from that moment an upload over v1 without the fields is refused**. The page's permission, `METADATA_RECORDS_PAGE`, is no part of `USER`.
+
 **A public upload is a permission** (`V3.42`, a switch on API keys; issue 152). Before, whoever could upload could make the file public as they did.
 
 * **API clients (APEX) change nothing.** The migration switches «عمومی کردن فایل هنگام بارگذاری (public-file)» **on for every `V1` key there is**, so a

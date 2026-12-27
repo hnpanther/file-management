@@ -1,5 +1,7 @@
 package com.hnp.filemanagement.identity.security;
 
+import java.util.function.Predicate;
+import com.hnp.filemanagement.identity.otp.OneTimeCodeRequiredException;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.LockedException;
@@ -26,11 +28,15 @@ public class LockoutAuthenticationManager implements AuthenticationManager {
     private final AuthenticationManager delegate;
     private final LoginAttempts attempts;
     private final SignInAudit signInAudit;
+    private final Predicate<UserDetailsImpl> codeAsked;
 
-    public LockoutAuthenticationManager(AuthenticationManager delegate, LoginAttempts attempts, SignInAudit signInAudit) {
+    /** @param codeAsked whether this person is asked for a one-time code after the password (roadmap 13.23) */
+    public LockoutAuthenticationManager(AuthenticationManager delegate, LoginAttempts attempts, SignInAudit signInAudit,
+                                        Predicate<UserDetailsImpl> codeAsked) {
         this.delegate = delegate;
         this.attempts = attempts;
         this.signInAudit = signInAudit;
+        this.codeAsked = codeAsked;
     }
 
     @Override
@@ -49,10 +55,9 @@ public class LockoutAuthenticationManager implements AuthenticationManager {
             signInAudit.refused(username, nobody, attempts.failed(username, addressOf(authentication)));
             throw nobody;
         }
+        Authentication authenticated;
         try {
-            Authentication authenticated = delegate.authenticate(authentication);
-            attempts.succeeded(username);
-            return authenticated;
+            authenticated = delegate.authenticate(authentication);
         } catch (BadCredentialsException wrongPassword) {
             boolean lockedNow = attempts.failed(username, addressOf(authentication));
             signInAudit.refused(username, wrongPassword, lockedNow);
@@ -62,6 +67,26 @@ public class LockoutAuthenticationManager implements AuthenticationManager {
             signInAudit.refused(username, refused, false);
             throw refused;
         }
+        if (authenticated.getPrincipal() instanceof UserDetailsImpl user && codeAsked.test(user)) {
+            requireCode(user, addressOf(authentication));
+        }
+        attempts.succeeded(username);
+        return authenticated;
+    }
+
+    /**
+     * The password is right and is not enough. Nothing counted against the name is forgotten yet - the code's own step
+     * does that - and a name locked by wrong codes is locked however it was typed to the directory.
+     */
+    private void requireCode(UserDetailsImpl user, String address) {
+        if (attempts.isLocked(user.getUsername())) {
+            attempts.refused(user.getUsername(), address);
+            LockedException locked = new LockedException("too many failed sign-ins; try again later");
+            signInAudit.refused(user.getUsername(), locked, false);
+            throw locked;
+        }
+        signInAudit.codeRequired(user.getUsername());
+        throw new OneTimeCodeRequiredException(user);
     }
 
     private static String addressOf(Authentication authentication) {

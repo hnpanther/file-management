@@ -1,5 +1,9 @@
 package com.hnp.filemanagement.identity.security;
 
+import com.hnp.filemanagement.identity.otp.OneTimeCodeConfigurer;
+import com.hnp.filemanagement.identity.otp.OneTimeCodeRequiredException;
+import com.hnp.filemanagement.identity.otp.OtpSettingService;
+import com.hnp.filemanagement.identity.otp.OtpSignIn;
 import com.hnp.filemanagement.file.web.UploadSpace;
 import com.hnp.filemanagement.file.web.UploadSpaceFilter;
 import org.springframework.beans.factory.annotation.Value;
@@ -106,7 +110,7 @@ public class SecurityConfig {
      */
     @Bean
     public AuthenticationManager authenticationManager(HttpSecurity httpSecurity, LoginAttempts loginAttempts,
-                                                       SignInAudit signInAudit) throws Exception {
+                                                       SignInAudit signInAudit, OtpSettingService otpSettings) throws Exception {
         AuthenticationManagerBuilder authenticationManagerBuilder = httpSecurity.getSharedObject(AuthenticationManagerBuilder.class);
 
         if(activeDirectoryEnabled) {
@@ -116,7 +120,8 @@ public class SecurityConfig {
             authenticationManagerBuilder.authenticationProvider(daoAuthenticationProvider());
         }
 
-        return new LockoutAuthenticationManager(authenticationManagerBuilder.build(), loginAttempts, signInAudit);
+        return new LockoutAuthenticationManager(authenticationManagerBuilder.build(), loginAttempts, signInAudit,
+                otpSettings::asks);
     }
 
     /**
@@ -128,7 +133,7 @@ public class SecurityConfig {
     public SecurityFilterChain securityFilterChain(HttpSecurity httpSecurity, AuthenticationManager authenticationManager,
                                                    PublicFilesAuthorizationManager publicFilesAccess,
                                                    SessionRegistry sessionRegistry, SignInAudit signInAudit,
-                                                   ContentSecurityPolicy contentSecurityPolicy,
+                                                   OtpSignIn otpSignIn, ContentSecurityPolicy contentSecurityPolicy,
                                                    UploadSpace uploadSpace) throws Exception {
         return httpSecurity
                 .authorizeHttpRequests(
@@ -144,6 +149,8 @@ public class SecurityConfig {
                             // formLogin().permitAll() would otherwise only permit exact "/login" with no query
                             // string and bounce "/login?error" back to "/login", hiding every sign-in message.
                             auth.requestMatchers("/login").permitAll();
+                            // Between the password and the one-time code nobody is signed in (roadmap 13.23).
+                            auth.requestMatchers(OneTimeCodeConfigurer.PAGE, OneTimeCodeConfigurer.PAGE + "/resend").permitAll();
                             // A temporary share link is the access (roadmap 10.5): public,
                             // whatever the public-files switch says; the token decides.
                             auth.requestMatchers("/share/**").permitAll();
@@ -173,8 +180,10 @@ public class SecurityConfig {
                         .successHandler(signedIn(signInAudit))
                         // A locked name says so (issue 105); every other failure is the same "wrong
                         // username or password", whether or not the name exists.
-                        .failureHandler(loginFailureHandler())
+                        .failureHandler(loginFailureHandler(otpSignIn))
                         .permitAll())
+                // The code of a person who is asked for one, ending as the form does.
+                .with(new OneTimeCodeConfigurer(otpSignIn, signedIn(signInAudit)), code -> { })
                 .logout(
                         logout -> logout
                                 .logoutRequestMatcher(PathPatternRequestMatcher.pathPattern("/logout"))
@@ -242,11 +251,24 @@ public class SecurityConfig {
         };
     }
 
-    private static AuthenticationFailureHandler loginFailureHandler() {
+    private static AuthenticationFailureHandler loginFailureHandler(OtpSignIn otpSignIn) {
         ExceptionMappingAuthenticationFailureHandler handler = new ExceptionMappingAuthenticationFailureHandler();
         handler.setExceptionMappings(Map.of(LockedException.class.getName(), "/login?locked"));
         handler.setDefaultFailureUrl("/login?error");
-        return handler;
+        return (request, response, exception) -> {
+            // The password was right, and a one-time code follows it (roadmap 13.23).
+            if (exception instanceof OneTimeCodeRequiredException required) {
+                response.sendRedirect(request.getContextPath() + switch (otpSignIn.begin(request, required)) {
+                    case SENT -> OneTimeCodeConfigurer.PAGE;
+                    case ALREADY_SENT -> OneTimeCodeConfigurer.PAGE + "?already";
+                    case NOT_SENT -> "/login?codeNotSent";
+                    case TOO_MANY -> "/login?codeTooMany";
+                    case START_AGAIN -> "/login?codeAgain";
+                });
+                return;
+            }
+            handler.onAuthenticationFailure(request, response, exception);
+        };
     }
 
     /**
@@ -400,7 +422,7 @@ public class SecurityConfig {
                                                       com.hnp.filemanagement.webdav.WebDavService webDavService,
                                                       com.hnp.filemanagement.webdav.WebDavProperties webDavProperties,
                                                       com.hnp.filemanagement.identity.domain.UserService userService,
-                                                      LoginAttempts loginAttempts,
+                                                      LoginAttempts loginAttempts, OtpSettingService otpSettings,
                                                       java.time.Clock clock) throws Exception {
         return httpSecurity
                 .securityMatcher(com.hnp.filemanagement.webdav.WebDavService.MOUNT,
@@ -415,7 +437,8 @@ public class SecurityConfig {
                         .accessDeniedHandler((request, response, accessDeniedException) ->
                                 response.setStatus(HttpStatus.FORBIDDEN.value())))
                 // No session: without this every request of a drive is a BCrypt or a bind to the directory.
-                .authenticationManager(new RememberedCredentials(authenticationManager, userService, loginAttempts, clock))
+                .authenticationManager(new RememberedCredentials(authenticationManager, userService, loginAttempts, clock,
+                        otpSettings::asks))
                 .addFilterAfter(new ForcePasswordChangeFilter(), AnonymousAuthenticationFilter.class)
                 .addFilterAfter(new com.hnp.filemanagement.webdav.WebDavFilter(webDavService, webDavProperties),
                         AuthorizationFilter.class)

@@ -14,6 +14,7 @@ the last fifty that are over are on **پایش سامانه** (`/settings/monito
 | **Storage** (`storage`) | the bucket, or the directory, does not answer - as readiness asks it | critical |
 | **Reading of contents** (`reading`) | it should run and does not; Tika has not answered for `tika-down-minutes` (15); a new file has waited `reading-stuck-hours` (24) | warning |
 | **Failed requests** (`errors`) | of the requests of the last `error-window-minutes` (5), at least `error-percent` (5%) and at least `error-minimum` (10) were answered with a 5xx | warning |
+| **One-time codes** (`otp`) | the last codes could not be sent: whoever is asked for one cannot sign in; or the emergency switch (`FILEMANAGEMENT_AUTH_OTP_SUSPENDED`) was left on. No message is sent to find out | critical; warning |
 | **Backup** (`backup`) | the newest completed set is older than `backup-max-age-hours` (26), there is none, or the directory cannot be read | warning |
 
 **Not seen from here**: the database's disk and the object store's, unless they are the application's own; a proxy; and the

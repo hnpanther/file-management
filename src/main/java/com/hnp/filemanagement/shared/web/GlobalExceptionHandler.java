@@ -1,5 +1,7 @@
 package com.hnp.filemanagement.shared.web;
 
+import com.hnp.filemanagement.shared.metadata.MetadataFormException;
+import java.util.Map;
 import com.hnp.filemanagement.file.domain.UploadSpaceException;
 import com.hnp.filemanagement.archive.ArchiveInterruptedException;
 import com.hnp.filemanagement.archive.TooManyArchivesException;
@@ -106,7 +108,14 @@ public class GlobalExceptionHandler {
         } else {
             detail = e.getMessage();
         }
-        return respond(request, status, detail, e.getClass().getSimpleName());
+        Object answer = respond(request, status, detail, e.getClass().getSimpleName());
+        if (e instanceof MetadataFormException refused && answer instanceof ResponseEntity<?> entity
+                && entity.getBody() instanceof ProblemDetail problem) {
+            // Field by field, for a client that shows its own form - never the values.
+            problem.setProperty("fields", refused.defects().stream().map(defect -> Map.of("key", defect.key(),
+                    "title", defect.title(), "problem", defect.problem().name(), "message", defect.english())).toList());
+        }
+        return answer;
     }
 
     /** Let through to the server, which cuts the connection: its bytes had begun to go ({@link ArchiveInterruptedException}). */

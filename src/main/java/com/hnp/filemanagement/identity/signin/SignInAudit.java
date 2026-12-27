@@ -61,6 +61,28 @@ public class SignInAudit {
                 request == null ? null : browserOf(request), lockedNow ? Reason.LOCKED_NOW : reasonOf(refusal), null);
     }
 
+    /** The password was right and a one-time code went out: the sign-in waits for it (roadmap 13.23). */
+    public void codeSent(HttpServletRequest request, String username) {
+        recorder.record(Kind.CODE_SENT, Channel.WEB, username, request.getRemoteAddr(), browserOf(request), null, null);
+    }
+
+    /** The second step refused: the code wrong, not sent, or asked for too often. */
+    public void codeRefused(HttpServletRequest request, String username, Reason reason) {
+        recorder.record(Kind.SIGN_IN_FAILED, Channel.WEB, username, request.getRemoteAddr(), browserOf(request), reason, null);
+    }
+
+    /**
+     * A right password that a one-time code must follow. On the form nothing is refused, the code is asked for next; the
+     * network drive cannot ask, so there it is the end of it.
+     */
+    public void codeRequired(String username) {
+        HttpServletRequest request = currentRequest();
+        if (channelOf(request) == Channel.DAV) {
+            recorder.record(Kind.SIGN_IN_FAILED, Channel.DAV, username, request.getRemoteAddr(), browserOf(request),
+                    Reason.CODE_REQUIRED, null);
+        }
+    }
+
     /**
      * An API key or S3 key presented and refused (issue 126): records the key id (never its secret), the channel
      * ({@code KEY} or {@code S3}), the client address, user agent, and why it was refused. Successful calls remain

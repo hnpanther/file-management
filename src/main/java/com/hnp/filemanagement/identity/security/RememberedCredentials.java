@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.identity.security;
 
+import java.util.function.Predicate;
 import com.hnp.filemanagement.identity.domain.UserService;
 import com.hnp.filemanagement.shared.exception.ResourceNotFoundException;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -47,15 +48,18 @@ public class RememberedCredentials implements AuthenticationManager {
     private final UserService userService;
     private final LoginAttempts attempts;
     private final Clock clock;
+    private final Predicate<UserDetailsImpl> codeAsked;
     private final SecretKeySpec key;
     private final Map<String, Checked> checked = new ConcurrentHashMap<>();
 
+    /** @param codeAsked whether this person is asked for a one-time code, which a drive cannot give (roadmap 13.23) */
     public RememberedCredentials(AuthenticationManager delegate, UserService userService, LoginAttempts attempts,
-                                 Clock clock) {
+                                 Clock clock, Predicate<UserDetailsImpl> codeAsked) {
         this.delegate = delegate;
         this.userService = userService;
         this.attempts = attempts;
         this.clock = clock;
+        this.codeAsked = codeAsked;
         byte[] random = new byte[32];
         new SecureRandom().nextBytes(random);
         this.key = new SecretKeySpec(random, "HmacSHA256");
@@ -99,7 +103,9 @@ public class RememberedCredentials implements AuthenticationManager {
             UserDetailsImpl current = userService.createUserDetailsFromUser(known.username());
             boolean same = current.isEnabled() && current.isAccountNonLocked()
                     && Objects.equals(current.getPassword(), known.passwordHash())
-                    && current.getLoginType() == known.loginType();
+                    && current.getLoginType() == known.loginType()
+                    // Asked for a code since: a drive opened before that is refused like one opened after.
+                    && !codeAsked.test(current);
             return same ? current : null;
         } catch (ResourceNotFoundException gone) {
             return null;

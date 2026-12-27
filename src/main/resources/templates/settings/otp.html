@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl"
+      xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:th="http://www.thymeleaf.org">
+<head>
+    <th:block th:replace="~{fragments.html :: head-assets}"></th:block>
+    <title th:text="#{otp.settings.pageTitle}">ورود با کد یک‌بارمصرف | سامانه مدیریت اسناد</title>
+</head>
+<!--
+  The one-time code at sign-in (roadmap 13.23): OtpSettingsController, over OtpSettingService. Three steps, in the
+  order they are done: the sending service and the text, a test, the switch.
+-->
+<body>
+<div th:replace="~{navbar.html :: navbar}"></div>
+
+<main class="container-fluid app-content">
+    <header class="page-header detail-header">
+        <div>
+            <div class="page-kicker" th:text="#{uploadPolicy.kicker}">تنظیمات</div>
+            <h1 th:text="#{otp.settings.heading}">ورود با کد یک‌بارمصرف (OTP)</h1>
+            <p class="page-description" th:text="#{otp.settings.description}">پس از رمز عبور، کدی برای کاربر فرستاده می‌شود.</p>
+        </div>
+        <span class="badge" id="otp-state" th:classappend="${otp.enabled() and !otp.suspended()} ? 'badge-success' : ''"
+              th:text="${otp.enabled()} ? #{otp.settings.on} : #{otp.settings.off}">خاموش</span>
+    </header>
+
+    <div th:if="${saved != null}" class="alert alert-success mb-5" role="status" id="success_message" th:text="${saved}"></div>
+    <div th:if="${refused != null}" class="alert alert-warning mb-5" role="alert" id="warning_message" th:text="${refused}"></div>
+    <div th:if="${otp.suspended()}" class="alert alert-danger mb-5" role="alert" id="otp-suspended" th:text="#{otp.settings.suspended}">
+        کلید اضطراری روی سرور روشن است و از هیچ‌کس کد خواسته نمی‌شود.
+    </div>
+    <div th:unless="${otp.secretsKept()}" class="alert alert-warning mb-5" role="alert" th:text="#{otp.settings.invalid.noKey}"></div>
+
+    <section class="card max-w-3xl mb-5" aria-labelledby="service-title">
+        <div class="card-body">
+            <h2 id="service-title" class="mb-1 text-base font-semibold" th:text="#{otp.settings.service}">۱. سرویس ارسال و متن پیام</h2>
+            <p class="mb-4 text-sm text-ink-500" th:text="#{otp.settings.serviceHint}">سامانه هر کد را با یک درخواست POST به این نشانی می‌دهد.</p>
+            <form th:action="@{/settings/otp}" method="post" id="otpForm" autocomplete="off">
+                <div class="form-group">
+                    <label for="url" th:text="#{otp.settings.url}">نشانی سرویس</label>
+                    <input id="url" name="url" type="url" class="form-control technical" dir="ltr" required maxlength="2000"
+                           th:value="${form.url()}" placeholder="https://sms.example.local/api/send">
+                </div>
+                <div class="grid gap-5 lg:grid-cols-2">
+                    <div class="form-group">
+                        <label for="headerName" th:text="#{otp.settings.headerName}">نام هدر احراز هویت</label>
+                        <input id="headerName" name="headerName" type="text" class="form-control technical" dir="ltr" maxlength="100"
+                               th:value="${form.headerName()}" placeholder="X-Api-Key">
+                    </div>
+                    <div class="form-group">
+                        <label for="headerValue" th:text="#{otp.settings.headerValue}">مقدار هدر</label>
+                        <input id="headerValue" name="headerValue" type="password" class="form-control technical" dir="ltr"
+                               maxlength="2000" autocomplete="new-password"
+                               th:placeholder="${otp.headerValueSet()} ? #{otp.settings.headerValueKept} : ''">
+                        <p class="form-text" th:text="#{otp.settings.headerValueHint}">رمزشده نگه داشته می‌شود و دیگر نشان داده نمی‌شود.</p>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label for="message" th:text="#{otp.settings.message}">متن پیام</label>
+                    <textarea id="message" name="message" class="form-control" rows="4" required maxlength="1000"
+                              th:text="${form.message()}"></textarea>
+                    <p class="form-text"><span th:text="#{otp.settings.messageHint}">جای کد را با این بنویسید:</span>
+                        <code class="technical" dir="ltr">{code}</code></p>
+                </div>
+                <div th:if="${otp.enabled()}" class="choice-panel form-group" id="change-test">
+                    <p class="field-hint mb-3" th:text="#{otp.settings.changeTestHint}">چون OTP روشن است، نشانی یا هدر جدید فقط پس از یک ارسال آزمایشی موفق ذخیره می‌شود.</p>
+                    <div class="grid gap-5 lg:grid-cols-2">
+                        <div class="form-group">
+                            <label for="changePhone" th:text="#{field.phone}">شماره تلفن همراه</label>
+                            <input id="changePhone" name="testPhone" type="tel" class="form-control technical" dir="ltr" th:value="${form.testPhone()}">
+                        </div>
+                        <div class="form-group">
+                            <label for="changeEmail" th:text="#{field.email}">ایمیل</label>
+                            <input id="changeEmail" name="testEmail" type="text" inputmode="email" class="form-control technical" dir="ltr" th:value="${form.testEmail()}">
+                        </div>
+                    </div>
+                </div>
+                <div class="form-actions">
+                    <button type="submit" class="btn btn-primary">
+                        <i class="bi bi-check2" aria-hidden="true"></i>
+                        <span th:text="#{action.save}">ذخیره</span>
+                    </button>
+                </div>
+            </form>
+            <details class="mt-4">
+                <summary class="text-sm cursor-pointer" th:text="#{otp.settings.body}">بدنهٔ درخواستی که فرستاده می‌شود</summary>
+                <pre class="technical text-xs bg-ink-50 border border-ink-200 rounded p-3 mt-2 overflow-x-auto" dir="ltr">POST
+Content-Type: application/json
+
+{
+  "phone": "09121234567",
+  "content": "...",
+  "email": "user@example.com",
+  "personelCode": "1234",
+  "type": "opt"
+}</pre>
+                <p class="field-hint" th:text="#{otp.settings.bodyHint}">اگر کاربر تلفن یا ایمیل نداشته باشد، مقدارش null فرستاده می‌شود.</p>
+            </details>
+        </div>
+    </section>
+
+    <section class="card max-w-3xl mb-5" aria-labelledby="test-title">
+        <div class="card-body">
+            <h2 id="test-title" class="mb-1 text-base font-semibold" th:text="#{otp.settings.test}">۲. ارسال آزمایشی</h2>
+            <p class="mb-1 text-sm text-ink-500" th:text="#{otp.settings.testHint}">با تنظیمات ذخیره‌شده، یک پیام با کد نمونه فرستاده می‌شود.</p>
+            <p class="mb-4 text-sm" id="tested-at" th:text="${otp.testedAt() != null} ? #{otp.settings.testedAt(${@jalali.format(otp.testedAt())})} : #{otp.settings.untested}">هنوز آزمایش نشده است.</p>
+            <form th:action="@{/settings/otp/test}" method="post" id="otpTestForm">
+                <div class="grid gap-5 lg:grid-cols-2">
+                    <div class="form-group">
+                        <label for="testPhone" th:text="#{field.phone}">شماره تلفن همراه</label>
+                        <input id="testPhone" name="testPhone" type="tel" class="form-control technical" dir="ltr" th:value="${form.testPhone()}">
+                    </div>
+                    <div class="form-group">
+                        <label for="testEmail" th:text="#{field.email}">ایمیل</label>
+                        <input id="testEmail" name="testEmail" type="text" inputmode="email" class="form-control technical" dir="ltr" th:value="${form.testEmail()}">
+                    </div>
+                </div>
+                <button type="submit" class="btn btn-outline-secondary" th:disabled="${otp.url() == null or otp.message() == null}">
+                    <i class="bi bi-send" aria-hidden="true"></i>
+                    <span th:text="#{otp.settings.testSend}">ارسال پیام آزمایشی</span>
+                </button>
+            </form>
+        </div>
+    </section>
+
+    <section class="card max-w-3xl" aria-labelledby="switch-title">
+        <div class="card-body">
+            <h2 id="switch-title" class="mb-1 text-base font-semibold" th:text="#{otp.settings.switch}">۳. روشن و خاموش کردن</h2>
+            <p class="mb-4 text-sm text-ink-500" th:text="#{otp.settings.switchHint(${otp.people()})}">
+                خاموش باشد، از هیچ کاربری کد خواسته نمی‌شود؛ انتخاب هر کاربر سر جایش می‌ماند.
+            </p>
+            <form th:action="@{/settings/otp/enabled}" method="post" id="otpSwitchForm">
+                <input type="hidden" name="enabled" th:value="${!otp.enabled()}">
+                <button th:unless="${otp.enabled()}" type="submit" class="btn btn-primary" th:disabled="${!otp.ready()}">
+                    <i class="bi bi-shield-check" aria-hidden="true"></i>
+                    <span th:text="#{otp.settings.switchOn}">روشن کردن</span>
+                </button>
+                <button th:if="${otp.enabled()}" type="submit" class="btn btn-danger"
+                        th:attr="data-confirm=#{otp.settings.switchOffConfirm(${otp.people()})}">
+                    <i class="bi bi-shield-slash" aria-hidden="true"></i>
+                    <span th:text="#{otp.settings.switchOff}">خاموش کردن</span>
+                </button>
+            </form>
+        </div>
+    </section>
+</main>
+
+<th:block th:replace="~{fragments.html :: scripts}"></th:block>
+</body>
+</html>

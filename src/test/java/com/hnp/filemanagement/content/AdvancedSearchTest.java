@@ -199,6 +199,31 @@ class AdvancedSearchTest extends DatabaseSupport {
     }
 
     @Test
+    @DisplayName("ranges of numbers and days: the file's own, and a folder's above it - not to a reader who cannot read that folder")
+    void ranges() {
+        int low = upload("low", deepInA, "{\"run\":\"" + tag + "\",\"amount\":10}");
+        int high = upload("high", deepInA, "{\"run\":\"" + tag + "\",\"amount\":900}");
+        upload("other", folderB, "{\"run\":\"" + tag + "\",\"amount\":10}");
+        folderMetadataService.replace(folderA.getId(), "{\"" + tag + "\":\"2027-01-10\"}", MetadataPrecondition.NONE, adminId);
+        flushAndClear();
+        String ending = "{\"" + tag + "\":{\"from\":\"1405/10/01\",\"to\":\"2027-01-10\"}}";
+
+        assertThat(ids(ranged(null, ending))).containsExactly(high, low);
+        assertThat(ids(ranged("{\"amount\":{\"to\":100}}", ending))).containsExactly(low);
+        assertThat(ids(ranged(null, "{\"" + tag + "\":{\"from\":\"2027-01-11\"}}"))).isEmpty();
+        User reader = userRepository.save(TestData.user());
+        grant(reader, deepInA.getId());
+        assertThat(underTest.search(ranged(null, ending), 0, 50, reader.getId()).items()).isEmpty();
+        assertThat(underTest.search(ranged("{\"amount\":{\"from\":100}}", null), 0, 50, reader.getId()).items())
+                .extracting(r -> r.hit().fileDetailsId()).containsExactly(high);
+    }
+
+    private SearchRequest ranged(String ofFile, String ofFolder) {
+        return new SearchRequest(null, null, null, null, null, List.of(), null, null, false, null, null, null, null, null, null, null,
+                ofFile, ofFolder);
+    }
+
+    @Test
     @DisplayName("kinds and dates: the kinds named, the days between, the last day included")
     void kindsAndDates() {
         int text = upload("k", folderA, null);

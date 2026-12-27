@@ -1,5 +1,7 @@
 package com.hnp.filemanagement.folder.domain;
 
+import com.hnp.filemanagement.form.MetadataForms;
+import java.util.function.UnaryOperator;
 import com.hnp.filemanagement.audit.domain.ActionEnum;
 import com.hnp.filemanagement.audit.domain.ActionHistoryService;
 import com.hnp.filemanagement.audit.domain.EntityEnum;
@@ -81,6 +83,7 @@ public class FolderMetadataService {
     private final ApiKeyRepository apiKeyRepository;
     private final ActionHistoryService actionHistoryService;
     private final MetadataRules metadataRules;
+    private final MetadataForms metadataForms;
     private final EntityManager entityManager;
     private final Clock clock;
 
@@ -88,6 +91,7 @@ public class FolderMetadataService {
                                  FolderAccessService folderAccessService, FolderService folderService,
                                  RoleService roleService, UserRepository userRepository, ApiKeyRepository apiKeyRepository,
                                  ActionHistoryService actionHistoryService, MetadataRules metadataRules,
+                                 MetadataForms metadataForms,
                                  EntityManager entityManager, Clock clock) {
         this.folderRepository = folderRepository;
         this.changeRepository = changeRepository;
@@ -98,6 +102,7 @@ public class FolderMetadataService {
         this.apiKeyRepository = apiKeyRepository;
         this.actionHistoryService = actionHistoryService;
         this.metadataRules = metadataRules;
+        this.metadataForms = metadataForms;
         this.entityManager = entityManager;
         this.clock = clock;
     }
@@ -143,13 +148,28 @@ public class FolderMetadataService {
      */
     @Transactional
     public Described replace(int folderId, String sent, MetadataPrecondition precondition, int principalId) {
+        Optional<MetadataDocument> document = metadataRules.parse(sent);
+        return change(folderId, precondition, principalId,
+                stored -> metadataForms.accept(metadataForms.ofFolder(folderId), document, true));
+    }
+
+    /** Changes part of the folder's metadata: the keys sent, and no other ({@link MetadataRules#patched}). */
+    @Transactional
+    public Described patch(int folderId, String sent, MetadataPrecondition precondition, int principalId) {
+        Optional<MetadataDocument> patch = metadataRules.parse(sent);
+        return change(folderId, precondition, principalId, stored -> patch.isEmpty() ? stored
+                : metadataForms.acceptChange(metadataForms.ofFolder(folderId), metadataRules.patched(stored, patch.get()), patch.get()));
+    }
+
+    private Described change(int folderId, MetadataPrecondition precondition, int principalId,
+                             UnaryOperator<Optional<MetadataDocument>> edit) {
         Folder folder = folderAccessService.requireFolder(folderId);
         requireWritable(folder, principalId);
-        Optional<MetadataDocument> document = metadataRules.parse(sent);
         // Read again, held: a second writer waits here for this one to commit, then answers to it.
         entityManager.refresh(folder, LockModeType.PESSIMISTIC_WRITE);
         String before = folder.getMetadata();
         precondition.check(MetadataDocument.ofStored(before));
+        Optional<MetadataDocument> document = edit.apply(MetadataDocument.ofStored(before));
 
         String after = MetadataDocument.columnOf(document);
         if (sameDocument(before, after)) {

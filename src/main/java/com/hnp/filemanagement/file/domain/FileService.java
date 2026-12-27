@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.file.domain;
 
+import com.hnp.filemanagement.form.MetadataForms;
 import com.hnp.filemanagement.retention.RetentionProtection;
 import com.hnp.filemanagement.folder.domain.FolderReadScope;
 import com.hnp.filemanagement.audit.domain.ActionHistoryService;
@@ -154,6 +155,7 @@ public class FileService {
     private final ApiKeyRepository apiKeyRepository;
     private final FileHistoryService fileHistoryService;
     private final MetadataRules metadataRules;
+    private final MetadataForms metadataForms;
     private final ContentQueue contentQueue;
     private final Trash trash;
     private final FileLockService fileLockService;
@@ -177,6 +179,7 @@ public class FileService {
                        ApiKeyRepository apiKeyRepository,
                        FileHistoryService fileHistoryService,
                        MetadataRules metadataRules,
+                       MetadataForms metadataForms,
                        ContentQueue contentQueue,
                        Trash trash,
                        FileLockService fileLockService,
@@ -203,6 +206,7 @@ public class FileService {
         this.apiKeyRepository = apiKeyRepository;
         this.fileHistoryService = fileHistoryService;
         this.metadataRules = metadataRules;
+        this.metadataForms = metadataForms;
         this.contentQueue = contentQueue;
         this.trash = trash;
         this.fileLockService = fileLockService;
@@ -293,7 +297,8 @@ public class FileService {
         uploadPolicyService.requireAllowed(principalId, multipartFile);
         ContentTypes.detect(multipartFile);
         folderQuotaService.requireRoom(folder, multipartFile.getSize());
-        Optional<MetadataDocument> metadata = metadataRules.parse(fileInfoDTO.getMetadata());
+        Optional<MetadataDocument> metadata = metadataForms.accept(metadataForms.ofFilesIn(folder.getId()),
+                metadataRules.parse(fileInfoDTO.getMetadata()), checkFolderAccess && mayBeAskedAgain());
 
         // The parent first, on its own: its id names the directory the revisions live under
         // (StorageLayout), and IDENTITY assigns it only at insert. Transient here, so this is a persist.
@@ -318,6 +323,16 @@ public class FileService {
         folderWebhookService.triggerForUploadedRevision(fileInfo, fileDetails, principalId, true);
 
         return FileMapper.toDto(fileDetails);
+    }
+
+    /**
+     * Whether whoever sends this file can be told that its metadata does not fit the folder's form, and send it again: a
+     * person on a page, a program on v1. An S3 client, Windows saving to the network drive and v2 cannot - a refusal there
+     * is a file lost - so theirs is stored as it is, and listed.
+     */
+    private static boolean mayBeAskedAgain() {
+        UploadChannel channel = UploadChannel.current();
+        return channel != UploadChannel.S3 && channel != UploadChannel.DAV && channel != UploadChannel.API_V2;
     }
 
     /**
@@ -426,9 +441,10 @@ public class FileService {
         // Checked before anything is written; none sent, the file's current document carries on -
         // unless the route says a revision carries its own whole (the S3 surface).
         Optional<MetadataDocument> sent = metadataRules.parse(fileUploadDTO.getMetadata());
-        String metadata = sent.isPresent() || !fileUploadDTO.isInheritMetadata()
-                ? MetadataDocument.columnOf(sent)
-                : newestRevisionOf(fileInfo).map(FileDetails::getMetadata).orElse(null);
+        Optional<MetadataDocument> document = sent.isPresent() || !fileUploadDTO.isInheritMetadata() ? sent
+                : newestRevisionOf(fileInfo).flatMap(newest -> MetadataDocument.ofStored(newest.getMetadata()));
+        String metadata = MetadataDocument.columnOf(metadataForms.accept(metadataForms.ofFilesIn(fileInfo.getFolder().getId()),
+                document, checkFolderAccess && mayBeAskedAgain()));
 
         String name = FileNames.withoutExtension(originalFilename);
         String extension = getFileExtension(originalFilename);

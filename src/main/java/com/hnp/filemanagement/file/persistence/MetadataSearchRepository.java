@@ -2,12 +2,14 @@ package com.hnp.filemanagement.file.persistence;
 
 import com.hnp.filemanagement.folder.domain.FolderReadScope;
 import com.hnp.filemanagement.folder.domain.ReadScopeSql;
+import com.hnp.filemanagement.form.MetadataRange;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -57,7 +59,7 @@ public class MetadataSearchRepository {
     private static final String BELOW_DESCRIBED_FOLDERS = """
             SELECT below.id FROM folder described
             JOIN folder below ON below.path ~>=~ described.path AND below.path ~<~ (described.path || ':')
-            WHERE described.metadata @> CAST(:folderDocument AS jsonb)
+            WHERE %s
               AND %s""";
 
     private final NamedParameterJdbcTemplate jdbc;
@@ -73,20 +75,45 @@ public class MetadataSearchRepository {
      * @return up to {@code size + 1} rows: the page, and one more if there is a next
      */
     public List<FileHit> files(String document, String folderDocument, FolderReadScope scope, int page, int size) {
+        return files(new Asked(document, List.of()), new Asked(folderDocument, List.of()), scope, page, size);
+    }
+
+    /**
+     * What is asked of a document: to hold another, to have keys within ranges, or both.
+     *
+     * @param holds a compact JSON object, or null
+     */
+    public record Asked(String holds, List<MetadataRange> ranges) {
+
+        public static final Asked NOTHING = new Asked(null, List.of());
+
+        boolean nothing() {
+            return holds == null && ranges.isEmpty();
+        }
+    }
+
+    /** {@link #files(String, String, FolderReadScope, int, int)}, by ranges too; one of the two asks something. */
+    public List<FileHit> files(Asked asked, Asked ofFolder, FolderReadScope scope, int page, int size) {
         if (scope.nothing()) {
             return List.of();
         }
         MapSqlParameterSource parameters = scoped(scope)
-                .addValue("document", document)
-                .addValue("folderDocument", folderDocument)
+                .addValue("document", asked.holds())
+                .addValue("folderDocument", ofFolder.holds())
                 .addValue("limit", size + 1)
                 .addValue("offset", (long) page * size);
-        return jdbc.query(filesSql(document != null, folderDocument != null, scope), parameters, MetadataSearchRepository::fileHit);
+        MetadataRange.parameters(asked.ranges(), "r", parameters);
+        MetadataRange.parameters(ofFolder.ranges(), "fr", parameters);
+        return jdbc.query(filesSql(asked, ofFolder, scope), parameters, MetadataSearchRepository::fileHit);
     }
 
     /** The statement {@link #files} runs - for a test to plan. */
     static String filesSql(boolean byDocument, boolean byFolderDocument, FolderReadScope scope) {
-        if (!byDocument && !byFolderDocument) {
+        return filesSql(new Asked(byDocument ? "{}" : null, List.of()), new Asked(byFolderDocument ? "{}" : null, List.of()), scope);
+    }
+
+    static String filesSql(Asked asked, Asked ofFolder, FolderReadScope scope) {
+        if (asked.nothing() && ofFolder.nothing()) {
             throw new IllegalArgumentException("a search asks for a document");
         }
         StringBuilder sql = new StringBuilder(granted(scope)).append("""
@@ -98,11 +125,23 @@ public class MetadataSearchRepository {
                 JOIN folder fo ON fo.id = fi.folder_id
                 WHERE
                 """).append(NEWEST_OF_THE_FILE);
-        if (byDocument) {
+        if (asked.holds() != null) {
             sql.append("\n  AND d.metadata @> CAST(:document AS jsonb)");
         }
-        if (byFolderDocument) {
-            sql.append("\n  AND fi.folder_id IN (").append(BELOW_DESCRIBED_FOLDERS.formatted(readable(scope, "described"))).append(")");
+        MetadataRange.conditions(asked.ranges(), MetadataRange.Of.FILE, "d.id", "r").forEach(each -> sql.append("\n  AND ").append(each));
+        if (!ofFolder.nothing()) {
+            List<String> described = new ArrayList<>(MetadataRange.conditions(ofFolder.ranges(), MetadataRange.Of.FOLDER,
+                    "described.id", "fr"));
+            if (ofFolder.holds() != null) {
+                described.addFirst("described.metadata @> CAST(:folderDocument AS jsonb)");
+            }
+            if (!ofFolder.ranges().isEmpty()) {
+                described.add(readable(scope, "described"));
+                sql.append("\n  AND ").append(MetadataRange.below("fi.folder_id", described));
+            } else {
+                sql.append("\n  AND fi.folder_id IN (").append(BELOW_DESCRIBED_FOLDERS.formatted(String.join("\n  AND ", described),
+                        readable(scope, "described"))).append(")");
+            }
         }
         sql.append("\n  AND ").append(readable(scope, "fo")).append("""
 
@@ -117,26 +156,39 @@ public class MetadataSearchRepository {
      * @return up to {@code size + 1} rows: the page, and one more if there is a next
      */
     public List<FolderHit> folders(String document, FolderReadScope scope, int page, int size) {
+        return folders(new Asked(document, List.of()), scope, page, size);
+    }
+
+    public List<FolderHit> folders(Asked asked, FolderReadScope scope, int page, int size) {
         if (scope.nothing()) {
             return List.of();
         }
         MapSqlParameterSource parameters = scoped(scope)
-                .addValue("document", document)
+                .addValue("document", asked.holds())
                 .addValue("limit", size + 1)
                 .addValue("offset", (long) page * size);
-        return jdbc.query(foldersSql(scope), parameters, (rs, n) -> new FolderHit(rs.getInt("id"), rs.getString("name"),
+        MetadataRange.parameters(asked.ranges(), "r", parameters);
+        return jdbc.query(foldersSql(asked, scope), parameters, (rs, n) -> new FolderHit(rs.getInt("id"), rs.getString("name"),
                 rs.getString("display_name"), rs.getString("metadata")));
     }
 
     /** The statement {@link #folders} runs - for a test to plan. */
     static String foldersSql(FolderReadScope scope) {
+        return foldersSql(new Asked("{}", List.of()), scope);
+    }
+
+    static String foldersSql(Asked asked, FolderReadScope scope) {
+        List<String> conditions = new ArrayList<>(MetadataRange.conditions(asked.ranges(), MetadataRange.Of.FOLDER, "fo.id", "r"));
+        if (asked.holds() != null) {
+            conditions.addFirst("fo.metadata @> CAST(:document AS jsonb)");
+        }
         return granted(scope) + """
                 SELECT fo.id, fo.name, fo.display_name, fo.metadata::text AS metadata
                 FROM folder fo
-                WHERE fo.metadata @> CAST(:document AS jsonb)
+                WHERE %s
                   AND %s
                 ORDER BY fo.id DESC
-                LIMIT :limit OFFSET :offset""".formatted(readable(scope, "fo"));
+                LIMIT :limit OFFSET :offset""".formatted(String.join(" AND ", conditions), readable(scope, "fo"));
     }
 
     /** The reader's granted paths and classes, read once for the statement ({@link ReadScopeSql}, issue 119). */

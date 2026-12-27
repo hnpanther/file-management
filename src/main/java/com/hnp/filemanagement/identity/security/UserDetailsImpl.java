@@ -21,6 +21,9 @@ public class UserDetailsImpl implements UserDetails {
     private int loginType;
     private boolean mustChangePassword;
 
+    /** This person's own switch (roadmap 13.23); whether a code is asked for is {@code OtpSettingService.asks}. */
+    private boolean otpEnabled;
+
     /**
      * Set only when this request authenticated with an API key rather than as a person
      * (roadmap 9.2); null otherwise.

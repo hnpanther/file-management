@@ -1,5 +1,11 @@
 package com.hnp.filemanagement.webdav;
 
+import com.hnp.filemanagement.folder.domain.FolderClassAssignment;
+import com.hnp.filemanagement.folder.domain.FolderClassService;
+import com.hnp.filemanagement.form.FormMode;
+import com.hnp.filemanagement.form.FormTarget;
+import com.hnp.filemanagement.form.MetadataFormSettings;
+import com.hnp.filemanagement.support.ClassFixture;
 import com.hnp.filemanagement.file.domain.DownloadChannel;
 import com.hnp.filemanagement.file.domain.DownloadRecorder;
 import com.hnp.filemanagement.file.domain.FileDetails;
@@ -99,6 +105,12 @@ class WebDavEndToEndTest extends DatabaseSupport {
     @Autowired private SignInRecorder signInRecorder;
     @Autowired private JdbcTemplate jdbc;
 
+    @Autowired
+    private FolderClassService folderClassService;
+    @Autowired
+    private FolderClassAssignment folderClassAssignment;
+    @Autowired
+    private MetadataFormSettings metadataFormSettings;
     private User admin;
     private User alice;
     private User bob;
@@ -768,5 +780,25 @@ class WebDavEndToEndTest extends DatabaseSupport {
             doc.write(baos);
             return baos.toByteArray();
         }
+    }
+
+    @Test
+    @DisplayName("a compulsory metadata form refuses no save on the drive, the first or the next: Windows could not say why")
+    void aFormRefusesNothing() throws Exception {
+        classWithForm(writableFolder.getId(), admin.getId());
+        String file = "/dav/" + sharedRoot.getName() + "/Projects/formed.txt";
+        var auth = httpBasic(alice.getUsername(), RAW_PASS);
+        mockMvc.perform(put(file).content("one").with(auth)).andExpect(status().isCreated());
+        mockMvc.perform(put(file).content("two").with(auth)).andExpect(status().is2xxSuccessful());
+        mockMvc.perform(get(file).with(auth)).andExpect(content().string("two"));
+    }
+
+    private int classWithForm(int folderId, int adminId) {
+        int id = folderClassService.create(ClassFixture.definition("formed" + TestData.nextSequence(), "با فرم", false, "NONE", null, List.of()), adminId);
+        folderClassAssignment.set(folderId, id, adminId);
+        metadataFormSettings.save(id, FormTarget.FILE, FormMode.REQUIRE, List.of(
+                new MetadataFormSettings.Row("contract-no", "شماره", "TEXT", true, "", "", "", ""),
+                new MetadataFormSettings.Row("amount", "مبلغ", "NUMBER", false, "", "", "", "")), adminId);
+        return id;
     }
 }

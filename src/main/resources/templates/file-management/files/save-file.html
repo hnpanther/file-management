@@ -78,10 +78,6 @@
                         <input id="description" dir="rtl" type="text" class="form-control"
                             th:field="*{description}" required>
                     </div>
-                    <!-- The document's metadata (roadmap 12.2): optional, kept as the first revision's. -->
-                    <div th:if="${#strings.equals(pageType, 'create')}" class="form-group md:col-span-2">
-                        <div th:replace="~{fragments.html :: metadata-editor(${file.metadata}, #{metadata.editor.uploadHint}, 'metadata')}"></div>
-                    </div>
                     <!--
                         Where the file goes: a folder, chosen by drilling down from the root (or
                         from the folder the explorer's "upload here" opened this form on), and
@@ -91,6 +87,7 @@
                         -->
                     <div class="form-group md:col-span-2 destination-section"
                         th:attr="data-initial-id=${file.getFolderId()}"
+                        x-effect="$dispatch('upload-folder', { id: chosen ? chosen.id : 0 })"
                         x-data="uploadFolderChooser({
                         url: $el.dataset.foldersUrl,
                         initialId: $el.dataset.initialId,
@@ -106,6 +103,10 @@
                         <input type="hidden" name="folderId" id="folderId" :value="chosen ? chosen.id : ''">
                         <div th:replace="~{fragments.html :: folder-chooser}"></div>
                         <p class="form-text" th:text="#{file.upload.targetHint}">به پوشهٔ مقصد بروید و «انتخاب این پوشه» را بزنید.</p>
+                    </div>
+                    <!-- The document's metadata (roadmap 12.2): kept as the first revision's; after the folder, whose form it follows. -->
+                    <div th:if="${#strings.equals(pageType, 'create')}" class="form-group md:col-span-2">
+                        <div th:replace="~{fragments.html :: metadata-form-editor(${file.metadata}, #{metadata.editor.uploadHint}, 'metadata', null, @{/resource/folders/0/metadata-form})}"></div>
                     </div>
                     <!-- Private unless ticked: a public file is listed on the public files page. -->
                     <div th:if="${#strings.equals(pageType, 'create')}" class="form-group md:col-span-2 choice-panel"

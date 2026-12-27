@@ -87,6 +87,9 @@ class FileServiceUnitTest {
     private com.hnp.filemanagement.shared.metadata.MetadataRules metadataRules =
             new com.hnp.filemanagement.shared.metadata.MetadataRules(com.hnp.filemanagement.shared.metadata.MetadataProperties.defaults());
 
+    /** No folder here has a form. */
+    @Mock
+    private com.hnp.filemanagement.form.MetadataForms metadataForms;
     @InjectMocks
     private FileService underTest;
 

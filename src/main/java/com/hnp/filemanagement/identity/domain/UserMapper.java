@@ -33,6 +33,7 @@ public final class UserMapper {
         dto.setLoginType(user.getLoginType());
         dto.setPasswordChangedAt(user.getPasswordChangedAt());
         dto.setMustChangePassword(user.isMustChangePassword());
+        dto.setOtpEnabled(user.isOtpEnabled());
         return dto;
     }
 }

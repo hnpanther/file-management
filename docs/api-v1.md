@@ -60,6 +60,9 @@ external ids, a delete answers the revision's number as `id`, and every download
 | GET, PUT | `/api/v1/files/file-details/{fileDetailsId}/metadata` | the same two | one revision's |
 | GET | `/api/v1/files/search?metadata=…&folderMetadata=…` | `API_SEARCH_METADATA` | files by their metadata, or their folders' |
 | GET, PUT | `/api/v1/folders/{folderId}/metadata` | `API_GET_METADATA`, `API_SET_METADATA` | a folder's metadata |
+| PATCH | the three metadata addresses above | `API_SET_METADATA` | change some keys and leave the rest - [Metadata forms](#metadata-forms) |
+| GET | `/api/v1/metadata-forms`, `/api/v1/folders/{folderId}/metadata-form` | `API_GET_METADATA` | the fields a folder's documents must or should carry |
+| GET | `/api/v1/metadata-forms/{folderClass}/{file or folder}/defects` | `API_SEARCH_METADATA` | what does not fit its form |
 | GET | `/api/v1/folders/{folderId}/undescribed` | `API_GET_METADATA` | its children without metadata, newest first |
 | GET | `/api/v1/folders/search?metadata=…` | `API_SEARCH_METADATA` | folders by their metadata |
 | GET, POST | `/api/v1/files/file-info/{fileInfoId}/access` | `API_GET_ACCESS`, `API_GIVE_ACCESS` | who was given the file; give it to a person, a role or a unit - [Access](#access-given-to-people) |
@@ -259,6 +262,63 @@ number of files.
 children without metadata, newest first, paged the same way - the person folders the ERP's uploads
 made under `ERP`, before anyone has written who each is.
 
+**Ranges** (after 2.19.0): `metadataRange` and `folderMetadataRange`, beside or instead of the two above and on the folders' search and
+the [content search](#searching-the-text-of-files-and-the-rest-2150-2160) too - keys whose number or day lies between two ends, both included, either left out:
+
+```http
+GET /api/v1/folders/search?metadataRange={"end_date":{"from":"2027-01-01","to":"2027-02-28"}}
+GET /api/v1/files/search?metadata={"status":"signed"}&metadataRange={"amount":{"from":1000000}}
+```
+
+At most ten keys. An end is a number or a day, `2027-01-10` or in Jalali `1405/10/20`. Only a key at the top of the document is found so, and
+only where its value is a number, a day, or text that is wholly one of them.
+
+### Metadata forms
+
+After 2.19.0, an administrator can give a **folder class** a form for the metadata of its folders and another for the files below them: the keys,
+the kind of each, which are compulsory. **Without a form nothing here changes.** With one, an upload, a new version with metadata, a `PUT` and a
+`PATCH` are held to it:
+
+* **`WARN`**: whatever fits or not is stored; what does not is on the list of defects.
+* **`REQUIRE`**: what does not fit is a `400`, nothing stored, with **every** field at fault in `fields`:
+
+```json
+{ "title": "MetadataFormException", "status": 400,
+  "detail": "the metadata does not fit the form of its folder's class: contract_no is required; amount is not a number",
+  "fields": [ {"key": "contract_no", "title": "شماره قرارداد", "problem": "REQUIRED", "message": "…"},
+              {"key": "amount", "title": "مبلغ", "problem": "NOT_NUMBER", "message": "…"} ] }
+```
+
+Branch on `problem`; `message` is English, for a log, and `title` is the field's name as people see it. A value sent is never repeated. A key the form does not name is accepted. A value that means the
+form's kind is stored as that kind: `"1500"` in a number field as `1500`, `1405/10/05` in a date field as `2026-12-26` - so the document in the
+answer may differ from the one sent. An upload without `metadata` at all is held to the form as well.
+
+**What to send** is read before the upload. The form of files is that of the nearest folder above that has one:
+
+```http
+GET /api/v1/folders/1234/metadata-form
+
+{"folderId": 1234,
+ "files":  {"folderClass": "documents", "title": "مدارک", "of": "FILE", "mode": "REQUIRE",
+            "fields": [{"key": "kind", "title": "نوع سند", "type": "CHOICE", "required": true, "options": ["اصل", "کپی"]}]},
+ "folder": null}
+```
+
+`files` is for a file in that folder, `folder` for the folder's own document; `null` where there is none.
+
+**`PATCH`** changes some keys and leaves the others (a JSON merge patch, RFC 7396: a key with `null` is taken out), on a file, a revision or a
+folder, with `If-Match` as a `PUT` has:
+
+```http
+PATCH /api/v1/folders/1234/metadata
+Content-Type: application/json
+
+{"end_date": "2027-03-01", "note": null}
+```
+
+**What does not fit**, a page at a time, of what the key may read - for an integration that puts right what was there before the form:
+`GET /api/v1/metadata-forms/contract/folder/defects` answers `{"items": [{"id", "problems": [{"key", "title", "problem", "message"}], …}], "page", "size", "hasNext"}`.
+
 ### Searching the text of files, and the rest (2.15.0, 2.16.0)
 
 `GET /api/v1/files/content-search?q=...` - files by the text inside them, read by Apache Tika: a PDF's
@@ -274,6 +334,7 @@ Only files the caller may read are found - a key, only in its own folders.
 | `folderId` | the folder, by number, **and every folder below it** (2.16.0). A folder the caller may not read is no results, as one that does not exist is |
 | `metadata` | a JSON object the revision's metadata must hold (2.16.0) - each key with that value exactly; `"1500"` finds `1500` and the other way round, `"true"` the boolean; a key `a.b` finds `{"a.b": ...}` and `{"a": {"b": ...}}`. At most 10 keys; checked as an upload's metadata is |
 | `folderMetadata` | the same, held by the file's folder or any folder above it (2.16.0) - "the files of the person whose national code is X". A folder the caller may not read itself is never matched |
+| `metadataRange`, `folderMetadataRange` | the same two by a range of numbers or days ([Ranges](#metadata-2130), after 2.19.0) |
 | `type` | kinds, by extension - `pdf`, or `pdf,docx`, or the parameter repeated; at most 20 (2.16.0) |
 | `from`, `to` | the days the revision was uploaded in, `yyyy-MM-dd`, **Gregorian**, in the installation's time zone; `to` included. A year before 1900 is a `400` - a Jalali date (`1403-07-01`) is not read as the year 1403 (2.16.0) |
 | `sort` | `relevance` (the default: the best match first, newest without words), `newest`, `oldest` (2.16.0) |
@@ -550,6 +611,7 @@ whatever it is when the request is made.
 | after 2.19.0 | **the content search finds more**: words anywhere in the file and in its name, Persian plurals and `ة`/`ۀ`; `nameMatched` and `didYouMean` are new in its answer, and `matchedPages` may be `0`. **A `409` on a delete** now also means the file is kept by a retention rule or a legal hold: do not retry it |
 | after 2.19.0 | **access given to people**: `…/access` on a file and on a folder - new, for a key switched on for it. Nothing else changes |
 | after 2.19.0 | **`public-file=1` asks for a switch on the key** ([A public upload](#a-public-upload)). Every key there was has it, so no client changes; **a key made afterwards needs it ticked**, or its public upload is `403` |
+| after 2.19.0 | **metadata forms**: once an administrator makes one compulsory for a folder class, an upload there without what it asks is `400` with `fields` ([Metadata forms](#metadata-forms)) - until then nothing changes. New: `PATCH` on metadata, `metadataRange` in the searches, the forms and their defects |
 | after 2.19.0 | **a folder as one ZIP**: `folders/archive?path=` and `folders/{folderId}/archive` - new. Nothing else changes |
 | 2.16.0 | **an upload policy of a key's own**: a key may be given its own kinds and sizes on its page; a key without one follows the system-wide policy as before. **The advanced search**: `content-search` takes `name`, `folderId`, `metadata`, `folderMetadata`, `type`, `from`, `to` and `sort`, `q` no longer required, and answers `folderTrail` and `metadata`. A client of 2.15.0's search is unaffected |
 | 2.15.0 | **search in contents**: `GET content-search` above - new, needs `API_SEARCH_FILE_CONTENTS`. Nothing else changes |

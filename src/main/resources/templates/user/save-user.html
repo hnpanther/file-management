@@ -66,8 +66,15 @@
                     <div class="form-group">
                         <label for="phoneNumber" th:text="#{field.phone}">شماره تلفن همراه</label>
                         <input id="phoneNumber" th:field="*{phoneNumber}" class="form-control technical"
-                            dir="ltr" type="tel" inputmode="tel" autocomplete="tel" required>
+                            dir="ltr" type="tel" inputmode="tel" autocomplete="off">
                     </div>
+                    <div class="form-group">
+                        <label for="email" th:text="#{field.email}">ایمیل</label>
+                        <input id="email" th:field="*{email}" class="form-control technical"
+                            dir="ltr" type="text" inputmode="email" autocomplete="off" maxlength="150"
+                            aria-describedby="contact-hint">
+                    </div>
+                    <p id="contact-hint" class="field-hint md:col-span-2" th:text="#{user.contactHint}">تلفن و ایمیل اختیاری‌اند، ولی نباید تکراری باشند.</p>
                 </div>
                 <div class="form-section" th:if="${#strings.equals(pageType, 'create')}">
                     <div class="section-heading">

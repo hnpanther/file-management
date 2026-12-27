@@ -1,5 +1,8 @@
 package com.hnp.filemanagement.file.web;
 
+import com.hnp.filemanagement.form.MetadataForms;
+import com.hnp.filemanagement.form.web.MetadataFormView;
+import java.util.List;
 import com.hnp.filemanagement.file.domain.FileMetadataService;
 import com.hnp.filemanagement.folder.domain.FolderMetadataService;
 import com.hnp.filemanagement.identity.security.UserDetailsImpl;
@@ -44,14 +47,19 @@ public class MetadataController {
     private final FileMetadataService fileMetadataService;
     private final FolderMetadataService folderMetadataService;
     private final MetadataView metadataView;
+    private final MetadataForms metadataForms;
+    private final MetadataFormView metadataFormView;
     private final UiMessages messages;
     private final GlobalGeneralLogging globalGeneralLogging;
 
     public MetadataController(FileMetadataService fileMetadataService, FolderMetadataService folderMetadataService,
-                              MetadataView metadataView, UiMessages messages, GlobalGeneralLogging globalGeneralLogging) {
+                              MetadataView metadataView, MetadataForms metadataForms, MetadataFormView metadataFormView,
+                              UiMessages messages, GlobalGeneralLogging globalGeneralLogging) {
         this.fileMetadataService = fileMetadataService;
         this.folderMetadataService = folderMetadataService;
         this.metadataView = metadataView;
+        this.metadataForms = metadataForms;
+        this.metadataFormView = metadataFormView;
         this.messages = messages;
         this.globalGeneralLogging = globalGeneralLogging;
     }
@@ -122,6 +130,7 @@ public class MetadataController {
     private String editView(Model model, FileMetadataService.RevisionMetadata revision, String target, String text,
                             String etag, String error) {
         model.addAttribute("revision", revision);
+        model.addAttribute("metadataForm", metadataForms.ofFilesIn(revision.folderId()).orElse(null));
         model.addAttribute("target", target);
         model.addAttribute("metadataText", text == null ? "" : text);
         model.addAttribute("etag", etag);
@@ -167,6 +176,9 @@ public class MetadataController {
     private String folderView(Model model, UserDetailsImpl userDetails, FolderMetadataService.Described folder, String text,
                               String etag, String error) {
         model.addAttribute("folder", folder);
+        var form = metadataForms.ofFolder(folder.folderId());
+        model.addAttribute("metadataForm", form.orElse(null));
+        model.addAttribute("metadataDefects", form.map(each -> metadataFormView.defects(each, folder.tree())).orElse(List.of()));
         model.addAttribute("metadataText", text == null ? "" : text);
         model.addAttribute("etag", etag);
         model.addAttribute("error", error);

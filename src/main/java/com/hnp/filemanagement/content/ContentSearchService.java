@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.content;
 
+import com.hnp.filemanagement.form.MetadataRange;
 import com.hnp.filemanagement.file.domain.ObsoleteRevisions;
 import com.hnp.filemanagement.folder.domain.Folder;
 import com.hnp.filemanagement.folder.domain.FolderAccessService;
@@ -70,17 +71,27 @@ public class ContentSearchService {
      * @param from           the first day, {@code yyyy-MM-dd}, in the application's time zone
      * @param to             the last day, included
      * @param sort           {@code relevance}, {@code newest} or {@code oldest}
+     * @param metadataRange  keys of the file's metadata within ranges ({@link MetadataRange}), a JSON object
+     * @param folderMetadataRange the same of the folder above the file that holds {@code folderMetadata}
      */
     public record SearchRequest(String q, String name, Integer folderId, String metadata, String folderMetadata,
                                 List<String> types, String from, String to, boolean allVersions, String sort,
                                 String period, String uploader, Long minSizeKb, Long maxSizeKb,
-                                String visibility, String source) {
+                                String visibility, String source, String metadataRange, String folderMetadataRange) {
 
         /** Compatibility constructor for searches without period, uploader, size, visibility or source. */
         public SearchRequest(String q, String name, Integer folderId, String metadata, String folderMetadata,
                              List<String> types, String from, String to, boolean allVersions, String sort) {
             this(q, name, folderId, metadata, folderMetadata, types, from, to, allVersions, sort,
                     null, null, null, null, null, null);
+        }
+
+        /** Without ranges. */
+        public SearchRequest(String q, String name, Integer folderId, String metadata, String folderMetadata, List<String> types,
+                             String from, String to, boolean allVersions, String sort, String period, String uploader,
+                             Long minSizeKb, Long maxSizeKb, String visibility, String source) {
+            this(q, name, folderId, metadata, folderMetadata, types, from, to, allVersions, sort, period, uploader, minSizeKb,
+                    maxSizeKb, visibility, source, null, null);
         }
 
         /** Words only - the search of 2.15.0. */
@@ -261,6 +272,12 @@ public class ContentSearchService {
         List<List<String>> folderMetadata = metadataRules.parse(request.folderMetadata())
                 .map(MetadataConditions::of).orElse(List.of());
 
+        List<MetadataRange> ranges = MetadataRange.of(metadataRules.parse(request.metadataRange()));
+        List<MetadataRange> folderRanges = MetadataRange.of(metadataRules.parse(request.folderMetadataRange()));
+        if (!ranges.isEmpty()) {
+            askedKeys = java.util.stream.Stream.concat(askedKeys.stream(), ranges.stream().map(MetadataRange::key)).distinct().toList();
+        }
+
         List<String> extensions = extensionsOf(request.types());
         Instant from = dayOf(request.from(), false);
         Instant until = dayOf(request.to(), true);
@@ -285,7 +302,8 @@ public class ContentSearchService {
 
         SearchCriteria criteria = new SearchCriteria(text, nameKey, folderPath, metadata, folderMetadata, askedKeys,
                 extensions, from, until, request.allVersions(), sortOf(request.sort()),
-                uploaderPattern, minSizeBytes, maxSizeBytes, visibilityOf(request.visibility()), sourceOf(request.source()));
+                uploaderPattern, minSizeBytes, maxSizeBytes, visibilityOf(request.visibility()), sourceOf(request.source()),
+                ranges, folderRanges);
         if (!criteria.asksAnything()) {
             throw new InvalidDataException("a search asks for something to find", "contentSearch.empty");
         }

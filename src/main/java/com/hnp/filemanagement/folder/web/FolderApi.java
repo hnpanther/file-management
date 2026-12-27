@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.folder.web;
 
+import org.springframework.web.bind.annotation.PatchMapping;
 import com.hnp.filemanagement.file.domain.MetadataSearchService;
 import com.hnp.filemanagement.file.web.MetadataAnswers;
 import com.hnp.filemanagement.folder.domain.FolderMetadataService;
@@ -76,6 +77,24 @@ public class FolderApi {
         return MetadataAnswers.tagged(answer, answer.etag());
     }
 
+    /** Changes part of a folder's metadata: the keys sent, {@code null} to take one away - as a file's (JSON Merge Patch). */
+    // API_SET_METADATA (part of it)
+    @PreAuthorize("hasAuthority('API_SET_METADATA') || hasAuthority('ADMIN')")
+    @PatchMapping("{folderId}/metadata")
+    public ResponseEntity<MetadataAnswers.FolderMetadata> patchMetadata(@AuthenticationPrincipal UserDetailsImpl userDetails,
+                                                                        @PathVariable("folderId") int folderId,
+                                                                        @RequestBody(required = false) String body,
+                                                                        @RequestHeader(value = HttpHeaders.IF_MATCH, required = false) String ifMatch,
+                                                                        @RequestHeader(value = HttpHeaders.IF_NONE_MATCH, required = false) String ifNoneMatch) {
+        globalGeneralLogging.detail("change metadata of folder id=" + folderId);
+        if (body == null || body.isBlank()) {
+            throw new InvalidDataException("the body is what to change, a JSON object", "metadata.invalid.notObject");
+        }
+        var answer = MetadataAnswers.FolderMetadata.of(folderMetadataService.patch(folderId, body,
+                new MetadataPrecondition(ifMatch, ifNoneMatch), userDetails.getId()));
+        return MetadataAnswers.tagged(answer, answer.etag());
+    }
+
     /**
      * The folder's children without metadata, newest first - what is still to be described; only
      * those the caller can see. {@code size} at most 200, a page with {@code hasNext} and no count.
@@ -100,10 +119,11 @@ public class FolderApi {
     @GetMapping("search")
     public MetadataAnswers.Page<MetadataAnswers.FolderHit> search(@AuthenticationPrincipal UserDetailsImpl userDetails,
                                                                  @RequestParam(value = "metadata", required = false) String metadata,
+                                                                 @RequestParam(value = "metadataRange", required = false) String metadataRange,
                                                                  @RequestParam(value = "page", required = false) Integer page,
                                                                  @RequestParam(value = "size", required = false) Integer size) {
         globalGeneralLogging.detail("search folders by metadata page=" + page);
-        return MetadataAnswers.Page.of(metadataSearchService.folders(metadata, page, size, userDetails.getId()),
+        return MetadataAnswers.Page.of(metadataSearchService.folders(metadata, metadataRange, page, size, userDetails.getId()),
                 MetadataAnswers.FolderHit::of);
     }
 }

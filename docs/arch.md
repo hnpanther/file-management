@@ -288,6 +288,22 @@ V3.10. The pieces:
   grants in the query (`GrantedFolderPath`); the queue of undescribed folders off the partial
   `ix_folder_undescribed`. `MetadataSearchTest` plans each one.
 
+### Metadata forms (after 2.19.0)
+
+What a folder class asks of metadata (package `form`, V3.44): at most two forms a class, one for its folders' own documents and one for the files below them.
+
+* **Whose form**: a folder's is its own class's. A file's is the nearest folder's above it whose class has one, read off `folder.class_path`
+  (`MetadataForms.ofFilesIn`); a nearer form replaces, it is never merged; `NONE` says "no form from here down", `OFF` is as if there were none.
+* **Checked** in `MetadataForms.accept` / `acceptChange`, by `FileService` (upload, version), `FileMetadataService` and `FolderMetadataService`: values that mean the
+  field's kind are stored as it (`FormCheck.fit`), and a compulsory form that is not met throws `MetadataFormException`, every defect in it. Not for
+  S3, v2 and the drive, whose clients cannot be asked again; nor when a folder is made, a file moved or restored: those are listed as defective.
+* **The defects are found in SQL** (`FormDefectSql`) by the rules of `FormCheck`; `FormDefectSqlTest` holds the two equal. A pattern is of the part of
+  the syntax Java and PostgreSQL read alike (`FieldPattern`).
+* **Ranges**: `file_metadata_value` and `folder_metadata_value` hold each top-level key that is a number or a day, typed and indexed, for every document, form or no form.
+  **Kept by triggers** on the documents' columns, so no way of writing one can forget them. `MetadataRange` makes the conditions; the files below folders
+  within a range are found through an array of those folders, computed once (`below`).
+* **The records** (`MetadataRecords`, `/files/metadata-records`): a class's folders or files by the form's fields, filtered, a page at a time, or as Excel (at most 10,000 rows).
+
 ### Searching the contents of files (2.15.0)
 
 The text inside the files - a PDF's pages, a scan's words, a spreadsheet's sheets - read by Apache
@@ -961,6 +977,12 @@ wrapped in `LockoutAuthenticationManager`, so the form and the drive's HTTP Basi
 for `lock-minutes` (15), the right password included, before any provider is asked. Counted by the
 name typed (no account needed, so a lock reveals no names), only for `BadCredentialsException`, in
 memory; the form redirects a lock to `/login?locked`. API keys are not counted.
+
+**A one-time code** (roadmap 13.23, package `identity.otp`): for an account with `otp_enabled`, while the setting of `/settings/otp` is on, a right password ends in
+`OneTimeCodeRequiredException` and `/login/code`, not in a session signed in. `OtpChallenges` keeps the code in memory for that session (hashed; six digits, one use,
+two minutes, five tries), `OtpSender` posts it to the organisation's service off no transaction, and the session's id changes once more when the code is right. **Not sent is
+not signed in.** A wrong code counts in `LoginAttempts` with the passwords. The drive's HTTP Basic, which has nowhere for a code, refuses such an account; `/api/**`
+takes keys and is untouched. Neither the code nor the header's value is logged; `RememberedCredentials` asks again when the account's option changes.
 
 **The locked sign-ins** (2.7.5, roadmap 12.1): `LoginAttempts` also keeps, per name, the last five
 distinct addresses of its attempts (from the request's `WebAuthenticationDetails`, so the client's

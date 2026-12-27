@@ -374,6 +374,14 @@ target - no separate "choose" click. `selectRoot` says whether `Home` may be cho
 move's target may be the root; an upload's or a file move's may not). Where the choice commits to something - a retention
 rule, a legal hold - it is `false` too: with it, a form sent with nothing picked would mean everything.
 
+### Metadata: the form, the ranges
+
+`fragments.html :: metadata-form-editor(initial, hint, field, form, formUrl)` is every place a document is typed: the fields of the folder class's form, each in its own
+kind of input, and below them rows for other keys; all of it is one JSON in the hidden input `field`. `metadata-editor(initial, hint, field)` is the same with no form.
+With `formUrl` (the upload page) the form follows the folder chosen, through the window event `upload-folder`. `metadata-form-table` shows a document by the form's titles, with
+what does not fit; `metadata-ranges` asks for ranges; `jalali-date-field(part, label)` is the Jalali picker for one field inside an `x-for`. The components are
+`metadataEditor`, `metadataRanges`, `metadataFilter` and `jalaliDateField` in `app.js`.
+
 ### Detail pages
 
 Present immutable information as label-and-value pairs and keep related actions in the same card.

@@ -44,11 +44,10 @@ public class UserDTO {
     @Length(min = 10, max = 10, groups = {InsertValidation.class, UpdateValidation.class})
     private String nationalCode;
 
+    /** Optional, unique when given; what it must be is {@code UserContacts}', which also reads a blank as none. */
     private String email;
 
-    @NotNull(groups = {InsertValidation.class, UpdateValidation.class})
-    @NotEmpty(groups = {InsertValidation.class, UpdateValidation.class})
-    @Length(min = 11, max = 11, groups = {InsertValidation.class, UpdateValidation.class})
+    /** Optional, unique when given, as {@link #email}. */
     private String phoneNumber;
 
     @NotNull(groups = {InsertValidation.class, UpdateValidation.class})
@@ -77,4 +76,7 @@ public class UserDTO {
 
     /** Whether the user must change their local password on next sign-in (roadmap 13.14). */
     private Boolean mustChangePassword;
+
+    /** Whether the user is asked for a one-time code at sign-in (read-only here, roadmap 13.23). */
+    private Boolean otpEnabled;
 }

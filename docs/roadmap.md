@@ -92,8 +92,9 @@ and **spreadsheets handed to n8n** - an upload that starts a workflow and gets i
 configuration on 2.19.0's webhooks
 ([13.20](#1320-spreadsheets-handed-to-n8n-an-upload-starts-a-workflow-its-result-comes-back--planned-2026-12-17)).
 
-**Asked on 2026-12-22 for the future**, no code: signing in with a one-time code and / or through OIDC
-([13.23](#1323-other-ways-to-sign-in-otp-and-oidc--asked-2026-12-22-not-started)).
+**Done on 2026-12-26 as well**: **a one-time code at sign-in** (13.23's first half, `V3.43`; OIDC is still for the future,
+[13.23](#1323-other-ways-to-sign-in-otp-done-2026-12-26-and-oidc-not-started)) and **metadata forms on folder classes** with the search by range and the list of
+records ([13.26](#1326-metadata-with-a-form-and-what-the-search-by-it-still-needs--first-part-done-2026-12-26), `V3.44`).
 
 Written on 2026-12-22, for the release after 2.19.0: **`/api/**` takes an API key only** - every client that signs in
 with a password needs its key first ([deployment.md](deployment.md#upgrading-from-2190-to-the-next-release--the-api-takes-a-key-only));
@@ -4801,7 +4802,8 @@ the detail saying which rule; on the S3 surface `InvalidArgument`):
   `SearchIndexTest` that it is planned on the index.
 * Later, on the "all files" page: a filter by a key and a value.
 
-**Later, optional: a template per folder.** Where documents must carry certain fields - every
+**A template per folder** - done 2026-12-26 as forms on folder classes rather than JSON Schema
+([13.26](#1326-metadata-with-a-form-and-what-the-search-by-it-still-needs--first-part-done-2026-12-26)). As it was proposed: where documents must carry certain fields - every
 contract attachment its `contractNo` and `partyCode` - a JSON Schema attached to a folder and
 inherited below it, an upload whose metadata does not satisfy it refused with the schema's message.
 The same `jsonb` and validation are what Phase 8's forms need, so it is built once, there or here,
@@ -5137,7 +5139,7 @@ needs underneath it, and are cheaper built first than inside it.
 | 13.18 | **Webhooks**: a call to n8n or the ERP when a file is uploaded, deleted, restored or moved beneath a folder, as S3's event notifications (below) - **written in 2.19.0** | asked for: n8n lists folders over and over to find what changed | `webhook`, `webhook_delivery` (`V3.21`) | 4-6 days |
 | 13.19 | **The folders as a drive in Windows Explorer** (WebDAV): browse, open, save as a new version, drag in and out, delete to the bin - as the person, with their access (below) - **written** | asked for; nothing to install on a computer | `V3.27` (`DAV` channel), `webdav/` filter + scratch store | 6-9 days |
 | 13.20 | **Generic folder-to-webhook file push & per-file JSON response**: any file type (Excel, PDF, Word, etc.) uploaded into a watched folder is asynchronously posted as `multipart/form-data` to the configured webhook URL and the returned JSON response is saved directly on the file — **written** (`V3.30`, `/settings/folder-webhooks`, JSON viewer & Retry on file detail page) | asked for (2026-12-17); generalized to all file types with arbitrary JSON response storage | `folder_webhook_rule`, `file_webhook_response` (`V3.30`) | a day, then 3-4 + 2-3 days |
-| 13.23 | **Other ways to sign in, chosen by configuration**: a one-time code (OTP) and/or the organisation's own sign-in (OIDC) (below) - asked 2026-12-22, **not started** | today a password is the only proof, the local one or Active Directory's | to be decided with it (below) | after its questions are answered |
+| 13.23 | **Other ways to sign in, chosen by configuration**: a one-time code (OTP) and/or the organisation's own sign-in (OIDC) (below) - asked 2026-12-22; **OTP done 2026-12-26**, OIDC not started | today a password is the only proof, the local one or Active Directory's | to be decided with it (below) | after its questions are answered |
 | 13.24 | **The CSP header on every page** (below) - asked 2026-12-22, **to be looked into, not started** | only the inline file previews send one; a page has nothing behind its escaping if a script gets in | none | the review 1 day; the pages after it |
 | 13.25 | **Who may see a file**: "who has access" on every folder and file; a file or a folder given to chosen people, roles or units, on the web, the drive, in the search and over API v1, in its real place — **done** (`V3.40`, `V3.41`, below) | a letter arrives for a few people, wherever it is filed; access was a folder's only | `access_share` | asked and built 2026-12-24 |
 
@@ -5991,7 +5993,13 @@ Existing installations retain their current limits until an override is configur
 Test each channel at the limit and one byte above it, including omitted lengths, multipart completion,
 new revisions, stricter API keys and installations with no overrides.
 
-### 13.23 Other ways to sign in: OTP and OIDC — asked 2026-12-22, **not started**
+### 13.23 Other ways to sign in: OTP (done 2026-12-26) and OIDC (not started)
+
+**What was built** (`V3.43`): the code comes by the organisation's own sending service - an address, a header and a text set by an administrator at `/settings/otp`, posted as
+`{"phone", "content", "email", "personelCode", "type": "opt"}` - for the accounts it is switched on for, each with a phone or an e-mail (both optional and
+unique). Off, everybody signs in as before and the accounts keep their option. How it works is in [arch.md](arch.md#authentication), how to switch it on in
+[deployment.md](deployment.md#upgrading-from-2190-to-the-next-release--the-api-takes-a-key-only). Not built: recovery codes - an administrator takes the option off an
+account, or the operators suspend it - and an authenticator application (13.10). What follows is as it was asked.
 
 To be possible in the future, either or both, switched on by configuration; with neither, sign-in stays as it is.
 
@@ -6011,6 +6019,24 @@ redirect: it needs an answer of its own before a second factor is made compulsor
 To decide first: which provider, if any; which claim names an account here (an unchangeable id, not the e-mail); whether
 an unknown person is given an account or refused; whether the provider's groups give roles, or roles stay managed here;
 who must use a second factor; and what becomes of the direct Active Directory sign-in.
+
+### 13.26 Metadata with a form, and what the search by it still needs — **first part done 2026-12-26**
+
+**Done** (`V3.44`, [arch.md](arch.md#metadata-forms-after-2190)): a form of typed fields for a folder class's folders and one for its files, warning or compulsory; the fields on every page
+that takes metadata; `PATCH`; the search by a range of numbers or days; the list of a class's records by its fields, with what is defective, and as Excel.
+
+**Before the release**: measure at scale (`MetadataFormScaleTest`, `-Pscale`). Its first run, over 20,000 contracts and 100,000 files, took a minute for "the files of
+contracts ending in these days"; the statement was rewritten (`MetadataRange.below`), its plan is pinned by `MetadataSearchTest`, and **it has not been timed since**; nor have the
+records and the defects.
+
+**Next, for the search by metadata** - none started, in the order proposed:
+
+1. **Part of a text, through an index**: the records find `party` by a part of it by reading each document of the class. The values as folded text in the two value tables with a trigram
+   index, asked for in the searches too.
+2. **Sort by a field**, and a sum below the list: the contracts by their end, the amounts of one party.
+3. **Saved searches**, a person's own or given to a role, and from them **a reminder**: "a contract ends in 30 days" in the inbox, by webhook.
+4. **The records of one folder**, not the whole class; and the counts of each choice beside the filter.
+5. **One party, one spelling**: a field whose values come from a list kept here or in the ERP, by code - so a search for a company finds all of its documents.
 
 ### 13.24 The CSP header on every page — **done 2026-12-23**
 

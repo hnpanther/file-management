@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.identity.web;
 
+import com.hnp.filemanagement.identity.otp.OtpSettingService;
 import com.hnp.filemanagement.identity.security.UserDetailsImpl;
 import com.hnp.filemanagement.folder.domain.UserHomeDTO;
 import com.hnp.filemanagement.identity.domain.RoleDTO;
@@ -59,6 +60,7 @@ public class UserController {
     private final RoleService roleService;
     private final PasswordPolicyService passwordPolicyService;
     private final UserExcelService userExcelService;
+    private final OtpSettingService otpSettingService;
 
     private final int defaultPageSize;
 
@@ -69,6 +71,7 @@ public class UserController {
                           RoleService roleService,
                           PasswordPolicyService passwordPolicyService,
                           UserExcelService userExcelService,
+                          OtpSettingService otpSettingService,
                           FileManagementProperties properties,
                           UiMessages messages) {
         this.globalGeneralLogging = globalGeneralLogging;
@@ -78,6 +81,7 @@ public class UserController {
         this.roleService = roleService;
         this.passwordPolicyService = passwordPolicyService;
         this.userExcelService = userExcelService;
+        this.otpSettingService = otpSettingService;
         this.defaultPageSize = properties.defaults().pageSize();
         this.messages = messages;
     }
@@ -221,6 +225,7 @@ public class UserController {
         UserDTO userDTO = userService.getUserDtoById(userId);
         model.addAttribute("user", userDTO);
         model.addAttribute("home", homeOf(userId));
+        model.addAttribute("otpActive", otpSettingService.active());
         return "user/user-profile.html";
     }
 

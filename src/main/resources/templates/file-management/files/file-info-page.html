@@ -116,7 +116,7 @@
                                 th:title="#{file.lock.status.other(${lock.lockedByUsername()})}"
                                 th:text="#{metadata.edit}">ویرایش متادیتا</button>
                     </div>
-                    <div th:replace="~{fragments.html :: metadata-table(${currentMetadata})}"></div>
+                    <div th:replace="~{fragments.html :: metadata-form-table(${currentMetadata}, ${metadataForm}, ${metadataDefects})}"></div>
                 </div>
                 <div class="form-section">
                     <label class="block mb-2 text-sm font-medium" for="description" th:text="#{file.titleDescription}"></label>
@@ -335,7 +335,7 @@
                     <!-- Each revision's own metadata: older versions keep what they were filed with. -->
                     <details class="revision-metadata-details" th:if="${fd.getMetadata() != null}">
                         <summary th:text="#{metadata.ofRevision}">متادیتای این نسخه</summary>
-                        <div th:replace="~{fragments.html :: metadata-table(${fd.getMetadata()})}"></div>
+                        <div th:replace="~{fragments.html :: metadata-form-table(${fd.getMetadata()}, ${metadataForm}, null)}"></div>
                     </details>
                     <div class="revision-external-id" x-data="copyButton()"
                          sec:authorize="hasAuthority('VIEW_FILE_EXTERNAL_ID') || hasAuthority('ADMIN')">

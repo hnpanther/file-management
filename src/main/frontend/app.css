@@ -1005,6 +1005,10 @@
     .metadata-editor-key       { @apply min-w-[8rem] flex-1; }
     .metadata-editor-value     { @apply min-w-[12rem] flex-[2]; }
     .metadata-editor-json      { @apply font-mono text-xs; }
+    .metadata-form-required    { @apply ms-0.5 text-red-600; }
+    .metadata-range-end        { @apply w-36; }
+    .metadata-record-defects   { @apply m-0 list-none p-0 text-sm text-amber-800; }
+    .metadata-form-fields .form-control { @apply min-w-[7rem]; }
     .revision-metadata-details { @apply mt-2 text-sm; }
     .revision-metadata-details summary { @apply cursor-pointer text-ink-600; }
 }

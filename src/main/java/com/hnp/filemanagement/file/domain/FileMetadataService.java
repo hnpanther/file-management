@@ -1,5 +1,8 @@
 package com.hnp.filemanagement.file.domain;
 
+import com.hnp.filemanagement.form.MetadataForm;
+import com.hnp.filemanagement.form.MetadataForms;
+import java.util.function.BiFunction;
 import com.hnp.filemanagement.audit.domain.ActionEnum;
 import com.hnp.filemanagement.audit.domain.ActionHistoryService;
 import com.hnp.filemanagement.audit.domain.EntityEnum;
@@ -55,7 +58,7 @@ public class FileMetadataService {
     /** A revision's metadata, as an answer gives it. */
     public record RevisionMetadata(int fileInfoId, String fileExternalId, String fileName, int fileDetailsId,
                                    String fileDetailsExternalId, int version, String fileExtension,
-                                   Optional<MetadataDocument> document) {
+                                   int folderId, Optional<MetadataDocument> document) {
 
         public String etag() {
             return MetadataDocument.etagOf(document);
@@ -83,12 +86,13 @@ public class FileMetadataService {
     private final ActionHistoryService actionHistoryService;
     private final FileLockService fileLockService;
     private final MetadataRules metadataRules;
+    private final MetadataForms metadataForms;
     private final EntityManager entityManager;
 
     public FileMetadataService(FileInfoRepository fileInfoRepository, FileDetailsRepository fileDetailsRepository,
                                FolderAccessService folderAccessService, FileHistoryService fileHistoryService,
                                ActionHistoryService actionHistoryService, FileLockService fileLockService,
-                               MetadataRules metadataRules,
+                               MetadataRules metadataRules, MetadataForms metadataForms,
                                EntityManager entityManager) {
         this.fileInfoRepository = fileInfoRepository;
         this.fileDetailsRepository = fileDetailsRepository;
@@ -97,6 +101,7 @@ public class FileMetadataService {
         this.actionHistoryService = actionHistoryService;
         this.fileLockService = fileLockService;
         this.metadataRules = metadataRules;
+        this.metadataForms = metadataForms;
         this.entityManager = entityManager;
     }
 
@@ -129,19 +134,44 @@ public class FileMetadataService {
      */
     @Transactional
     public Written replaceOnFile(int fileInfoId, String sent, MetadataPrecondition precondition, int principalId) {
+        Optional<MetadataDocument> document = metadataRules.parse(sent);
+        return changeFile(fileInfoId, precondition, principalId, (form, stored) -> metadataForms.accept(form, document, true));
+    }
+
+    /**
+     * Changes part of the file's metadata ({@link MetadataRules#patched}): the keys sent, and no other. Read and written
+     * under the row's lock, so two that change two keys at once both have theirs, with no condition to send.
+     */
+    @Transactional
+    public Written patchOnFile(int fileInfoId, String sent, MetadataPrecondition precondition, int principalId) {
+        Optional<MetadataDocument> patch = metadataRules.parse(sent);
+        return changeFile(fileInfoId, precondition, principalId, (form, stored) -> patched(form, stored, patch));
+    }
+
+    private Optional<MetadataDocument> patched(Optional<MetadataForm> form, Optional<MetadataDocument> stored,
+                                               Optional<MetadataDocument> patch) {
+        return patch.isEmpty() ? stored : metadataForms.acceptChange(form, metadataRules.patched(stored, patch.get()), patch.get());
+    }
+
+    /** What a change makes of the document stored, given the form it follows. */
+    private interface Change extends BiFunction<Optional<MetadataForm>, Optional<MetadataDocument>, Optional<MetadataDocument>> {
+    }
+
+    private Written changeFile(int fileInfoId, MetadataPrecondition precondition, int principalId, Change change) {
         // The file first, as every change to it (issue 163): not one in the bin, nor one checked out meanwhile.
         requireLive(fileInfoRepository.lockForChange(fileInfoId), fileInfoId);
         FileInfo file = fileWithRevisions(fileInfoId);
         FolderAccess access = folderAccessService.accessFor(principalId);
         folderAccessService.requireWriteAccess(access, file);
         fileLockService.requireNotLockedByOther(file, principalId);
-        Optional<MetadataDocument> document = metadataRules.parse(sent);
 
         FileDetails newest = FileService.newestRevisionOf(file).orElseThrow(
                 () -> new ResourceNotFoundException("file id=" + fileInfoId + " has no revision"));
         // Read again, held: a second writer waits here for this one to commit, then answers to it.
         entityManager.refresh(newest, LockModeType.PESSIMISTIC_WRITE);
         precondition.check(MetadataDocument.ofStored(newest.getMetadata()));
+        Optional<MetadataDocument> document = change.apply(metadataForms.ofFilesIn(file.getFolder().getId()),
+                MetadataDocument.ofStored(newest.getMetadata()));
         List<FileDetails> newestVersion = file.getFileDetailsList().stream()
                 .filter(each -> each.getVersion().equals(newest.getVersion()))
                 .sorted(java.util.Comparator.comparing(FileDetails::getId))
@@ -156,14 +186,27 @@ public class FileMetadataService {
      */
     @Transactional
     public Written replaceOnRevision(int fileDetailsId, String sent, MetadataPrecondition precondition, int principalId) {
+        Optional<MetadataDocument> document = metadataRules.parse(sent);
+        return changeRevision(fileDetailsId, precondition, principalId, (form, stored) -> metadataForms.accept(form, document, true));
+    }
+
+    /** Changes part of one revision's metadata, as {@link #patchOnFile} does the file's. */
+    @Transactional
+    public Written patchOnRevision(int fileDetailsId, String sent, MetadataPrecondition precondition, int principalId) {
+        Optional<MetadataDocument> patch = metadataRules.parse(sent);
+        return changeRevision(fileDetailsId, precondition, principalId, (form, stored) -> patched(form, stored, patch));
+    }
+
+    private Written changeRevision(int fileDetailsId, MetadataPrecondition precondition, int principalId, Change change) {
         fileDetailsRepository.findFileInfoIdOf(fileDetailsId)
                 .ifPresent(fileInfoId -> requireLive(fileInfoRepository.lockForChange(fileInfoId), fileInfoId));
         FileDetails revision = revision(fileDetailsId);
         folderAccessService.requireWriteAccess(folderAccessService.accessFor(principalId), revision.getFileInfo());
         fileLockService.requireNotLockedByOther(revision.getFileInfo(), principalId);
-        Optional<MetadataDocument> document = metadataRules.parse(sent);
         entityManager.refresh(revision, LockModeType.PESSIMISTIC_WRITE);
         precondition.check(MetadataDocument.ofStored(revision.getMetadata()));
+        Optional<MetadataDocument> document = change.apply(metadataForms.ofFilesIn(revision.getFileInfo().getFolder().getId()),
+                MetadataDocument.ofStored(revision.getMetadata()));
         return write(List.of(revision), document, principalId);
     }
 
@@ -207,7 +250,8 @@ public class FileMetadataService {
     private static RevisionMetadata answerOf(FileDetails revision) {
         FileInfo file = revision.getFileInfo();
         return new RevisionMetadata(file.getId(), file.getExternalId(), file.getFileName(), revision.getId(), revision.getExternalId(),
-                revision.getVersion(), revision.getFileExtension(), MetadataDocument.ofStored(revision.getMetadata()));
+                revision.getVersion(), revision.getFileExtension(), file.getFolder().getId(),
+                MetadataDocument.ofStored(revision.getMetadata()));
     }
 
     private static void requireLive(Optional<String> folderPath, int fileInfoId) {

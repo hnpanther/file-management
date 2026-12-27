@@ -1,5 +1,11 @@
 package com.hnp.filemanagement.s3api;
 
+import com.hnp.filemanagement.folder.domain.FolderClassAssignment;
+import com.hnp.filemanagement.folder.domain.FolderClassService;
+import com.hnp.filemanagement.form.FormMode;
+import com.hnp.filemanagement.form.FormTarget;
+import com.hnp.filemanagement.form.MetadataFormSettings;
+import com.hnp.filemanagement.support.ClassFixture;
 import com.hnp.filemanagement.folder.domain.Folder;
 import com.hnp.filemanagement.folder.persistence.FolderRepository;
 import com.hnp.filemanagement.folder.persistence.TagGroupRepository;
@@ -47,6 +53,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class S3MetadataTest extends DatabaseSupport {
 
+    @Autowired
+    private FolderClassService folderClassService;
+    @Autowired
+    private FolderClassAssignment folderClassAssignment;
+    @Autowired
+    private MetadataFormSettings metadataFormSettings;
     @LocalServerPort
     private int port;
     @Autowired
@@ -225,5 +237,25 @@ class S3MetadataTest extends DatabaseSupport {
                 .build();
         clients.add(client);
         return client;
+    }
+
+    @Test
+    @DisplayName("a compulsory metadata form refuses no PUT: an S3 client could not be asked - its number is stored as one, and answered as sent")
+    void aFormRefusesNothing() {
+        classWithForm(bucketFolder.getId(), ownerId);
+        s3.putObject(r -> r.bucket(bucket).key("bare.txt"), RequestBody.fromString("x"));
+        assertThat(stored("bare")).isNull();
+        s3.putObject(r -> r.bucket(bucket).key("formed.txt").metadata(Map.of("Contract-No", "C-1", "amount", "1500")), RequestBody.fromString("x"));
+        assertThat(stored("formed")).isEqualTo("{\"amount\": 1500, \"contract-no\": \"C-1\"}");
+        assertThat(s3.headObject(r -> r.bucket(bucket).key("formed.txt")).metadata()).containsEntry("amount", "1500");
+    }
+
+    private int classWithForm(int folderId, int adminId) {
+        int id = folderClassService.create(ClassFixture.definition("formed" + TestData.nextSequence(), "با فرم", false, "NONE", null, List.of()), adminId);
+        folderClassAssignment.set(folderId, id, adminId);
+        metadataFormSettings.save(id, FormTarget.FILE, FormMode.REQUIRE, List.of(
+                new MetadataFormSettings.Row("contract-no", "شماره", "TEXT", true, "", "", "", ""),
+                new MetadataFormSettings.Row("amount", "مبلغ", "NUMBER", false, "", "", "", "")), adminId);
+        return id;
     }
 }

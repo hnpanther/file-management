@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.file.web;
 
+import org.springframework.web.bind.annotation.PatchMapping;
 import com.hnp.filemanagement.identity.domain.PermissionEnum;
 import com.hnp.filemanagement.shared.exception.PublishNotAllowedException;
 import com.hnp.filemanagement.file.domain.DownloadChannel;
@@ -289,6 +290,27 @@ public class FileApi {
         return MetadataAnswers.tagged(answer, answer.etag());
     }
 
+    /**
+     * Changes part of a file's metadata, as JSON Merge Patch (RFC 7396): a key sent takes its value, a key sent as
+     * {@code null} is taken away, every other key stays. The change is made on the document as it is at that moment, so
+     * two clients that change two keys need no condition; one may be sent all the same. A form that is compulsory is asked
+     * of the keys sent only. {@code WRITE} on the file's folder.
+     */
+    // API_SET_METADATA (part of it)
+    @PreAuthorize("hasAuthority('API_SET_METADATA') || hasAuthority('ADMIN')")
+    @PatchMapping("file-info/{fileInfoId}/metadata")
+    public ResponseEntity<MetadataAnswers.FileMetadata> patchFileMetadata(@AuthenticationPrincipal UserDetailsImpl userDetails,
+                                                                          @PathVariable("fileInfoId") ExternalId fileInfoReference,
+                                                                          @RequestBody(required = false) String body,
+                                                                          @RequestHeader(value = HttpHeaders.IF_MATCH, required = false) String ifMatch,
+                                                                          @RequestHeader(value = HttpHeaders.IF_NONE_MATCH, required = false) String ifNoneMatch) {
+        int fileInfoId = fileService.fileInfoIdOf(fileInfoReference);
+        globalGeneralLogging.detail("change metadata of file info id=" + fileInfoId);
+        var answer = MetadataAnswers.FileMetadata.of(fileMetadataService.patchOnFile(fileInfoId, requireBody(body),
+                new MetadataPrecondition(ifMatch, ifNoneMatch), userDetails.getId()));
+        return MetadataAnswers.tagged(answer, answer.etag());
+    }
+
     /** One revision's metadata. {@code READ} on the file's folder. */
     // API_GET_METADATA (one revision's)
     @PreAuthorize("hasAuthority('API_GET_METADATA') || hasAuthority('ADMIN')")
@@ -298,6 +320,22 @@ public class FileApi {
         int fileDetailsId = fileService.fileDetailsIdOf(fileDetailsReference);
         globalGeneralLogging.detail("get metadata of file details id=" + fileDetailsId);
         var answer = MetadataAnswers.FileMetadata.of(fileMetadataService.ofRevision(fileDetailsId, userDetails.getId()));
+        return MetadataAnswers.tagged(answer, answer.etag());
+    }
+
+    /** Changes part of one revision's metadata - as the file's, for that revision alone. */
+    // API_SET_METADATA (part of one revision's)
+    @PreAuthorize("hasAuthority('API_SET_METADATA') || hasAuthority('ADMIN')")
+    @PatchMapping("file-details/{fileDetailsId}/metadata")
+    public ResponseEntity<MetadataAnswers.FileMetadata> patchRevisionMetadata(@AuthenticationPrincipal UserDetailsImpl userDetails,
+                                                                              @PathVariable("fileDetailsId") ExternalId fileDetailsReference,
+                                                                              @RequestBody(required = false) String body,
+                                                                              @RequestHeader(value = HttpHeaders.IF_MATCH, required = false) String ifMatch,
+                                                                              @RequestHeader(value = HttpHeaders.IF_NONE_MATCH, required = false) String ifNoneMatch) {
+        int fileDetailsId = fileService.fileDetailsIdOf(fileDetailsReference);
+        globalGeneralLogging.detail("change metadata of file details id=" + fileDetailsId);
+        var answer = MetadataAnswers.FileMetadata.of(fileMetadataService.patchOnRevision(fileDetailsId, requireBody(body),
+                new MetadataPrecondition(ifMatch, ifNoneMatch), userDetails.getId()));
         return MetadataAnswers.tagged(answer, answer.etag());
     }
 
@@ -331,11 +369,14 @@ public class FileApi {
     public MetadataAnswers.Page<MetadataAnswers.FileHit> search(@AuthenticationPrincipal UserDetailsImpl userDetails,
                                                                @RequestParam(value = "metadata", required = false) String metadata,
                                                                @RequestParam(value = "folderMetadata", required = false) String folderMetadata,
+                                                               @RequestParam(value = "metadataRange", required = false) String metadataRange,
+                                                               @RequestParam(value = "folderMetadataRange", required = false) String folderMetadataRange,
                                                                @RequestParam(value = "page", required = false) Integer page,
                                                                @RequestParam(value = "size", required = false) Integer size) {
         globalGeneralLogging.detail("search files by metadata" + (metadata == null ? "" : " (file's)")
                 + (folderMetadata == null ? "" : " (folder's)") + " page=" + page);
-        return MetadataAnswers.Page.of(metadataSearchService.files(metadata, folderMetadata, page, size, userDetails.getId()),
+        return MetadataAnswers.Page.of(metadataSearchService.files(metadata, folderMetadata, metadataRange,
+                        folderMetadataRange, page, size, userDetails.getId()),
                 MetadataAnswers.FileHit::of);
     }
 

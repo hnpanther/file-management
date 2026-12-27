@@ -46,7 +46,11 @@
                         </div>
                         <div>
                             <dt th:text="#{field.phone}"></dt>
-                            <dd class="technical" dir="ltr" th:text="${user.getPhoneNumber()}"></dd>
+                            <dd class="technical" dir="ltr" th:text="${user.getPhoneNumber() ?: '—'}"></dd>
+                        </div>
+                        <div>
+                            <dt th:text="#{field.email}"></dt>
+                            <dd class="technical break-words" dir="ltr" th:text="${user.getEmail() ?: '—'}"></dd>
                         </div>
                         <div th:if="${user.getPasswordChangedAt() != null}">
                             <dt th:text="#{user.password.changedAt}">آخرین تغییر رمز عبور</dt>
@@ -163,6 +167,26 @@
                             </button>
                         </div>
                     </div>
+                </div>
+            </section>
+            <!-- The one-time code (roadmap 13.23): seen by whoever opens the page, changed by an administrator. -->
+            <section class="card" id="otp-card">
+                <div class="card-body">
+                    <div class="section-heading">
+                        <i class="bi bi-shield-check" aria-hidden="true"></i>
+                        <div>
+                            <h2 th:text="#{user.otp.title}">ورود با کد یک‌بارمصرف</h2>
+                        </div>
+                    </div>
+                    <div th:if="${otpMessage != null}" th:class="${otpValid} ? 'alert alert-success' : 'alert alert-warning'"
+                         role="status" id="otp-message" th:text="${otpMessage}"></div>
+                    <p class="text-secondary mb-3" id="otp-state"
+                       th:text="${!user.getOtpEnabled()} ? #{user.otp.off} : (${otpActive} ? #{user.otp.on} : #{user.otp.onButOff})">خاموش</p>
+                    <form sec:authorize="hasAuthority('ADMIN')" th:action="@{'/users/' + ${user.getId()} + '/otp'}" method="post">
+                        <input type="hidden" name="enabled" th:value="${!user.getOtpEnabled()}">
+                        <button type="submit" class="btn btn-outline-secondary w-full"
+                                th:text="${user.getOtpEnabled()} ? #{user.otp.switchOff} : #{user.otp.switchOn}">فعال کردن</button>
+                    </form>
                 </div>
             </section>
             <section sec:authorize="hasAuthority('USER_ROLE_PAGE') || hasAuthority('ADMIN')" class="card">
