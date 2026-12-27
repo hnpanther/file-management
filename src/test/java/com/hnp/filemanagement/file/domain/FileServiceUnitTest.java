@@ -53,6 +53,8 @@ import static org.mockito.Mockito.when;
 class FileServiceUnitTest {
 
     @Mock
+    private jakarta.persistence.EntityManager entityManager;
+    @Mock
     private FileInfoRepository fileInfoRepository;
     @Mock
     private FileDetailsRepository fileDetailsRepository;
@@ -256,6 +258,9 @@ class FileServiceUnitTest {
         TestData.fileDetails(user, fileInfo, 1, "txt");
         // Its row is held before it is read (issue 163), and its folder is not in the bin.
         when(fileInfoRepository.lockForChange(fileInfo.getId())).thenReturn(Optional.of(tagFolder.getPath()));
+        org.hibernate.Session session = org.mockito.Mockito.mock(org.hibernate.Session.class);
+        when(entityManager.unwrap(org.hibernate.Session.class)).thenReturn(session);
+        when(session.getReference(FileInfo.class, (Object) fileInfo.getId())).thenReturn(fileInfo);
         return fileInfo;
     }
 

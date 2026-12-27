@@ -164,6 +164,36 @@ class LoginAttemptsTest {
     }
 
     @Test
+    @DisplayName("full of locked names, it still counts and locks a new one: the bound holds, the locks nearest their end go (issue 172)")
+    void aFloodOfLockedNames() {
+        for (int i = 0; i < LoginAttempts.REMEMBERED + 500; i++) {
+            for (int failure = 0; failure < 3; failure++) {
+                attempts.failed("made-up-" + i, "10.0.0.9");
+            }
+            clock.advance(Duration.ofMillis(10));
+        }
+        assertThat(attempts.current()).hasSizeLessThanOrEqualTo(LoginAttempts.REMEMBERED);
+        for (int i = 0; i < 3; i++) {
+            attempts.failed("admin", "10.0.0.1");
+        }
+        assertThat(attempts.isLocked("admin")).isTrue();
+        assertThat(attempts.isLocked("made-up-" + (LoginAttempts.REMEMBERED + 499))).as("the last locked stays").isTrue();
+    }
+
+    @Test
+    @DisplayName("a name being guessed at outlives a flood of names tried once")
+    void aFloodDoesNotHideAGuess() {
+        attempts.failed("admin", "10.0.0.1");
+        attempts.failed("admin", "10.0.0.1");
+        clock.advance(Duration.ofSeconds(1));
+        for (int i = 0; i < LoginAttempts.REMEMBERED * 2; i++) {
+            attempts.failed("made-up-" + i, "10.0.0.9");
+        }
+        attempts.failed("admin", "10.0.0.1");
+        assertThat(attempts.isLocked("admin")).isTrue();
+    }
+
+    @Test
     @DisplayName("a name typed longer than any account's is shown cut short; its lock is still its own")
     void aVeryLongName() {
         String name = "x".repeat(5_000);

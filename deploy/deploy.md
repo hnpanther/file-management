@@ -147,7 +147,11 @@ Edit `.env` and configure at minimum:
 - `FILEMANAGEMENT_DB_USERNAME` and `FILEMANAGEMENT_DB_PASSWORD` — matching `deploy/db/.env`.
 - `FILES_DIR`, `LOGS_DIR`, `UPLOAD_TEMP_DIR` — absolute paths on the data disk for production.
 - `FILEMANAGEMENT_BOOTSTRAP_ADMIN_PASSWORD` — optional password for the initial `Admin` account on a fresh database (if left empty, a random password is generated once and logged at `WARN` level).
-- `FILEMANAGEMENT_S3_SECRET_ENCRYPTION_KEY` — required if S3 API keys are used (`openssl rand -base64 32`).
+- `FILEMANAGEMENT_S3_SECRET_ENCRYPTION_KEY` — **required**; `docker compose` stops without it. Made once and kept apart from the backups: `openssl rand -base64 32`, or in Windows PowerShell `$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b)`.
+- `FILEMANAGEMENT_API_PASSWORD_ACCOUNTS` — only for an integration (Oracle APEX) that still signs in to `/api` with a password: its account's name, until it has an API key.
+- `APP_BIND` — `127.0.0.1` when the reverse proxy runs on the same host.
+
+Everything that can be set, what must be, and why: [docs/deployment.md](../docs/deployment.md#the-settings-that-must-not-stay-as-they-ship).
 
 On Linux hosts, ensure the host directories are writable by UID/GID `1001` (`filemgmt` inside the container):
 

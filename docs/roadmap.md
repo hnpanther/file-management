@@ -84,8 +84,14 @@ checked** ([11.8](#reading-better--118-assessed-2026-12-24-step-2-done), step 2)
 access" on both; and **the IMS cut down to its documents and their approval** ([8.25](#825-the-ims-keeps-the-documents-and-their-approval--done-2026-12-24)).
 
 **Done on 2026-12-26**, to be released with the rest, from the audit of 2026-12-25 ([issues 151-175](issues.md)): 152 (a public upload is a
-permission, `V3.42`), 153, 154, 155, 163, 167, 171, 172 and the deadlock of 170; and **a folder as one ZIP**, by its S3 path or its id. Next of the
-audit: 151 (the default encryption key - look at the server first), then the bytes of an upload out of its transaction (170, 110).
+permission, `V3.42`), 153, 154, 155, 163, 167, 171, 172 and the deadlock of 170; and **a folder as one ZIP**, by its S3 path or its id.
+
+**Done on 2026-12-27**, to be released with the rest: **what was left of the audit, and the owner's own review of the day before**
+([issues 151-182](issues.md)): the encryption key (151), the storage notes and their connections (164, 165, 170), quotas (166), the recycle bin and
+retention (168, 169), the webhooks, templates, exports and headers (156-162), indexes (173, `V3.45`), memory (174) and the folder ZIP (178-182); and
+**an account named by the operator may go on with its password on `/api`** until it has a key, so that the upgrade stops no integration
+([deployment.md](deployment.md#upgrading-from-2190-to-the-next-release--the-api-takes-a-key-only)). **Left**: the bytes of an upload, and the
+IMS's work on Word files, out of the transaction (170, 110) - a change to every way in, by itself; and the packages' structure (175).
 
 **Planned on 2026-12-17**: **the IMS specification** (built in part, and cut down again: 8.25);
 and **spreadsheets handed to n8n** - an upload that starts a workflow and gets its outcome back - mostly

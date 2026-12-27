@@ -33,7 +33,8 @@ import java.util.Optional;
  *
  * <p><b>A password is never looked at</b> (issue 130): the API takes a key and nothing else. One
  * presented (HTTP Basic) is recorded with the refused sign-ins, by its user name, so that an operator
- * sees which integration has not been given a key.
+ * sees which integration has not been given a key. An account named in {@link ApiPasswordAccounts} is left to the filter
+ * after this one.
  *
  * <p>The principal is a {@link UserDetailsImpl} whose {@code id} is the person who created the key.
  * That is what keeps the audit trail whole — {@code action_history.created_by} is a foreign key to
@@ -49,13 +50,16 @@ public class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
     private final ApiKeyService apiKeyService;
     private final SignInAudit signInAudit;
 
+    private final ApiPasswordAccounts passwordAccounts;
+
     public ApiKeyAuthenticationFilter(ApiKeyService apiKeyService) {
-        this(apiKeyService, null);
+        this(apiKeyService, null, null);
     }
 
-    public ApiKeyAuthenticationFilter(ApiKeyService apiKeyService, SignInAudit signInAudit) {
+    public ApiKeyAuthenticationFilter(ApiKeyService apiKeyService, SignInAudit signInAudit, ApiPasswordAccounts passwordAccounts) {
         this.apiKeyService = apiKeyService;
         this.signInAudit = signInAudit;
+        this.passwordAccounts = passwordAccounts;
     }
 
     @Override
@@ -71,7 +75,8 @@ public class ApiKeyAuthenticationFilter extends OncePerRequestFilter {
                 } else if (signInAudit != null) {
                     signInAudit.keyRefused(request, SignInEvent.Channel.KEY, result.keyId(), reasonOf(result.refusal()));
                 }
-            } else if (signInAudit != null && presentsPassword(request)) {
+            } else if (signInAudit != null && presentsPassword(request)
+                    && (passwordAccounts == null || !passwordAccounts.holds(usernameOf(request)))) {
                 signInAudit.passwordNotTaken(request, usernameOf(request));
             }
         }

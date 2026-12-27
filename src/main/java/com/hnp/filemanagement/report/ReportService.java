@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.report;
 
+import com.hnp.filemanagement.file.domain.DownloadChannel;
 import com.hnp.filemanagement.folder.domain.Folder;
 import com.hnp.filemanagement.folder.domain.FolderAccess;
 import com.hnp.filemanagement.folder.domain.FolderAccessService;
@@ -64,7 +65,8 @@ public class ReportService {
 
     /** Counted afresh on every view: folders (one level) and integrity (must reflect fresh scrubber runs immediately). */
     private static final Set<Report> UNCACHED = Set.of(Report.FOLDERS, Report.INTEGRITY);
-    private static final List<String> CHANNELS = List.of("PAGE", "PREVIEW", "PUBLIC", "SHARE_LINK", "API_V1", "API_V2", "S3", "ARCHIVE");
+    /** Every channel a download is recorded under: a list written by hand here left out the network drive (issue 176). */
+    private static final List<String> CHANNELS = Arrays.stream(DownloadChannel.values()).map(Enum::name).toList();
 
     private final ReportRepository repository;
     private final FolderAccessService folderAccessService;

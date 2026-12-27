@@ -939,7 +939,7 @@ public class ImsControlledDocumentService {
             notificationService.notifyUser(toUserId, NotificationKind.TASK_ASSIGNED, title, cleanReason,
                     SUBJECT_TYPE, doc.getId(), link, null);
         }
-        if (fromUserId != principalId && identityPort.requireUser(fromUserId).enabled()) {
+        if (fromUserId != principalId && identityPort.requireUser(fromUserId).enabled() && isCleared(doc, fromUserId)) {
             notificationService.notifyUser(fromUserId, NotificationKind.SYSTEM,
                     messages.get("ims.notify.draftTakenOver.title", doc.getCode(), rev.getRevisionLabel(), to.displayLabel()),
                     cleanReason, SUBJECT_TYPE, doc.getId(), link, null);
@@ -1452,6 +1452,11 @@ public class ImsControlledDocumentService {
                 "RETURN REVISION TO DRAFT", "Return " + doc.getCode() + " " + rev.getRevisionLabel() + " to DRAFT");
 
         String docLink = "/ims/documents/" + doc.getExternalId();
+        if (!isCleared(doc, rev.getCreatedByUserId())) {
+            // Written while cleared, and not any more: the managers are told, who can hand the draft over - not they.
+            warnNotClearedAuthor(doc, rev);
+            return;
+        }
         workTaskService.createTask(SUBJECT_TYPE, doc.getId(), doc.getOwnerUnitId(), TASK_KIND_DRAFT_REVISION,
                 "اصلاح پیش‌نویس سند " + doc.getCode() + " (" + rev.getRevisionLabel() + ")",
                 reason.trim(), rev.getCreatedByUserId(), null, WorkTaskPriority.HIGH, null, docLink, false, principalId);
@@ -1705,6 +1710,7 @@ public class ImsControlledDocumentService {
 
         Set<Integer> authors = new HashSet<>(List.of(doc.getCreatedByUserId(), rev.getCreatedByUserId()));
         authors.remove(principalId);
+        authors.removeIf(userId -> !isCleared(doc, userId));
         for (int uid : authors) {
             notificationService.notifyUser(uid, NotificationKind.DOCUMENT_PUBLISHED,
                     "سند نافذ شد: " + doc.getCode() + " (" + rev.getRevisionLabel() + ")",
@@ -1896,6 +1902,40 @@ public class ImsControlledDocumentService {
                     messages.get("ims.notify.inactiveAuthor.body"),
                     SUBJECT_TYPE, doc.getId(), "/ims/documents/" + doc.getExternalId(),
                     inactiveAuthorKey(rev) + rev.getCreatedByUserId() + ":" + uid);
+        }
+    }
+
+    private void warnNotClearedAuthor(ImsControlledDocument doc, ImsDocumentRevision rev) {
+        for (int uid : managersOrAdministrators(doc, rev.getCreatedByUserId())) {
+            notificationService.notifyUser(uid, NotificationKind.SYSTEM,
+                    messages.get("ims.notify.notClearedAuthor.title", doc.getCode(), rev.getRevisionLabel()),
+                    messages.get("ims.notify.notClearedAuthor.body"),
+                    SUBJECT_TYPE, doc.getId(), "/ims/documents/" + doc.getExternalId(),
+                    "doc-author-not-cleared:" + rev.getExternalId() + ":" + uid);
+        }
+    }
+
+    /** A role taken from a person may have been their clearance: the pooled work on what they may not read goes (issue 153). */
+    @org.springframework.context.event.EventListener
+    @Transactional
+    public void withdrawFromUncleared(com.hnp.filemanagement.identity.domain.UserService.RolesChanged event) {
+        withdrawFromUncleared(event.userId(), event.actorId());
+    }
+
+    @org.springframework.context.event.EventListener
+    @Transactional
+    public void withdrawFromUncleared(com.hnp.filemanagement.identity.domain.RoleService.RolePermissionsRemoved event) {
+        if (event.removed().contains(com.hnp.filemanagement.identity.domain.PermissionEnum.IMS_READ_CONFIDENTIAL)
+                || event.removed().contains(com.hnp.filemanagement.identity.domain.PermissionEnum.IMS_READ_HIGHLY_CONFIDENTIAL)) {
+            event.userIds().forEach(userId -> withdrawFromUncleared(userId, event.actorId()));
+        }
+    }
+
+    private void withdrawFromUncleared(int userId, int actorId) {
+        Set<Integer> uncleared = documentRepository.findAllById(workTaskService.subjectsOfOpenDocumentPools(userId)).stream()
+                .filter(doc -> !isCleared(doc, userId)).map(ImsControlledDocument::getId).collect(Collectors.toSet());
+        if (!uncleared.isEmpty()) {
+            workTaskService.retireDocumentPools(userId, uncleared, actorId);
         }
     }
 

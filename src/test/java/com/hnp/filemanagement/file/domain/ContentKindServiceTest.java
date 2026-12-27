@@ -185,4 +185,16 @@ class ContentKindServiceTest extends DatabaseSupport {
         form.setTextOnly(textOnly);
         return form;
     }
+
+    @Test
+    @DisplayName("nothing is served as a type a browser runs, whatever its extension (issue 156)")
+    void aTypeABrowserRuns() {
+        for (String type : java.util.List.of("text/html", "image/svg+xml", "application/xhtml+xml", "text/javascript", "application/xml", "message/rfc822")) {
+            assertThat(ContentTypes.isBrowserActiveType(type)).as(type).isTrue();
+        }
+        assertThat(ContentTypes.isBrowserActiveType("application/vnd.openxmlformats-officedocument.wordprocessingml.document")).isFalse();
+        for (String extension : java.util.List.of("svgz", "mht", "mhtml", "hta")) {
+            assertThat(ContentTypes.isBrowserActive(extension)).as(extension).isTrue();
+        }
+    }
 }

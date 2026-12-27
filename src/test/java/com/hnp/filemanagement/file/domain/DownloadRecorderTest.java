@@ -134,7 +134,7 @@ class DownloadRecorderTest {
 
         recorder.flush();
 
-        assertThat(sizes).containsExactly(DownloadRecorder.BATCH_SIZE, DownloadRecorder.BATCH_SIZE, 200);
+        assertThat(sizes).hasSize(6).containsOnly(DownloadRecorder.BATCH_SIZE);
         assertThat(recorder.queued()).isZero();
     }
 
@@ -152,6 +152,25 @@ class DownloadRecorderTest {
         recorder.record(event(START, DownloadChannel.PAGE, 1, 11, null));
         recorder.flush();
         verify(jdbcTemplate, times(2)).batchUpdate(anyString(), anyCollection(), anyInt(), any(ParameterizedPreparedStatementSetter.class));
+    }
+
+    @Test
+    @DisplayName("a record the database refuses is lost alone: the rest of its batch is written one by one (issue 169)")
+    void oneRefusedRecord() {
+        when(jdbcTemplate.batchUpdate(anyString(), anyCollection(), anyInt(), any(ParameterizedPreparedStatementSetter.class)))
+                .thenAnswer(call -> {
+                    java.util.Collection<DownloadEvent> batch = call.getArgument(1);
+                    if (batch.stream().anyMatch(event -> event.fileDetailsId() == 11)) {
+                        throw new org.springframework.dao.DataIntegrityViolationException("refused");
+                    }
+                    return new int[0][];
+                });
+        for (int revision = 10; revision < 13; revision++) {
+            recorder.record(event(START, DownloadChannel.PAGE, 1, revision, null));
+        }
+        recorder.flush();
+        verify(jdbcTemplate, times(4)).batchUpdate(anyString(), anyCollection(), anyInt(), any(ParameterizedPreparedStatementSetter.class));
+        verify(jdbcTemplate, times(3)).batchUpdate(anyString(), anyCollection(), eq(1), any(ParameterizedPreparedStatementSetter.class));
     }
 
     @Test

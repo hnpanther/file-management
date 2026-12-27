@@ -419,10 +419,10 @@ public class FileContentRepository {
                 JOIN file_details d ON d.id = c.file_details_id
                 JOIN file_info fi ON fi.id = d.file_info_id
                 JOIN folder fo ON fo.id = fi.folder_id
-                WHERE c.state = 'FAILED' AND %s
+                WHERE c.state = 'FAILED' AND %s AND (:everything OR fi.search_hidden = FALSE)
                 ORDER BY c.file_details_id DESC
                 LIMIT :limit OFFSET :offset""".formatted(readable(scope, "fo"));
-        return jdbc.query(sql, scoped(scope).addValue("limit", size + 1).addValue("offset", (long) page * size),
+        return jdbc.query(sql, scoped(scope).addValue("everything", scope.unrestricted()).addValue("limit", size + 1).addValue("offset", (long) page * size),
                 (rs, n) -> new Failure(rs.getInt(1), rs.getInt(2), rs.getString(3), rs.getInt(4), rs.getString(5),
                         rs.getString(6), rs.getInt(7), rs.getTimestamp(8) == null ? null : rs.getTimestamp(8).toInstant()));
     }
@@ -476,13 +476,21 @@ public class FileContentRepository {
                 new MapSqlParameterSource().addValue("id", fileDetailsId).addValue("now", Timestamp.from(now))) == 1;
     }
 
-    /** Every failed reading queued again; how many. */
-    public int retryAllFailed(Instant now) {
-        return jdbc.update("""
+    /** Every failed reading of the files this scope reaches queued again; how many. */
+    public int retryAllFailed(FolderReadScope scope, Instant now) {
+        if (scope.nothing()) {
+            return 0;
+        }
+        return jdbc.update(granted(scope) + """
                 UPDATE file_content SET state = 'PENDING', attempts = 0, reason = NULL, next_attempt_at = :now,
                                         lease_until = NULL
-                WHERE state = 'FAILED'""",
-                new MapSqlParameterSource("now", Timestamp.from(now)));
+                WHERE state = 'FAILED' AND file_details_id IN (
+                    SELECT c.file_details_id FROM file_content c
+                    JOIN file_details d ON d.id = c.file_details_id
+                    JOIN file_info fi ON fi.id = d.file_info_id
+                    JOIN folder fo ON fo.id = fi.folder_id
+                    WHERE c.state = 'FAILED' AND %s)""".formatted(readable(scope, "fo")),
+                scoped(scope).addValue("now", Timestamp.from(now)));
     }
 
     /** The reader's granted paths, read once for the statement ({@link ReadScopeSql#granted}). */

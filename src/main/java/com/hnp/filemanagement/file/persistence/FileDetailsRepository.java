@@ -269,4 +269,8 @@ public interface FileDetailsRepository extends JpaRepository<FileDetails, Intege
      * names is a key nothing can ever read.
      */
     boolean existsByStorageKey(String storageKey);
+
+    /** The revision's id while it is there, its row kept from being removed until this transaction ends. */
+    @Query(nativeQuery = true, value = "SELECT id FROM file_details WHERE id = :id FOR KEY SHARE")
+    Optional<Integer> holdRow(@Param("id") int id);
 }

@@ -180,7 +180,7 @@
                     <!-- The folder and all below it as one ZIP; a tab of its own, so a refusal is read there and the explorer stays. -->
                     <a class="btn btn-secondary btn-sm" x-cloak id="folder-archive-link" target="_blank" rel="noopener"
                        sec:authorize="hasAuthority('DOWNLOAD_FILE') || hasAuthority('ADMIN')"
-                       x-show="folder && folder.kind !== 'ROOT'" th:title="#{archive.hint}"
+                       x-show="folder && folder.kind !== 'ROOT' && folder.kind !== 'PROFILES'" th:title="#{archive.hint}"
                        th:data-base="@{/files/folders/}" :href="folder ? $el.dataset.base + folder.id + '/archive' : '#'">
                         <i class="bi bi-file-earmark-zip" aria-hidden="true"></i>
                         <span class="hidden md:inline" th:text="#{archive.button}">دانلود پوشه (ZIP)</span>

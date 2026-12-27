@@ -4,6 +4,7 @@ import com.hnp.filemanagement.shared.config.FileManagementProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.SmartLifecycle;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
@@ -54,7 +55,11 @@ public class DownloadRecorder implements SmartLifecycle {
     static final int QUEUE_CAPACITY = 10_000;
 
     /** Events written per statement. */
-    static final int BATCH_SIZE = 500;
+    /**
+     * Below the 256 the driver sends before it waits for an answer: a batch is then one statement to the database, all of
+     * it written or none, and one that fails can be tried again record by record without writing any twice.
+     */
+    static final int BATCH_SIZE = 200;
 
     private static final long FLUSH_EVERY_MS = 1_000;
 
@@ -152,6 +157,11 @@ public class DownloadRecorder implements SmartLifecycle {
                 statement.setString(12, truncate(event.clientIp(), 45));
             });
         } catch (RuntimeException e) {
+            if (e instanceof DataIntegrityViolationException && batch.size() > 1) {
+                // One record the database refuses is not the loss of the others (issue 169).
+                batch.forEach(event -> write(List.of(event)));
+                return;
+            }
             failed.addAndGet(batch.size());
             logger.error("{} download record(s) could not be written and are dropped ({} so far): {}",
                     batch.size(), failed.get(), e.getMessage());

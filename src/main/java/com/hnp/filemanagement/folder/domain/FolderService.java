@@ -262,6 +262,16 @@ public class FolderService {
         return createInternal(parentId, name, displayName, null, null, principalId, false);
     }
 
+    /**
+     * Holds a name under a folder for whoever is about to make a folder of it if there is none: asked after this, a
+     * folder another request was making is there.
+     */
+    @Transactional
+    public void holdName(int parentId, String name) {
+        folderClassLock.shared();
+        folderClassLock.name(parentId, SearchKey.of(name.trim(), SearchKey.NAME_LENGTH));
+    }
+
     private FolderDTO createInternal(int parentId, String name, String displayName, Integer tagGroupId,
                                      String newTagGroupName, int principalId, boolean checkFolderAccess) {
         // Shared with every other folder being made; a rewrite of class paths waits for it, and it for one (FolderClassLock).
@@ -280,6 +290,7 @@ public class FolderService {
         boolean topLevel = parent.getKind() == FolderKind.ROOT;
         String directoryName = requireDirectoryName(name, topLevel);
         String label = requireLabel(displayName, directoryName);
+        folderClassLock.name(parentId, SearchKey.of(directoryName, SearchKey.NAME_LENGTH));
         requireFreeAmongSiblings(parent, directoryName, null);
 
         TagGroup group = null;
@@ -391,12 +402,11 @@ public class FolderService {
         }
         if (!folder.getName().equals(name == null ? null : name.trim())) {
             // The keys beneath are rewritten with the name: no folder is made with the old one meanwhile (issue 167).
-            // A new label alone waits for nobody. Read again after the lock, as everything that rewrites a subtree.
+            // A new label alone waits for nobody who makes a folder beneath, only for a change of this one.
             folderClassLock.exclusive();
-            entityManager.flush();
-            entityManager.refresh(folder);
-            entityManager.refresh(folder.getParent());
         }
+        lockAndReread(folder);
+        entityManager.refresh(folder.getParent());
         folderAccessService.requireChangeAccess(folderAccessService.accessFor(principalId), folder);
 
         boolean topLevel = folder.getDepth() == 1;
@@ -448,7 +458,10 @@ public class FolderService {
         if (isSystemFolder(folder)) {
             throw new InvalidDataException("a " + folder.getKind() + " folder cannot be moved: id=" + folderId);
         }
+        lockAndReread(folder);
         Folder newParent = folderAccessService.requireFolder(newParentId);
+        entityManager.refresh(newParent);
+        FolderAccessService.requireOutsideBin(newParent);
         if (newParent.getPath().startsWith(folder.getPath())) {
             throw new InvalidDataException("a folder cannot be moved into itself or below itself: id=" + folderId);
         }
@@ -479,6 +492,8 @@ public class FolderService {
             throw new InvalidDataException("moving folder id=" + folderId + " there would put a folder at depth "
                     + deepestAfter + "; the limit is " + maxDepth);
         }
+        // Before its bytes are counted and its retention asked: an upload into it is there by now, or waits.
+        folderRepository.lockSubtree(folder.getPath());
         // The subtree's bytes arrive under the new parent: a quota above it that does not already
         // hold the folder must have room (roadmap 10.4). Nothing on disk moves.
         folderQuotaService.requireRoom(newParent, folderQuotaService.usageOf(folder), folder.getPath());
@@ -543,7 +558,10 @@ public class FolderService {
             throw new InvalidDataException("restoring folder id=" + folder.getId() + " there would put a folder at depth "
                     + deepestAfter + "; the limit is " + maxDepth, "trash.restore.tooDeep", maxDepth);
         }
-        folderQuotaService.requireRoom(newParent, folderQuotaService.usageOf(folder), originPath);
+        // What was deleted from beneath it before it was deleted itself comes with it, and is counted where it lands:
+        // those entries still name the path it had in the tree (issue 166).
+        folderQuotaService.requireRoom(newParent,
+                folderQuotaService.usageOfBinned(folder, originPath + folder.getId() + "/"), originPath);
         retention.requireTreeMayMoveTo(folder.getId(), folder.getPath(), newParent.childPath(folder.getId()));
 
         folder.setName(directoryName);
@@ -602,6 +620,14 @@ public class FolderService {
     }
 
     // ------------------------------------------------------------------ pieces
+
+    /** Holds the folder for a change to it and reads it as committed now; one in the recycle bin meanwhile is a 404. */
+    private void lockAndReread(Folder folder) {
+        entityManager.flush();
+        folderRepository.lockAndReadPath(folder.getId());
+        entityManager.refresh(folder);
+        FolderAccessService.requireOutsideBin(folder);
+    }
 
     /** The folder a rename, a move or a delete names in its path: a missing one is a 404, like every other resource. */
     private Folder requireExisting(int folderId) {

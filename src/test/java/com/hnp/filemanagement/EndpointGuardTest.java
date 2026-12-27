@@ -33,6 +33,8 @@ class EndpointGuardTest extends DatabaseSupport {
             // The landing redirect and the page a refusal is shown on: they disclose nothing and
             // decide nothing - every page behind them is guarded on its own.
             "HomeController#home",
+            // An old link to sign out by: it signs nobody out (that is a POST with its token, issue 161), it leads to "/".
+            "HomeController#logoutLink",
             "SecurityController#accessDenied",
             // Signing in: before any principal exists.
             "SecurityController#loginPage",

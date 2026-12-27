@@ -50,11 +50,9 @@ public class ImsUserSignatureService {
         return repository.findByUserId(userId).map(this::toDto);
     }
 
+    /** Every signature without its image: a page asks for each image by itself, and half a megabyte a person is not a list's. */
     public java.util.List<SignatureDTO> listAll() {
-        return repository.findAll().stream()
-                .map(this::toDto)
-                .sorted(java.util.Comparator.comparingInt(SignatureDTO::userId))
-                .toList();
+        return repository.findAllWithoutImage();
     }
 
     public Map<Integer, SignatureDTO> mapByUserIds(Collection<Integer> userIds) {

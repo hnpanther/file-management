@@ -4,6 +4,9 @@ import com.hnp.filemanagement.file.persistence.FileInfoRepository;
 import com.hnp.filemanagement.folder.domain.Folder;
 import com.hnp.filemanagement.folder.domain.FolderService;
 import com.hnp.filemanagement.folder.domain.UserHomeService;
+import com.hnp.filemanagement.folder.domain.QuotaExceededException;
+import com.hnp.filemanagement.shared.exception.DependencyResourceException;
+import com.hnp.filemanagement.shared.exception.DuplicateResourceException;
 import com.hnp.filemanagement.folder.persistence.FolderRepository;
 import com.hnp.filemanagement.folder.persistence.TagGroupRepository;
 import com.hnp.filemanagement.identity.domain.User;
@@ -43,6 +46,8 @@ class FileChangeConcurrencyTest extends DatabaseSupport {
     private FileService fileService;
     @Autowired
     private FileLockService fileLockService;
+    @Autowired
+    private ObjectStoreService objects;
     @Autowired
     private FileInfoRepository files;
     @Autowired
@@ -208,7 +213,114 @@ class FileChangeConcurrencyTest extends DatabaseSupport {
         });
     }
 
+    @Test
+    @DisplayName("v2 finds the file by its key before it stores: a check-out made at that moment is seen, and refuses it")
+    void aPutByKeyDuringACheckOut() throws Exception {
+        String name = "putlock" + TestData.nextSequence();
+        int id = newFile(folder.getId(), name);
+        assertThat(during(() -> fileLockService.checkOut(id, 2, "editing", otherId), () -> putByKey(name)))
+                .isInstanceOf(FileLockedException.class);
+        assertThat(revisionsOf(id)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("two PUTs of one key are two versions, one after the other")
+    void twoPutsOfOneKey() throws Exception {
+        String name = "twice" + TestData.nextSequence();
+        int id = newFile(folder.getId(), name);
+        assertThat(during(() -> putByKey(name), () -> putByKey(name))).isNull();
+        assertThat(jdbc.queryForList("SELECT version FROM file_details WHERE file_info_id = ? ORDER BY version", Integer.class, id))
+                .containsExactly(1, 2, 3);
+    }
+
+    @Test
+    @DisplayName("two first uploads of one name: the second is refused as a duplicate, not by an index - spelled alike or folded alike")
+    void twoFirstUploads() throws Exception {
+        String name = "first" + TestData.nextSequence();
+        assertThat(during(() -> newFile(folder.getId(), name), () -> newFile(folder.getId(), name.toUpperCase())))
+                .isInstanceOf(DuplicateResourceException.class);
+        assertThat(count("SELECT count(*) FROM file_info WHERE upper(file_name) = upper('" + name + "')")).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("two first PUTs of one key are the file and its second version")
+    void twoFirstPutsOfOneKey() throws Exception {
+        String name = "firstput" + TestData.nextSequence();
+        assertThat(during(() -> putByKey(name), () -> putByKey(name))).isNull();
+        assertThat(jdbc.queryForObject("SELECT last_version FROM file_info WHERE file_name = ?", Integer.class, name)).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("a folder deleted as empty while a file is uploaded into it is refused: the file stays, and no bin entry names it")
+    void anEmptyFolderDeletedDuringAnUpload() throws Exception {
+        int doomed = folderService.create(folder.getId(), "Empty" + TestData.nextSequence(), null, null, null, userId).id();
+        String name = "late" + TestData.nextSequence();
+        assertThat(during(() -> newFile(doomed, name), () -> trash.deleteFolder(doomed, userId, false, 0)))
+                .isInstanceOf(DependencyResourceException.class);
+        int id = jdbc.queryForObject("SELECT id FROM file_info WHERE file_name = ?", Integer.class, name);
+        assertThat(folderPathOf(id)).doesNotStartWith("/0/");
+        assertThat(count("SELECT count(*) FROM trash_entry WHERE folder_id = " + doomed)).isZero();
+    }
+
+    @Test
+    @DisplayName("a folder deleted with everything counts and records the file uploaded into it at that moment")
+    void aTreeDeletedDuringAnUpload() throws Exception {
+        int doomed = folderService.create(folder.getId(), "Tree" + TestData.nextSequence(), null, null, null, userId).id();
+        String name = "counted" + TestData.nextSequence();
+        assertThat(during(() -> newFile(doomed, name), () -> trash.deleteFolder(doomed, userId, true, 10))).isNull();
+        int id = jdbc.queryForObject("SELECT id FROM file_info WHERE file_name = ?", Integer.class, name);
+        assertThat(jdbc.queryForObject("SELECT files FROM trash_entry WHERE folder_id = ?", Integer.class, doomed)).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM file_history WHERE event = 'FILE_DELETED' AND file_info_id = " + id)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("a label or a quota saved while the folder is deleted waits and finds it gone: the folder stays in the bin")
+    void aLabelDuringADelete() throws Exception {
+        for (boolean quota : new boolean[]{false, true}) {
+            String name = "Label" + TestData.nextSequence();
+            int doomed = folderService.create(folder.getId(), name, null, null, null, userId).id();
+            assertThat(during(() -> trash.deleteFolder(doomed, userId, true, 10), quota
+                    ? () -> homes.setQuota(doomed, 1000L, userId)
+                    : () -> folderService.rename(doomed, name, "A label", null, userId))).isInstanceOf(ResourceNotFoundException.class);
+            assertThat(jdbc.queryForObject("SELECT path FROM folder WHERE id = ?", String.class, doomed)).startsWith("/0/");
+        }
+    }
+
+    @Test
+    @DisplayName("a new version, or a check-out, in a folder being deleted is refused: the file in the bin is as it was deleted")
+    void aVersionInAFolderBeingDeleted() throws Exception {
+        String title = "Gone" + TestData.nextSequence();
+        int doomed = folderService.create(folder.getId(), title, null, null, null, userId).id();
+        int id = newFile(doomed, "kept" + TestData.nextSequence());
+        assertThat(during(() -> trash.deleteFolder(doomed, userId, true, 10), () -> fileLockService.checkOut(id, 2, "editing", otherId)))
+                .isInstanceOf(ResourceNotFoundException.class);
+        assertThat(count("SELECT count(*) FROM file_info WHERE checked_out_by IS NOT NULL AND id = " + id)).isZero();
+    }
+
+    @Test
+    @DisplayName("two uploads into a folder with room for one: the second is refused once its bytes are written, and leaves none")
+    void twoUploadsIntoAQuota() throws Exception {
+        int capped = folderService.create(folder.getId(), "Capped" + TestData.nextSequence(), null, null, null, userId).id();
+        homes.setQuota(capped, 15L, userId); // each file is 11 bytes
+        String second = "second" + TestData.nextSequence();
+        assertThat(during(() -> newFile(capped, "one" + TestData.nextSequence()), () -> newFile(capped, second)))
+                .isInstanceOf(QuotaExceededException.class);
+        assertThat(count("SELECT count(*) FROM file_info WHERE folder_id = " + capped)).isEqualTo(1);
+    }
+
     // ---------------------------------------------------------------- helpers
+
+    private void putByKey(String name) {
+        String bucket = jdbc.queryForObject("SELECT a.name FROM folder a, folder d WHERE d.id = ? AND a.depth = 1 AND d.path LIKE a.path || '%'",
+                String.class, folder.getId());
+        String prefix = jdbc.queryForObject("SELECT key_path FROM folder WHERE id = ?", String.class, folder.getId());
+        objects.put(bucket, prefix + name + "/" + name + ".txt", new MockMultipartFile("file", name + ".txt", "text/plain",
+                "put by key".getBytes(StandardCharsets.UTF_8)), userId);
+    }
+
+    private long revisionsOf(int fileId) {
+        return count("SELECT count(*) FROM file_details WHERE file_info_id = " + fileId);
+    }
 
     /**
      * Runs {@code first} and keeps its transaction open; starts {@code second}, which must wait for it; commits the

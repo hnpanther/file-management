@@ -90,6 +90,11 @@ class S3OutageTest extends DatabaseSupport {
     @Autowired
     private TagGroupRepository tagGroupRepository;
 
+    @org.junit.jupiter.api.AfterEach
+    void removeTheNotes() {
+        jdbcTemplate.update("DELETE FROM file_storage_write");
+    }
+
     @Test
     @DisplayName("with the store gone: uploads and downloads fail at once and cleanly, readiness is DOWN, the rest still works")
     void theStoreGoesAway() throws Exception {
@@ -131,7 +136,8 @@ class S3OutageTest extends DatabaseSupport {
         assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(30));
         assertThat(fileInfoRepository.findAll()).as("no row for the refused upload")
                 .noneMatch(file -> file.getFileName().equals(after));
-        assertThat(journal.count()).as("no note left for the sweeper").isEqualTo(notesBefore);
+        // Nobody knows what a store that did not answer kept of it: the note stays, for the sweeper (issue 165).
+        assertThat(journal.count()).as("a note left for the sweeper").isEqualTo(notesBefore + 1);
 
         // A download: an error, soon.
         started = System.nanoTime();

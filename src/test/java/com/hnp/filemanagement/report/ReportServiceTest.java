@@ -254,19 +254,22 @@ class ReportServiceTest extends DatabaseSupport {
         download(medium, a.tag(), "API_V1", Instant.now(clock));
         download(small, a.tag(), "S3", Instant.now(clock));
         download(small, a.tag(), "ARCHIVE", Instant.now(clock));
+        download(small, a.tag(), "DAV", Instant.now(clock));
         download(inB, b.tag(), "PAGE", Instant.now(clock));
 
         ReportView view = view(Report.DOWNLOADS, readerId);
-        assertThat(stat(view, "report.column.downloads")).isEqualTo(6L);
+        assertThat(stat(view, "report.column.downloads")).isEqualTo(7L);
         List<Object> thisMonth = rows(view, "months").getLast();
         assertThat(thisMonth.get(1)).as("PAGE").isEqualTo(3L);
-        assertThat(thisMonth.get(5)).as("API_V1").isEqualTo(1L);
-        assertThat(thisMonth.get(7)).as("S3").isEqualTo(1L);
-        assertThat(thisMonth.get(8)).as("ARCHIVE").isEqualTo(1L);
-        assertThat(thisMonth.get(9)).as("all").isEqualTo(6L);
+        java.util.function.Function<com.hnp.filemanagement.file.domain.DownloadChannel, Object> of = channel -> thisMonth.get(1 + channel.ordinal());
+        assertThat(of.apply(com.hnp.filemanagement.file.domain.DownloadChannel.API_V1)).as("API_V1").isEqualTo(1L);
+        assertThat(of.apply(com.hnp.filemanagement.file.domain.DownloadChannel.S3)).as("S3").isEqualTo(1L);
+        assertThat(of.apply(com.hnp.filemanagement.file.domain.DownloadChannel.ARCHIVE)).as("ARCHIVE").isEqualTo(1L);
+        assertThat(of.apply(com.hnp.filemanagement.file.domain.DownloadChannel.DAV)).as("DAV").isEqualTo(1L);
+        assertThat(thisMonth.getLast()).as("all").isEqualTo(7L);
         assertThat(rows(view, "files")).extracting(row -> ((FileCell) row.get(0)).fileId(), row -> row.get(1)).containsExactly(
                 org.assertj.core.groups.Tuple.tuple(medium.getFileInfoId(), 4L),
-                org.assertj.core.groups.Tuple.tuple(small.getFileInfoId(), 2L));
+                org.assertj.core.groups.Tuple.tuple(small.getFileInfoId(), 3L));
     }
 
     @Test

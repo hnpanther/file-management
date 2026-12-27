@@ -671,4 +671,12 @@ public interface FileInfoRepository extends JpaRepository<FileInfo, Integer> {
                                                   @Param("principalId") int principalId,
                                                   @Param("now") Instant now,
                                                   Pageable pageable);
+
+    /** Takes the check-out off every file at or beneath a folder - one that goes to the recycle bin. */
+    @Modifying(flushAutomatically = true)
+    @Query(nativeQuery = true, value = """
+            UPDATE file_info SET checked_out_by = NULL, checked_out_at = NULL, checked_out_expires_at = NULL, lock_token = NULL, lock_reason = NULL
+            WHERE checked_out_by IS NOT NULL AND folder_id IN (SELECT id FROM folder WHERE path LIKE :pathPrefix || '%')
+            """)
+    int clearLocksUnder(@Param("pathPrefix") String pathPrefix);
 }

@@ -186,7 +186,8 @@ public class SecurityConfig {
                 .with(new OneTimeCodeConfigurer(otpSignIn, signedIn(signInAudit)), code -> { })
                 .logout(
                         logout -> logout
-                                .logoutRequestMatcher(PathPatternRequestMatcher.pathPattern("/logout"))
+                                // By a form alone: a link or a picture of another site signs nobody out (issue 161).
+                                .logoutRequestMatcher(PathPatternRequestMatcher.pathPattern(HttpMethod.POST, "/logout"))
                                 .logoutSuccessUrl("/login?logout")
                                 // Recorded before the session goes (2.17.1).
                                 .addLogoutHandler((request, response, authentication) ->
@@ -196,6 +197,9 @@ public class SecurityConfig {
                                 .deleteCookies("JSESSIONID")
                                 .permitAll()
                 )
+                // Signing out of a session that has ended already is no error: there is no token to send with it.
+                .csrf(csrf -> csrf.ignoringRequestMatchers(request -> request.getSession(false) == null
+                        && PathPatternRequestMatcher.pathPattern(HttpMethod.POST, "/logout").matches(request)))
                 // Registered, not limited: -1 is "as many as you like", and registering is what
                 // lets a disabled account's sessions be expired, and one ended from the page of who is
                 // signed in (ActiveUserSessions). Its next request is sent to sign in again, saying why.
@@ -474,12 +478,23 @@ public class SecurityConfig {
      * The machines' API ({@code /api/v1}, {@code /api/v2}): an API key, and nothing else (issue 130). A
      * person's password is not looked at, right or wrong - so neither a temporary password nor one
      * guessed here opens anything, and a guess cannot lock somebody's sign-in. No session either: a
-     * page's own calls go to the {@code *Resource} handlers.
+     * page's own calls go to the {@code *Resource} handlers. The one exception is an integration's account the
+     * operator named, until it has its key ({@link ApiPasswordAccounts}).
      */
     @Bean
     @Order(1)
     public SecurityFilterChain apiSecurityFilterChain(HttpSecurity httpSecurity, ApiKeyService apiKeyService,
-                                                      SignInAudit signInAudit, UploadSpace uploadSpace) throws Exception {
+                                                      SignInAudit signInAudit, UploadSpace uploadSpace,
+                                                      ApiPasswordAccounts passwordAccounts,
+                                                      AuthenticationManager authenticationManager) throws Exception {
+        String challenge = passwordAccounts.isEmpty() ? KEY_CHALLENGE : BASIC_CHALLENGE;
+        if (passwordAccounts.isEmpty()) {
+            httpSecurity.httpBasic(AbstractHttpConfigurer::disable);
+        } else {
+            httpSecurity.httpBasic(basic -> basic.authenticationEntryPoint(unauthorizedEntryPoint(challenge)))
+                    .authenticationManager(passwordAccounts.guard(authenticationManager))
+                    .addFilterAfter(new ForcePasswordChangeFilter(), AnonymousAuthenticationFilter.class);
+        }
         return httpSecurity
                 .securityMatcher("/api/**")
                 .csrf(csrf -> csrf.disable())
@@ -489,13 +504,12 @@ public class SecurityConfig {
                 })
                 // The filter refuses nothing itself - it either authenticates or steps aside - so no
                 // credential and a bad one get the same 401, from the entry point below.
-                .addFilterBefore(new ApiKeyAuthenticationFilter(apiKeyService, signInAudit),
+                .addFilterBefore(new ApiKeyAuthenticationFilter(apiKeyService, signInAudit, passwordAccounts),
                         BasicAuthenticationFilter.class)
                 .addFilterAfter(new UploadSpaceFilter(uploadSpace, maxRequestSize), AuthorizationFilter.class)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .httpBasic(AbstractHttpConfigurer::disable)
                 .exceptionHandling(exception -> exception
-                        .authenticationEntryPoint(unauthorizedEntryPoint(KEY_CHALLENGE))
+                        .authenticationEntryPoint(unauthorizedEntryPoint(challenge))
                         .accessDeniedHandler((request, response, accessDeniedException) ->
                                 response.setStatus(HttpStatus.FORBIDDEN.value())))
                 .build();

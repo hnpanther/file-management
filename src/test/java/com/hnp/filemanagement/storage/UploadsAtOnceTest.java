@@ -43,6 +43,8 @@ class UploadsAtOnceTest extends DatabaseSupport {
     @Autowired
     private FileService fileService;
     @Autowired
+    private StorageWriter writer;
+    @Autowired
     private UserRepository userRepository;
     @Autowired
     private FolderRepository folderRepository;
@@ -84,6 +86,33 @@ class UploadsAtOnceTest extends DatabaseSupport {
         }
         assertThat(jdbc.queryForObject("SELECT count(*) FROM file_info WHERE folder_id = ?", Integer.class, folder.getId()))
                 .isEqualTo(atOnce);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM file_storage_write", Integer.class)).isZero();
+    }
+
+    @Test
+    @DisplayName("more large uploads at once than the journal has connections: a note takes one for a moment, not for the upload")
+    void aNoteDoesNotHoldItsConnection() throws Exception {
+        int atOnce = JournalConnections.SIZE + 1;
+        CyclicBarrier allWritten = new CyclicBarrier(atOnce);
+        List<Future<?>> uploads = new ArrayList<>();
+        try (ExecutorService threads = Executors.newFixedThreadPool(atOnce)) {
+            for (int i = 0; i < atOnce; i++) {
+                String key = "files/s000/1/rev/v1/slow" + TestData.nextSequence() + ".txt";
+                uploads.add(threads.submit(() -> transactions.executeWithoutResult(status -> {
+                    writer.write(key, new java.io.ByteArrayInputStream(new byte[]{1}));
+                    try {
+                        // Every one of them has written, and none has ended: as large uploads side by side.
+                        allWritten.await(8, TimeUnit.SECONDS);
+                    } catch (Exception e) {
+                        throw new IllegalStateException("not all wrote at once", e);
+                    }
+                    status.setRollbackOnly();
+                })));
+            }
+            for (Future<?> upload : uploads) {
+                upload.get(60, TimeUnit.SECONDS);
+            }
+        }
         assertThat(jdbc.queryForObject("SELECT count(*) FROM file_storage_write", Integer.class)).isZero();
     }
 }

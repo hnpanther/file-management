@@ -5,6 +5,8 @@ import com.hnp.filemanagement.audit.domain.ActionHistoryService;
 import com.hnp.filemanagement.audit.domain.EntityEnum;
 import com.hnp.filemanagement.file.persistence.FileInfoRepository;
 import com.hnp.filemanagement.folder.domain.Bin;
+import com.hnp.filemanagement.folder.persistence.FolderRepository;
+import jakarta.persistence.EntityManager;
 import com.hnp.filemanagement.folder.domain.FolderAccessService;
 import com.hnp.filemanagement.identity.domain.User;
 import com.hnp.filemanagement.identity.persistence.UserRepository;
@@ -68,6 +70,8 @@ public class FileLockService {
     private final JalaliDate jalali;
     private final Clock clock;
     private final TransactionTemplate transactions;
+    private final FolderRepository folderRepository;
+    private final EntityManager entityManager;
 
     public FileLockService(FileInfoRepository fileInfoRepository,
                            UserRepository userRepository,
@@ -77,7 +81,11 @@ public class FileLockService {
                            FileLockProperties properties,
                            JalaliDate jalali,
                            Clock clock,
-                           PlatformTransactionManager transactionManager) {
+                           PlatformTransactionManager transactionManager,
+                           FolderRepository folderRepository,
+                           EntityManager entityManager) {
+        this.folderRepository = folderRepository;
+        this.entityManager = entityManager;
         this.fileInfoRepository = fileInfoRepository;
         this.userRepository = userRepository;
         this.folderAccessService = folderAccessService;
@@ -303,6 +311,12 @@ public class FileLockService {
         }
     }
 
+    /** {@link #clearOnBin} for every file of a folder that goes to the recycle bin. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void clearUnderOnBin(String folderPath) {
+        fileInfoRepository.clearLocksUnder(folderPath);
+    }
+
     /**
      * Refuses deleting a folder tree if any file beneath {@code folderPath} is actively checked out
      * by another user.
@@ -373,8 +387,14 @@ public class FileLockService {
         if (Bin.holds(folderPath)) {
             throw new ResourceNotFoundException("file info not exists (in the recycle bin), id=" + fileInfoId);
         }
-        return fileInfoRepository.findByIdWithFolderAndLock(fileInfoId)
-                .orElseThrow(() -> new ResourceNotFoundException("file info not exists, id=" + fileInfoId));
+        FileInfo file = ReadAfterLock.file(entityManager, fileInfoId, folderPath,
+                () -> fileInfoRepository.findByIdWithFolderAndLock(fileInfoId)
+                        .orElseThrow(() -> new ResourceNotFoundException("file info not exists, id=" + fileInfoId)));
+        // Its folder held too: a folder being deleted has asked by now whether anything in it is checked out (issue 167).
+        if (folderRepository.holdAndReadPath(file.getFolder().getId()).filter(path -> !Bin.holds(path)).isEmpty()) {
+            throw new ResourceNotFoundException("file info not exists (in the recycle bin), id=" + fileInfoId);
+        }
+        return file;
     }
 
     private boolean isActivelyLocked(FileInfo file, Instant now) {

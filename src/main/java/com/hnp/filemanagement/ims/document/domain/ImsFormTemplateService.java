@@ -1,5 +1,7 @@
 package com.hnp.filemanagement.ims.document.domain;
 
+import java.util.Optional;
+import java.util.HashMap;
 import com.hnp.filemanagement.audit.domain.ActionEnum;
 import com.hnp.filemanagement.audit.domain.EntityEnum;
 import com.hnp.filemanagement.ims.core.domain.ImsNumberingService;
@@ -153,10 +155,18 @@ public class ImsFormTemplateService {
     public List<TemplateDTO> listTemplates(int principalId) {
         Map<Integer, OrgUnitService.OrgUnitDTO> units = orgUnitService.mapAll();
         var visible = scope.readScope(principalId, units.values());
-        return templateRepository.findAllByOrderByTitleAsc().stream()
-                .filter(t -> visible.allows(t.getOwnerUnitId(), ImsConfidentiality.ORDINARY, false))
-                .map(t -> toTemplateDto(t, units, principalId))
-                .toList();
+        List<ImsFormTemplate> templates = templateRepository.findAllByOrderByTitleAsc().stream()
+                .filter(t -> visible.allows(t.getOwnerUnitId(), ImsConfidentiality.ORDINARY, false)).toList();
+        // The published version of each and the few folders they are made in: asked once, not once a template.
+        Map<Integer, ImsFormTemplateVersion> published = new HashMap<>();
+        for (ImsFormTemplateVersion version : versionRepository.findByStatusAndTemplateIdInOrderByVersionNumberAsc("PUBLISHED",
+                templates.stream().map(ImsFormTemplate::getId).toList())) {
+            published.put(version.getTemplateId(), version);
+        }
+        Map<Integer, Optional<String>> folders = new HashMap<>();
+        return templates.stream().map(t -> toTemplateDto(t, units, t.getTargetFolderId() == null ? null
+                : folders.computeIfAbsent(t.getTargetFolderId(), id -> documentPort.folderLabelIfReadable(id, principalId)).orElse(null),
+                published.get(t.getId()))).toList();
     }
 
     public long countTemplates(int principalId) {
@@ -755,11 +765,16 @@ public class ImsFormTemplateService {
     }
 
     private TemplateDTO toTemplateDto(ImsFormTemplate t, Map<Integer, OrgUnitService.OrgUnitDTO> units, int principalId) {
-        OrgUnitService.OrgUnitDTO u = t.getOwnerUnitId() == null ? null : units.get(t.getOwnerUnitId());
         String folderLabel = t.getTargetFolderId() == null ? null
                 : documentPort.folderLabelIfReadable(t.getTargetFolderId(), principalId).orElse(null);
         ImsFormTemplateVersion pub = versionRepository
                 .findFirstByTemplateIdAndStatusOrderByVersionNumberDesc(t.getId(), "PUBLISHED").orElse(null);
+        return toTemplateDto(t, units, folderLabel, pub);
+    }
+
+    private static TemplateDTO toTemplateDto(ImsFormTemplate t, Map<Integer, OrgUnitService.OrgUnitDTO> units, String folderLabel,
+                                             ImsFormTemplateVersion pub) {
+        OrgUnitService.OrgUnitDTO u = t.getOwnerUnitId() == null ? null : units.get(t.getOwnerUnitId());
         return new TemplateDTO(
                 t.getId(), t.getExternalId(), t.getTemplateKey(), t.getTitle(), t.getDescription(),
                 t.getDocumentType(), t.getTargetFolderId(), folderLabel,

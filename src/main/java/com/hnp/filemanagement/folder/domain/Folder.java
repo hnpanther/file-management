@@ -16,6 +16,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.Setter;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UpdateTimestamp;
 import org.hibernate.type.SqlTypes;
@@ -48,6 +49,7 @@ import java.time.Instant;
  * — so here a null {@code createdBy} means "created by a migration".
  */
 @Entity
+@DynamicUpdate // only what changed: a label saved never puts back the path of a folder moved or deleted since (issue 167)
 @Table(name = "folder")
 @Getter
 @Setter

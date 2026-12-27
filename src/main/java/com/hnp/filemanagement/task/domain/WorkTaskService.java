@@ -142,17 +142,31 @@ public class WorkTaskService {
     private void retireLostAssignmentsOf(int userId, int actorId) {
         var assigned = taskRepository.openDocumentPools(userId);
         var retained = eligibleTasks(assigned);
-        for (var task : assigned) {
-            if (retained.contains(task)) continue;
-            cancelExternally(task.getId(), "تغییر دسترسی مسئول سند", actorId);
-            if ("DOCUMENT_IMS_CHECK".equals(task.getKind())) {
-                notificationService.retirePooledRequests(task.getSubjectType(), task.getSubjectId(),
-                        NotificationKind.DOCUMENT_RETURNED, Set.of(userId));
-            }
+        assigned.stream().filter(task -> !retained.contains(task)).forEach(task -> retirePooled(task, userId, actorId));
+    }
+
+    /** The controlled documents a person has pooled work open on - for the module that knows who may read them. */
+    public Set<Integer> subjectsOfOpenDocumentPools(int userId) {
+        return taskRepository.openDocumentPools(userId).stream().map(WorkTask::getSubjectId)
+                .collect(java.util.stream.Collectors.toSet());
+    }
+
+    /** Takes a person's pooled work on these documents away, with what told them of it. */
+    @Transactional
+    public void retireDocumentPools(int userId, Set<Integer> documentIds, int actorId) {
+        taskRepository.openDocumentPools(userId).stream().filter(task -> documentIds.contains(task.getSubjectId()))
+                .forEach(task -> retirePooled(task, userId, actorId));
+    }
+
+    private void retirePooled(WorkTask task, int userId, int actorId) {
+        cancelExternally(task.getId(), "تغییر دسترسی مسئول سند", actorId);
+        if ("DOCUMENT_IMS_CHECK".equals(task.getKind())) {
             notificationService.retirePooledRequests(task.getSubjectType(), task.getSubjectId(),
-                    "DOCUMENT_FINALIZE".equals(task.getKind()) ? NotificationKind.DOCUMENT_APPROVED
-                            : NotificationKind.DOCUMENT_REVIEW_REQUESTED, Set.of(userId));
+                    NotificationKind.DOCUMENT_RETURNED, Set.of(userId));
         }
+        notificationService.retirePooledRequests(task.getSubjectType(), task.getSubjectId(),
+                "DOCUMENT_FINALIZE".equals(task.getKind()) ? NotificationKind.DOCUMENT_APPROVED
+                        : NotificationKind.DOCUMENT_REVIEW_REQUESTED, Set.of(userId));
     }
 
     public List<WorkTaskDTO> listInbox(int userId) {

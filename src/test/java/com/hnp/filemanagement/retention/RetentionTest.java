@@ -351,6 +351,46 @@ class RetentionTest extends DatabaseSupport {
         assertThat(entries.findByFileInfoId(free)).isEmpty();
     }
 
+    @Test
+    @DisplayName("a folder a rule names is not purged while files deleted from it earlier are in the bin: the rule still keeps them (issue 168)")
+    void aRuleOutlivesItsFolder() {
+        int file = file(records, "before the rule");
+        fileService.deleteCompleteFileById(file, adminId);
+        flushAndClear();
+        rule(records, null, 12);
+        folderDeleteService.deleteEmpty(records, adminId);
+        flushAndClear();
+        int fileEntry = entries.findByFileInfoId(file).orElseThrow().getId();
+        int folderEntry = entries.findByFolderId(records).orElseThrow().getId();
+
+        assertThatThrownBy(() -> trashPurge.purge(fileEntry, adminId)).isInstanceOf(DependencyResourceException.class);
+        assertThatThrownBy(() -> trashPurge.purge(folderEntry, adminId)).isInstanceOf(DependencyResourceException.class)
+                .hasMessageContaining("retention rule");
+        entityManager.clear();
+
+        stored(file, 13);
+        trashPurge.purge(fileEntry, adminId);
+        flushAndClear();
+        trashPurge.purge(folderEntry, adminId);
+        flushAndClear();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM retention_rule WHERE folder_id = ?", Integer.class, records)).isZero();
+    }
+
+    @Test
+    @DisplayName("an item of a hold is taken out by its number, past what the page shows of it (issue 169)")
+    void anItemPastThePage() {
+        int file = file(records, "first of many");
+        int hold = holds.place("many", "r", adminId);
+        holds.holdFile(hold, file, adminId);
+        int item = holds.items(hold).getFirst().id();
+        jdbc.update("""
+                INSERT INTO legal_hold_item (hold_id, title, added_at, added_by)
+                SELECT ?, 'filler ' || n, now(), ? FROM generate_series(1, 500) n""", hold, adminId);
+        assertThat(holds.items(hold)).extracting(LegalHolds.Item::id).doesNotContain(item);
+        holds.removeItem(hold, item, adminId);
+        assertThat(protection.ofFile(file).onHold()).isFalse();
+    }
+
     // ------------------------------------------------------------------ the disposal list
 
     @Test

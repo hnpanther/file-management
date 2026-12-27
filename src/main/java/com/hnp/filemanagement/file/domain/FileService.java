@@ -1,5 +1,8 @@
 package com.hnp.filemanagement.file.domain;
 
+import java.util.Objects;
+import com.hnp.filemanagement.identity.domain.PermissionEnum;
+import com.hnp.filemanagement.identity.security.RequestAuthority;
 import com.hnp.filemanagement.form.MetadataForms;
 import com.hnp.filemanagement.retention.RetentionProtection;
 import com.hnp.filemanagement.folder.domain.FolderReadScope;
@@ -49,7 +52,10 @@ import org.springframework.http.MediaType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
@@ -58,6 +64,8 @@ import java.util.Set;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import com.hnp.filemanagement.shared.metadata.MetadataDocument;
 import com.hnp.filemanagement.shared.metadata.MetadataRules;
 
@@ -163,6 +171,9 @@ public class FileService {
     private final EntityManager entityManager;
     private final ObsoleteRevisions obsoleteRevisions;
     private final FolderRepository folderRepository;
+    private final FileNameLock fileNameLock;
+    /** What a download reads of the database, on its own. */
+    private final TransactionTemplate rows;
 
     public FileService(FileInfoRepository fileInfoRepository,
                        FileDetailsRepository fileDetailsRepository,
@@ -188,7 +199,11 @@ public class FileService {
                        ObsoleteRevisions obsoleteRevisions,
                        RetentionProtection retention,
                        FileMetrics fileMetrics,
-                       FolderRepository folderRepository) {
+                       FolderRepository folderRepository, FileNameLock fileNameLock,
+                       PlatformTransactionManager transactionManager) {
+        this.rows = new TransactionTemplate(transactionManager);
+        this.rows.setReadOnly(true);
+        this.fileNameLock = fileNameLock;
         this.retention = retention;
         this.fileMetrics = fileMetrics;
         this.fileInfoRepository = fileInfoRepository;
@@ -271,7 +286,8 @@ public class FileService {
 
         // Names are unique per folder, compared by their folded key (SearchKey): a name that differs
         // from one already there only by the half-space, the digits' script or case is the same
-        // name. This is the check; uq_file_info_name_per_folder guards the exact name in a race.
+        // name. Asked with the name held (FileNameLock): of two first uploads at once the second is refused here.
+        fileNameLock.hold(folder.getId(), SearchKey.of(name, SearchKey.NAME_LENGTH));
         if (isDuplicate(name, folder.getId())) {
             throw new DuplicateResourceException("file with name=" + name + " already exists in folder id=" + folder.getId());
         }
@@ -319,7 +335,7 @@ public class FileService {
         actionHistoryService.saveActionHistory(EntityEnum.FileDetails, fileDetails.getId(), ActionEnum.CREATE,
                 principalId, "CREATE NEW FILE_DETAILS", "CREATE NEW FILE_DETAILS");
 
-        store(fileDetails, multipartFile, folder.getId());
+        store(fileDetails, multipartFile, folder);
         folderWebhookService.triggerForUploadedRevision(fileInfo, fileDetails, principalId, true);
 
         return FileMapper.toDto(fileDetails);
@@ -422,8 +438,9 @@ public class FileService {
 
         // Held before it is read: two versions of one file come one after the other, and a file deleted meanwhile is
         // not there (issue 163).
-        requireLive(fileInfoRepository.lockForChange(fileUploadDTO.getFileId()), fileUploadDTO.getFileId());
-        FileInfo fileInfo = getFileInfoWithFileDetails(fileUploadDTO.getFileId());
+        int fileId = fileUploadDTO.getFileId();
+        FileInfo fileInfo = ReadAfterLock.file(entityManager, fileId,
+                requireLive(fileInfoRepository.lockForChange(fileId), fileId), () -> getFileInfoWithFileDetails(fileId));
 
         // Both branches below - a new format and a new version - write into the folder this file
         // already sits in, so one check covers them - and it is the file's own folder that is
@@ -467,7 +484,7 @@ public class FileService {
 
         // The bytes go where the row says they go. Rebuilding the path here from the taxonomy would
         // be a second expression for one thing, and the two would eventually disagree.
-        store(created, multipartFile, null);
+        store(created, multipartFile, fileInfo.getFolder());
         folderWebhookService.triggerForUploadedRevision(fileInfo, created, principalId, false);
 
         // If the uploader holds the check-out lock and requested auto-release, check in atomically.
@@ -582,7 +599,12 @@ public class FileService {
         fileDetails.setVersion(version);
         fileDetails.setVersionName(versionName);
         fileDetails.setEnabled(1);
-        fileDetails.setState(STATE_ACTIVE);
+        // A new version of a public file would be public at once: whoever may not publish leaves it unpublished, and the
+        // public goes on with the version before it (issue 152). A first version is the file's, asked for with it.
+        boolean publishes = version > 1 && Objects.equals(fileInfo.getState(), STATE_ACTIVE);
+        fileDetails.setState(!publishes || RequestAuthority.holdsAny(PermissionEnum.REST_CHANGE_FILE_INFO_STATE,
+                PermissionEnum.REST_CHANGE_STATE_FILE_DETAILS, PermissionEnum.API_PUBLISH_FILE)
+                ? STATE_ACTIVE : STATE_DISABLED);
         fileDetails.setCreatedBy(userRepository.getReferenceById(principalId));
         fileDetails.setCreatedByApiKey(actingApiKey());
         return fileDetails;
@@ -646,7 +668,9 @@ public class FileService {
     @Transactional
     public void moveFile(int fileInfoId, int targetFolderId, int principalId) {
         FileInfo fileInfo = lockForChange(fileInfoId);
-        holdLiveFolder(targetFolderId);
+        // Both, in the order of their ids: a delete of either comes before, and is seen, or after.
+        java.util.stream.IntStream.of(fileInfo.getFolder().getId(), targetFolderId).sorted().distinct()
+                .forEach(this::holdLiveFolder);
         Folder target = folderService.requireWithTagGroup(targetFolderId);
         requireHoldsFiles(target);
         if (fileInfo.getFolder().getId().equals(target.getId())) {
@@ -657,6 +681,7 @@ public class FileService {
         folderAccessService.requireWriteAccess(access, target);
         fileLockService.requireNotLockedByOther(fileInfo, principalId);
         retention.requireFileMayMoveTo(fileInfoId, target.getPath());
+        fileNameLock.hold(target.getId(), SearchKey.of(fileInfo.getFileName(), SearchKey.NAME_LENGTH));
         if (isDuplicate(fileInfo.getFileName(), target.getId())) {
             throw new DuplicateResourceException("file with name=" + fileInfo.getFileName()
                     + " already exists in folder id=" + target.getId());
@@ -708,8 +733,7 @@ public class FileService {
 
         requireValidState(newState);
 
-        fileDetailsRepository.findFileInfoIdOf(fileDetailsId)
-                .ifPresent(fileInfoId -> requireLive(fileInfoRepository.lockForChange(fileInfoId), fileInfoId));
+        fileDetailsRepository.findFileInfoIdOf(fileDetailsId).ifPresent(this::lockForChange);
         FileDetails fileDetails = fileDetailsRepository.findByIdWithFileInfo(fileDetailsId).orElseThrow(
                 () -> new ResourceNotFoundException("file details with id=" + fileDetailsId + " not exists")
         );
@@ -764,24 +788,46 @@ public class FileService {
      * the bin, a 404 - rather than as this transaction may have read it before.
      */
     private FileInfo lockFile(int id) {
-        requireLive(fileInfoRepository.lockAndReadFolderPath(id), id);
-        return getFileInfoWithFileDetails(id);
+        return ReadAfterLock.file(entityManager, id, requireLive(fileInfoRepository.lockAndReadFolderPath(id), id),
+                () -> getFileInfoWithFileDetails(id));
     }
 
     /** The file, its row held for a change to it ({@code FileInfoRepository.lockForChange}) and then read. */
     private FileInfo lockForChange(int id) {
-        requireLive(fileInfoRepository.lockForChange(id), id);
-        return getFileInfo(id);
+        return ReadAfterLock.file(entityManager, id, requireLive(fileInfoRepository.lockForChange(id), id),
+                () -> getFileInfo(id));
+    }
+
+    /**
+     * The file a folder holds under a name, held for a change and then read, with the name itself held where it holds
+     * none yet: what a way in asks that stores "this name in this folder" - S3, the network drive, v2, the IMS - before
+     * it decides between a new file and a version (issue 163).
+     *
+     * @param title the file's name, without an extension
+     */
+    @Transactional
+    public Optional<FileInfo> holdNamed(int folderId, String title) {
+        String searchName = SearchKey.of(title, SearchKey.NAME_LENGTH);
+        fileNameLock.hold(folderId, searchName);
+        return fileInfoRepository.findIdByFolderIdAndSearchName(folderId, searchName).map(this::holdForChange);
+    }
+
+    /** The file held for a change, and read with its revisions as committed now; one that is gone is a 404. */
+    @Transactional
+    public FileInfo holdForChange(int id) {
+        return ReadAfterLock.file(entityManager, id, requireLive(fileInfoRepository.lockForChange(id), id),
+                () -> getFileInfoWithFileDetails(id));
     }
 
     /** Refuses a file whose folder's path, as committed now, is not there or in the bin: it is gone. */
-    private static void requireLive(Optional<String> folderPath, int id) {
+    private static String requireLive(Optional<String> folderPath, int id) {
         if (folderPath.isEmpty()) {
             throw new ResourceNotFoundException("file info with id=" + id + " not exists");
         }
         if (Bin.holds(folderPath.get())) {
             throw new ResourceNotFoundException("file info with id=" + id + " not exists (in the recycle bin)");
         }
+        return folderPath.get();
     }
 
     /** Holds the folder a file is put into where it is, refusing one that went to the recycle bin meanwhile. */
@@ -910,11 +956,11 @@ public class FileService {
     // ------------------------------------------------------------------ queries
 
     /** The bytes of a publicly visible version — reachable without signing in. */
+    @Transactional(propagation = Propagation.SUPPORTS, readOnly = true)
     public FileDownloadDTO downloadPublicFile(int fileDetailsId) {
-        FileDetails fileDetails = fileDetailsRepository.findPublicFile(fileDetailsId).orElseThrow(
+        return open(() -> fileDetailsRepository.findPublicFile(fileDetailsId).orElseThrow(
                 () -> new ResourceNotFoundException("public fileDetails with id=" + fileDetailsId + " not exists")
-        );
-        return toDownload(fileDetails);
+        ));
     }
 
     /**
@@ -922,13 +968,18 @@ public class FileService {
      * access: {@link ShareLinkService} has verified the token, the expiry, the count and the
      * password before asking, and nothing else may call this. A revision that is gone is a 404.
      */
+    @Transactional(propagation = Propagation.SUPPORTS, readOnly = true)
     public FileDownloadDTO downloadViaShareLink(int fileDetailsId) {
+        return open(() -> behindShareLink(fileDetailsId));
+    }
+
+    private FileDetails behindShareLink(int fileDetailsId) {
         FileDetails fileDetails = fileDetailsRepository.findByIdWithFileInfo(fileDetailsId).orElseThrow(
                 () -> new ResourceNotFoundException("fileDetails with id=" + fileDetailsId + " not exists")
         );
         // ShareLinkService answers nothing for a link to a file in the recycle bin; said here too (roadmap 13.1).
         FolderAccessService.requireOutsideBin(fileDetails.getFileInfo());
-        return toDownload(fileDetails);
+        return fileDetails;
     }
 
     /**
@@ -940,14 +991,19 @@ public class FileService {
      * enumerate ids and pull every file in the system, private ones included
      * ({@code docs/issues.md}, issue 14).
      */
+    @Transactional(propagation = Propagation.SUPPORTS, readOnly = true)
     public FileDownloadDTO downloadFile(int fileDetailsId, int principalId) {
+        return open(() -> revisionToDownload(fileDetailsId, principalId));
+    }
+
+    private FileDetails revisionToDownload(int fileDetailsId, int principalId) {
         FileDetails fileDetails = fileDetailsRepository.findByIdWithFileInfo(fileDetailsId).orElseThrow(
                 () -> new ResourceNotFoundException("fileDetails with id=" + fileDetailsId + " not exists")
         );
 
         folderAccessService.requireOpenAccess(folderAccessService.accessFor(principalId), fileDetails.getFileInfo(), principalId);
 
-        return toDownload(fileDetails);
+        return fileDetails;
     }
 
     /**
@@ -966,7 +1022,12 @@ public class FileService {
      * @throws ResourceNotFoundException no such file, version or format
      * @throws InvalidDataException      a version below 1, or several formats and none chosen
      */
+    @Transactional(propagation = Propagation.SUPPORTS, readOnly = true)
     public FileDownloadDTO downloadFileRevision(int fileInfoId, Integer version, String format, int principalId) {
+        return open(() -> revisionToDownload(fileInfoId, version, format, principalId));
+    }
+
+    private FileDetails revisionToDownload(int fileInfoId, Integer version, String format, int principalId) {
         FileInfo fileInfo = getFileInfoWithFileDetails(fileInfoId);
         folderAccessService.requireOpenAccess(folderAccessService.accessFor(principalId), fileInfo, principalId);
 
@@ -996,7 +1057,7 @@ public class FileService {
             throw new InvalidDataException("version " + wanted + " of file id=" + fileInfoId
                     + " has several formats (" + formats + "); name one with ?format=");
         }
-        return toDownload(chosen.getFirst());
+        return chosen.getFirst();
     }
 
     /**
@@ -1195,14 +1256,28 @@ public class FileService {
         );
     }
 
-    private FileDownloadDTO toDownload(FileDetails fileDetails) {
+    /**
+     * The revision found, and may be read - in a transaction of its own that is over before the store is asked for the
+     * bytes: an object store that does not answer then holds up the downloads, and not every connection of the pool with
+     * them (issue 170). A caller with a transaction open keeps its connection as it did.
+     */
+    private FileDownloadDTO open(Supplier<FileDetails> find) {
+        AtomicReference<String> storageKey = new AtomicReference<>();
+        FileDownloadDTO download = rows.execute(status -> {
+            FileDetails fileDetails = find.get();
+            // The stored key, not a path rebuilt from the taxonomy: where the bytes are is what was
+            // recorded when they were written (roadmap 7.1).
+            storageKey.set(fileDetails.getStorageKey());
+            return toDownload(fileDetails);
+        });
+        download.setResource(blobStore.open(StorageKey.of(storageKey.get())));
+        return download;
+    }
 
-        // The stored key, not a path rebuilt from the taxonomy: where the bytes are is what was
-        // recorded when they were written (roadmap 7.1).
-        Resource resource = blobStore.open(StorageKey.of(fileDetails.getStorageKey()));
+    /** What a download says of its revision - all but its bytes. */
+    private static FileDownloadDTO toDownload(FileDetails fileDetails) {
 
         FileDownloadDTO fileDownloadDTO = new FileDownloadDTO();
-        fileDownloadDTO.setResource(resource);
         // Served as what the extension says, not as what the row says (issue 13): rows from
         // before V2.5 hold whatever the client declared, and a row this cannot place is a plain
         // binary the browser is told to save.
@@ -1232,12 +1307,12 @@ public class FileService {
      * the bytes that reached the store, which is what the column has to describe. The row is
      * managed, so both reach the database with the commit that keeps the bytes.
      *
-     * @param newInFolderId the folder a new file goes into, null for a revision of a file already there. Held and asked
-     *                      again once the bytes are written, not before: a delete of the folder does not wait for a
-     *                      large upload, and an upload that finds it gone is refused and its bytes removed (issue 167).
-     *                      Before the queue's lock, which a delete of the folder takes after the folder's.
+     * @param folder the file's folder. Held and asked again once the bytes are written, not before: a delete of the folder
+     *               does not wait for a large upload, and an upload that finds it gone is refused and its bytes removed
+     *               (issue 167). Before the queue's lock, which a delete of the folder takes after the folder's. The
+     *               quotas above it are asked again after it, with what else was uploaded meanwhile (issue 166).
      */
-    private void store(FileDetails fileDetails, MultipartFile file, Integer newInFolderId) {
+    private void store(FileDetails fileDetails, MultipartFile file, Folder folder) {
         String storageKey = fileDetails.getStorageKey();
         StoredBlob stored;
         try {
@@ -1252,9 +1327,8 @@ public class FileService {
             fileDetails.setFileSize(stored.sizeBytes());
         }
         fileDetails.setChecksumSha256(stored.checksumSha256());
-        if (newInFolderId != null) {
-            holdLiveFolder(newInFolderId);
-        }
+        holdLiveFolder(folder.getId());
+        folderQuotaService.requireStillRoom(folder, stored.sizeBytes());
         // Every new revision - the form, v1, v2 and S3 alike, every one of them stored here - is queued
         // for its contents to be read (roadmap 11.2), in this transaction: rolled back, it is not queued.
         contentQueue.enqueue(fileDetails.getId());

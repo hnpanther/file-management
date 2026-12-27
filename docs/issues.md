@@ -2671,6 +2671,12 @@ Fix: remove the fallback value from `application.properties`, reject the known d
 startup whenever the `prod` profile is active, and require `FILEMANAGEMENT_S3_SECRET_ENCRYPTION_KEY`
 in `deploy/app/compose.yaml` and `.env.example`.
 
+> **Fixed** (2026-12-27, not released). On `prod` the application refuses to start with the development key and says how to make one, for Linux and for Windows; the
+> compose file stops without one. Changing the key needs nothing made again: `SecretResealer` encrypts every stored secret again at the start, from the
+> development key by itself, from another with `FILEMANAGEMENT_S3_PREVIOUS_SECRET_ENCRYPTION_KEY`. The fallback stays in `application.properties` for
+> development, and `ShippedSecretsWarning` says when a server is not on `prod` or has the published database password. A new column sealed under
+> this key goes into `SecretResealer`. `S3SecretCipherTest`, `SecretResealerTest`, `ShippedSecretsWarningTest`.
+
 ### 152. Uploading a new file bypasses `FILE_PUBLISH` on the web and on API v1 — **S1** *(OWASP A01)*
 
 `PermissionGroup.FILE_PUBLISH` (`REST_CHANGE_FILE_INFO_STATE`, `REST_CHANGE_STATE_FILE_DETAILS`) is
@@ -2708,6 +2714,10 @@ Fix:
 > The refusal is a `403` that says why (`PublishNotAllowedException`), and nothing is stored. `UploadVisibilityTest`,
 > `MigrationTest.keysAlreadyThereMayPublish`, `ApiKeyPageTest`.
 
+> **And a new version** (2026-12-27, not released): one of a public file was public at once, whoever sent it. It is stored unpublished now unless its sender may publish, and
+> the public goes on with the version before it. An S3 key never publishes. v1 has no new-version call, so APEX is not concerned.
+> `UploadVisibilityTest.aNewVersionOfAPublicFile`.
+
 ### 153. IMS confidentiality clearance can be bypassed by coordinators/publishers and leaks metadata via pooled inbox tasks — **S1** *(OWASP A01, A04)*
 
 In `ims/document/domain/ImsControlledDocumentService.java`:
@@ -2742,6 +2752,10 @@ and inbox queries by `hasConfidentialityClearance`.
 > neither a task nor a notification about it ([ims.md](ims.md#3-access-control--organizational-unit-visibility), with the SQL that lists the reviews in progress this would
 > stop). `ImsClearanceTest`.
 
+> **The rest of it** (2026-12-27, not released): a document returned to an author no longer cleared gives them neither its task nor its notice, and tells the managers instead; its
+> publication tells cleared authors only; and whoever loses the clearance, by their role or by the role's permissions, loses the pooled tasks on what
+> they may no longer read. `ImsClearanceTest`.
+
 ### 154. Non-`ADMIN` holders of `ROLES_ADMIN` or `API_KEYS_ADMIN` can escalate to full permissions and `ROOT` write access — **S1** *(OWASP A01)*
 
 `RoleService` (`identity/domain/RoleService.java`, lines 77-130, 182-200, 255-275) blocks editing
@@ -2760,6 +2774,9 @@ fragile cross-feature subset checks across roles, folder grants, class grants, a
 > decisions" above). Making and changing roles, their grants, class grants and upload policy, and making, changing, renewing, reissuing and
 > switching on API keys ask for `ADMIN`. Whoever holds the pages' own permissions sees them read-only; switching a key off and revoking it
 > stay with `REVOKE_API_KEY`, since they only take away. `RolePagesTest`, `ApiKeyPageTest`, `FolderClassPagesTest`, `UploadPolicyPageTest`.
+
+> **And in the services** (2026-12-27, not released): the pages' guards alone held it. `RoleService`, `RoleClassGrantService` and `ApiKeyService` ask `RequestAuthority.requireAdministrator`
+> themselves, so a new handler that forgets its guard opens nothing.
 
 ### 155. Editing a role's permissions leaves revoked authorities active in live sessions — **S1** *(OWASP A01, A07)*
 
@@ -2790,6 +2807,8 @@ Fix: send `Content-Security-Policy: default-src 'none'` and `Content-Disposition
 `application/xhtml+xml`, `*javascript*`, `text/xml`, `application/xml`) in `ContentKindService.add`,
 and add `svgz`, `mht`, `mhtml`, `hta` to `ContentTypes.BROWSER_ACTIVE`.
 
+> **Fixed** (2026-12-27, not released) as proposed. `S3ApiTest.presignedDownloads`, `ContentKindServiceTest`.
+
 ### 157. Webhook SSRF defense-in-depth gaps, default enablement, unbounded response buffering, and missing folder read checks — **S2** *(OWASP A10, A05)*
 
 1. `application.properties` (lines 220-221) defaults `filemanagement.webhooks.enabled=true` and
@@ -2814,6 +2833,11 @@ Fix: default `webhooks.enabled=false` and `allowed-hosts=` (empty); bound respon
 > **Read again on 2026-12-25**: an SSRF is unlikely as it stands, since the hosts a webhook may call are a closed list (`allowed-hosts`), which the
 > entry does not weigh. What is real: the response read without a bound (3) and the missing folder checks (4). Open.
 
+> **Fixed** (2026-12-27, not released): (3) at most 64 KB of an answer is read; (4) the list, the export, switching and deleting keep to the folders the caller may read; and (2) a host that only a
+> `*.domain` lets through may not lead to this server or its link's own addresses - one named by itself may, since somebody chose it. *Not
+> changed*: (1) webhooks stay on with `*.hnp.local` - it is what 2.19.0 ships, and switching it off would stop those in use; the comment that said
+> otherwise is put right. Ports are not limited: the host is what is allowed. `WebhookSenderTest`, `WebhookRulesTest`, `FolderWebhookIntakeTest`.
+
 ### 158. IMS form templates allow `ownerUnitId == null` write-scope bypass and `createUnit` accepts `IMS_COORDINATE` — **S2** *(OWASP A01)*
 
 `ImsScopeService.canWrite` (`ims/core/domain/ImsScopeService.java`, lines 71-82) returns `true`
@@ -2834,6 +2858,8 @@ annotate `ImsSettingsController.createUnit` with
 > **Read again on 2026-12-25**: half of it is no defect. Creating a unit with `IMS_COORDINATE` is documented and meant
 > ([ims.md](ims.md), "Cross-unit scope and creation of units"). The template without a unit is real. Open.
 
+> **Fixed** (2026-12-27, not released): a record of no unit is changed by the coordinator (or `ADMIN`) only.
+
 ### 159. `DocxTemplateEngine` does not filter external OOXML relationships, VBA macros, or duplicate ZIP entries — **S2** *(OWASP A08)*
 
 `DocxTemplateEngine.validateArchiveSafety` (`ims/document/domain/DocxTemplateEngine.java`, lines
@@ -2848,6 +2874,9 @@ Fix: reject `word/vbaProject.bin`, `TargetMode="External"` relationships (or res
 targets to `https:`/`http:` hyperlinks only, never `attachedTemplate`/SMB), and duplicate ZIP entry
 names inside `validateArchiveSafety`.
 
+> **Fixed** (2026-12-27, not released): macros and a part named twice are refused in every document; a part fetched from elsewhere is refused in a *template*, when it is uploaded - a link to click is not one. An
+> existing document that has one can still be signed. The ratio stays: Word's own files need it, and the size unpacked is bounded beside it. `DocxTemplateEngineTest`.
+
 ### 160. `ExcelWorkbookBuilder.guardFormula` omits `-`, leading whitespace/control chars, and headers — **S2** *(OWASP A03)*
 
 `ExcelWorkbookBuilder.guardFormula` (`shared/util/ExcelWorkbookBuilder.java`, lines 134-143)
@@ -2860,6 +2889,8 @@ first non-whitespace character is `=`, `+`, `-`, `@`.
 
 > **Read again on 2026-12-25**: Excel does not run a text cell of an `.xlsx` as a formula, whatever it begins with; the risk is only in a sheet
 > saved again as CSV and opened from there. S3 rather than S2. Open.
+
+> **Fixed** (2026-12-27, not released): the first character that is not white space decides, headers too. A lone `-` and a negative number are left as they are. `ExcelWorkbookBuilderTest`.
 
 ### 161. Deployment and transport defaults weaken production hardening — **S2** *(OWASP A05, A07)*
 
@@ -2886,6 +2917,12 @@ harden `deploy/app/compose.yaml`; restrict `/logout` to `POST` with CSRF; set
 `mustChangePassword = true` on the bootstrap admin account and expire sibling sessions on
 `changeOwnPassword`.
 
+> **Fixed in part** (2026-12-27, not released). Done: `same-site=lax`; signing out by `POST` with its token; the first `Admin` chooses a password at the first sign-in; changing one's own
+> password ends the account's other sessions; the container runs without any of root's rights. *Left as shipped, and written down in
+> [deployment.md](deployment.md#the-settings-that-must-not-stay-as-they-ship) with what to set*: the profile (`local`, the owner's choice - the start warns, the image and the
+> samples set `prod`), `APP_BIND`, `webdav.require-https` and the proxy's address. Each of those, changed in the code, would cut off an
+> installation that works. `AuthenticationRedirectTest`, `ForcePasswordChangeTest`.
+
 ### 162. Defense-in-depth access, redirect, and input-validation edges — **S3** *(OWASP A01, A03)*
 
 * `AccessShareSql.REACHING` (`folder/domain/AccessShareSql.java`, lines 34-38) does not check
@@ -2910,6 +2947,9 @@ Fix: add `active = TRUE` to `AccessShareSql.REACHING`; restrict raw webhook resp
 `WEBHOOKS_PAGE`; bind/compare `userId` in `UserController`; tighten `returnTo` to `^/ims(/.*)?$`
 without `..` or `\`; require `host` in S3 presigned headers; harden `ValidationUtil.isSafeSegment`;
 scope `retryAll` and add `fi.search_hidden = FALSE` to `failures()`.
+
+> **Fixed** (2026-12-27, not released), all seven. Of the bidirectional marks only the overrides (`U+202D`, `U+202E`) are refused in a name: Persian needs the others, and Windows puts them there.
+> `AccessShareTest`, `ReturnToTest`, `ValidationUtilTest`, `S3ApiTest`, `FolderWebhookIntakeTest`.
 
 ---
 
@@ -2941,6 +2981,10 @@ operation (and add `@Version` + `@DynamicUpdate` on `FileInfo`).
 > file after it; and `FileInfo` and `FileDetails` write only the columns that changed (`@DynamicUpdate`). No `@Version`: with the row held there
 > is nothing left for it to catch. `FileChangeConcurrencyTest`.
 
+> **Read again** (2026-12-27): the fix had gaps. A read made before the lock was still in the persistence context, so what was "read after it" could be the old row
+> (`ReadAfterLock` refreshes it); a new file and a new version of one name were not held against each other (`FileNameLock`: 409, not 500). Fixed.
+> `FileChangeConcurrencyTest`.
+
 ### 164. `StorageSweeper` can permanently delete bytes of a slow live upload — **S1** *(OWASP A08)*
 
 `StorageWriter.write` (`storage/StorageWriter.java`, lines 56-75) commits a `file_storage_write`
@@ -2957,6 +3001,9 @@ Fix: track active in-flight storage keys (in-JVM active set + periodic lease/hea
 > **Read again on 2026-12-25**: it takes an upload whose *bytes to the store* take longer than `unfinished-after-minutes` (60) - not one a slow client
 > sends, which is received before the note is written. S2 rather than S1. Open.
 
+> **Fixed** (2026-12-27, not released): the sweeper leaves a write that is still under way in this process, however long it takes. One application runs on one store ([target-architecture.md](target-architecture.md)); a second
+> beside it would need the lease proposed. `StorageSweeperTest.leavesAWriteUnderWay`.
+
 ### 165. `StorageWriter` drops journal notes on ambiguous storage timeouts, and `FilesystemBlobStore.put` is non-atomic — **S2**
 
 `StorageWriter.write` (`storage/StorageWriter.java`, lines 60-68) calls `journal.finish(note)` on
@@ -2971,6 +3018,10 @@ Fix: clear the journal immediately only on `DuplicateResourceException` (existin
 another revision); leave the note on `StorageUnavailableException` for `StorageSweeper` to settle;
 and write via temp file + atomic move in `FilesystemBlobStore.put`.
 
+> **Fixed** (2026-12-27, not released): the note goes at once only when the store certainly holds nothing of the write; otherwise the sweeper settles it, and keeps the note while the store does not
+> answer. *`FilesystemBlobStore.put` is left as it is*: the key is new and nothing refers to it before the commit, so half a file under it is never read, and
+> its note removes it. `StorageWriterTest`, `StorageSweeperTest`.
+
 ### 166. Folder quota can be bypassed under concurrency and when restoring binned folders — **S2**
 
 1. `FolderQuotaService.requireRoom` (`folder/domain/FolderQuotaService.java`, lines 48-91) sums
@@ -2984,6 +3035,9 @@ and write via temp file + atomic move in `FilesystemBlobStore.put`.
 Fix: lock the nearest quota-bearing folder (`FOR UPDATE` or `pg_advisory_xact_lock`) during quota
 checks, and include binned descendants matching the folder's `origin_path` when restoring to a
 different quota-bearing parent.
+
+> **Fixed** (2026-12-27, not released): the room is asked again under a lock of the folder with the quota, after the bytes are written and before the commit; and a folder brought back counts what of it is
+> still in the bin. `FolderQuotaServiceTest`, `TrashTest.aFolderRestoredUnderAQuota`.
 
 ### 167. Materialized paths (`key_path`/`path`/`class_path`) and `file_tag` drift: `UserHomeService.renameHomeOf` bug and missing `folderClassLock` — **S1**
 
@@ -3013,6 +3067,9 @@ Fix: call `tagMirrorService.retagFilesUnder(home)` in `renameHomeOf`; acquire
 >
 > *Files whose owner was renamed before this keep the old tag until their next move or rename*: nothing goes back over them.
 
+> **Read again** (2026-12-27): deleting a folder did not hold the rows below it, so a file could still go into one of them meanwhile. `FolderRepository.lockSubtree` holds them,
+> in the order of their ids, and `Folder` writes only the columns that changed. `FileChangeConcurrencyTest`.
+
 ### 168. `ON DELETE CASCADE` on `retention_rule.folder_id` can strip retention from binned files — **S2**
 
 In `V3.37__Retention_and_legal_hold.sql` (line 21), `fk_retention_rule_folder` uses
@@ -3024,6 +3081,9 @@ files.
 Fix: prevent deleting/purging a folder that carries a `retention_rule` (or whose `retention_rule`
 still covers binned entries by `origin_path`), and replace `ON DELETE CASCADE` with `ON DELETE RESTRICT`
 (or an explicit retention check in `Trash.deleteFolder` / `TrashPurge`).
+
+> **Fixed** (2026-12-27, not released) in the purge: a folder whose rule still covers a file in the bin is not purged before it, and says so. The constraint stays: with the check there is
+> nothing left for it to take. `RetentionTest.aRuleOutlivesItsFolder`.
 
 ### 169. Secondary integrity and recovery defects — **S2**
 
@@ -3048,6 +3108,10 @@ Fix: enforce lock check and filename sync in `TrashRestore.restoreRevision` and 
 `StorageIntegrityService`; query `legal_hold_item` directly by `(id, hold_id)` in
 `LegalHolds.removeItem`; add DB unique indexes on `(folder_id, search_name)` /
 `(parent_id, search_name)` (after data cleanup); add single-row fallback in `DownloadRecorder.write`.
+
+> **Fixed** (2026-12-27, not released), all five. Two spellings of one Persian name at once are kept apart by `FileNameLock` / `FolderClassLock.name` and not by a unique index: names that
+> are doubled already would stop the migration. A restored revision whose number was taken in the meantime also failed, on its file name; found by the test and
+> fixed. `TrashTest`, `RetentionTest`, `DownloadRecorderTest`.
 
 ---
 
@@ -3083,6 +3147,11 @@ locks/transactions in IMS.
 > so more uploads at once than the pool has connections (20) make the others wait - for each other, not for ever; and (2) and (3) are as
 > described. Moving the bytes out of the transaction is a change to every way in, to be done by itself.
 
+> **The fix of 2026-12-26 was wrong, and is made again** (2026-12-27, not released). The notes had connections of their own, and Spring's `JdbcTemplate` kept each until the upload's transaction ended: at
+> most four uploads went at once and the fifth waited for the first's bytes. They are written with plain JDBC now and the connection goes back at once
+> (`UploadsAtOnceTest.aNoteDoesNotHoldItsConnection`). (2) is fixed too: a download reads its rows in a short transaction and opens the store outside it.
+> **Still open**: (3), and an upload's one connection while its bytes go to the store (issue 110).
+
 ### 171. Fourteen `@Scheduled` jobs share Spring Boot's single default scheduler thread — **S2**
 
 `SchedulingConfig` (`shared/config/SchedulingConfig.java`, lines 14-18) enables scheduling without
@@ -3098,6 +3167,8 @@ and isolate long-running nightly batch jobs from short-interval sweepers.
 
 > **Fixed** (2026-12-26, not released): `spring.task.scheduling.pool.size=4` (`FILEMANAGEMENT_SCHEDULER_THREADS`). A job never runs beside itself; beside each other they do
 > what they always could beside a request.
+
+> (2026-12-27, not released) A stop waits up to thirty seconds for a job in the middle of its work, before the connections under it are closed.
 
 ### 172. Unauthenticated memory exhaustion and O(N²) CPU burn in `LoginAttempts` — **S1** *(OWASP A04, A07)*
 
@@ -3117,6 +3188,9 @@ per-IP rate limiting.
 >
 > No limit by address was added: behind the proxy one address can be a whole office.
 
+> **Read again** (2026-12-27): the fix opened another way. A name longer than any account's was counted, for nothing paid, and five of one locked an entry that is never let go: the table filled
+> with them, and a full one no longer counted anybody's. Such a name is refused and not counted, and a full table makes room among the locked ones too. `LoginAttemptsTest`, `LoginLockoutTest`.
+
 ### 173. Missing database indexes in `V3.37` and `V3.40` — **S2**
 
 * `V3.37__Retention_and_legal_hold.sql` (lines 65-66): no non-partial index on
@@ -3130,6 +3204,8 @@ per-IP rate limiting.
 Fix: add migration `V3.42` creating `ix_legal_hold_item_hold (hold_id, id DESC)`,
 `ix_legal_hold_active (id) WHERE released_at IS NULL`, and non-partial FK indexes on
 `access_share (user_id)`, `(role_id)`, and `(org_unit_id)`.
+
+> **Fixed** (2026-12-27, not released): `V3.45`.
 
 ### 174. N+1 query hotspots, BLOB over-fetching, unbounded loads, DOM Excel buffering, and unbounded webhook queue — **S2**
 
@@ -3161,6 +3237,10 @@ batch queries and push pagination to SQL in `AccessReportService`, `AccessReview
 (single-folder CTE); switch `ExcelWorkbookBuilder` to streaming `SXSSFWorkbook` with row caps; and
 bound `FolderWebhookDispatcher`'s queue.
 
+> **Fixed** (2026-12-27, not released): the signatures' list without their images, who holds a check-out in one statement, the last fifteen reviews and no more, the templates' versions and folders asked
+> once, and an Excel file whose rows go to the disk as they are written (`SXSSFWorkbook`). *Left*: the folder webhooks' queue holds numbers only, and its rows are in the
+> database; the purge and the disposal list ask file by file, at night or for one page.
+
 ---
 
 ### Architecture and maintainability
@@ -3191,6 +3271,8 @@ host port) and add automated architecture boundary checks across all features; r
 through services and return DTOs from `S3ObjectService`; evaluate virtual threads and background job
 execution for large user Excel imports.
 
+> **Open on purpose** (2026-12-27): it is a rebuilding of the packages that changes nothing a user or a client sees, and does not belong in the same release as these fixes.
+
 ---
 
 ## Found while exporting folders as ZIP (2026-12-26)
@@ -3202,3 +3284,44 @@ to it: downloads over the drive are in the downloads log and not in the report's
 with it.)
 
 Fix: read the channels from `DownloadChannel`, with the label of each in `messages.properties`, and a test that every one has it.
+
+> **Fixed** (2026-12-27, not released): the channels are read from `DownloadChannel`. `ReportUnitTest.everyChannelHasAName`.
+
+## Found in the owner's review of the folder ZIP (2026-12-26)
+
+Six things the owner found in the export added the same day. Read against the code, five are so.
+
+### 177. A cancelled ZIP download is counted as a server error — **not so**
+
+The proposal: a client that goes away is answered with an error, and the error-rate check counts it. It is not: Spring wraps the response, a broken connection comes back
+as `AsyncRequestNotUsableException`, and `FolderArchiveResponder` ends quietly on it. Seen over a real connection with a receiver that goes away
+(`FolderArchiveTransferTest`). Nothing changed.
+
+### 178. A folder renamed while its ZIP is prepared — **S2**
+
+The folder and what is below it were read by two statements, and a rename between them shifted every path in the ZIP, or failed.
+
+> **Fixed** (2026-12-27, not released): one moment of the database for all of it (`REPEATABLE READ`), and a path that does not begin with the folder's is refused, never cut.
+
+### 179. The ZIP held controlled documents that are not published yet — **S2**
+
+A file the folder's own lists leave out (`search_hidden`: a draft of the IMS) was in the ZIP of whoever reads the folder.
+
+> **Fixed** (2026-12-27, not released): it is not in it, and is not called missing. `FolderArchiveTest.whatTheFolderDoesNotShow`.
+
+### 180. No bound on the ZIPs sent at once, and a search made for nothing — **S2**
+
+Two for each person, and no limit for all: enough people held every thread the pages are served with. And whoever reads the whole folder was asked all the same whether something is left out.
+
+> **Fixed** (2026-12-27, not released): sixteen for the server (`FILEMANAGEMENT_FOLDER_ARCHIVE_MAX_CONCURRENT`), `429` with `Retry-After` beyond; the second statement only when something may be
+> left out. The `OR` in the statement stays - it is the project's one rule for "readable or given", and fast enough at the bound of 5,000 files.
+
+### 181. The newest of every format is in it, not of the last version only — **S3**
+
+> **As decided**: a file of version 2 in PDF and version 1 in Word gives both, as S3 does. [api-v1.md](api-v1.md#a-folder-as-one-zip) says so.
+
+### 182. Names in the ZIP, and small things — **S3**
+
+> **Fixed** (2026-12-27, not released): a name Windows keeps for a device, or that ends in a dot or a space, is changed; a file named as a folder beside it gets a number; `_INCOMPLETE.txt` is kept free only when
+> it is written; `Profiles` is not exported, nor offered; a size limit of nothing stops the start; the path is logged without control characters; and the answer carries
+> a content security policy. `FolderArchiveTest`.

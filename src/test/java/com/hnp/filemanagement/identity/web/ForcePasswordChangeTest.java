@@ -133,4 +133,20 @@ class ForcePasswordChangeTest extends DatabaseSupport {
         mockMvc.perform(get("/files/public-files").with(user(adPrincipal)).accept(MediaType.TEXT_HTML))
                 .andExpect(status().isOk());
     }
+
+    @Test
+    @DisplayName("changing one's own password ends the account's other sessions, and not the one it is changed in (issue 161)")
+    void otherSessionsEnd() throws Exception {
+        MockHttpSession here = signIn();
+        MockHttpSession elsewhere = signIn();
+        mockMvc.perform(post("/account/change-password").session(here).with(csrf()).param("currentPassword", INITIAL_PASSWORD)
+                .param("newPassword", NEW_PASSWORD).param("passwordConfirmation", NEW_PASSWORD)).andExpect(redirectedUrl("/"));
+        mockMvc.perform(get("/account/change-password").session(elsewhere).accept(MediaType.TEXT_HTML)).andExpect(redirectedUrl("/login?expired"));
+        mockMvc.perform(get("/account/change-password").session(here).accept(MediaType.TEXT_HTML)).andExpect(status().isOk());
+    }
+
+    private MockHttpSession signIn() throws Exception {
+        return (MockHttpSession) mockMvc.perform(formLogin("/login").user(forcedUser.getUsername()).password(INITIAL_PASSWORD))
+                .andReturn().getRequest().getSession(false);
+    }
 }

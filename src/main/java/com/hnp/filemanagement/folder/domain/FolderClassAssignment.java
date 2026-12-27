@@ -287,8 +287,10 @@ public class FolderClassAssignment {
     }
 
     private Folder requireFolder(int folderId) {
-        return folderRepository.findById(folderId).orElseThrow(
+        Folder folder = folderRepository.findById(folderId).orElseThrow(
                 () -> new ResourceNotFoundException("folder not found, id=" + folderId));
+        FolderAccessService.requireOutsideBin(folder);
+        return folder;
     }
 
     private record Row(int id, Integer parentId, String name, Integer classId, int depth, String keyPath) {

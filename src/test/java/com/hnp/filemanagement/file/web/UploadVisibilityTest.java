@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.file.web;
 
+import com.hnp.filemanagement.file.domain.FileDetails;
 import com.hnp.filemanagement.identity.domain.ApiKeyCreatedDTO;
 import com.hnp.filemanagement.identity.domain.ApiKeyDTO;
 import com.hnp.filemanagement.identity.domain.ApiKeyService;
@@ -182,6 +183,23 @@ class UploadVisibilityTest extends DatabaseSupport {
     }
 
     @Test
+    @DisplayName("a new version of a public file is public at once only from whoever may publish; the public goes on with the version before it (issue 152)")
+    void aNewVersionOfAPublicFile() throws Exception {
+        apiUpload("letter.txt", "1");
+        int first = revisionOf("letter");
+        mockMvc.perform(versionRequest(2).with(user(principal(PermissionEnum.SAVE_NEW_FILE_DETAILS)))).andExpect(status().isOk());
+        mockMvc.perform(versionRequest(3).with(user(principal(PermissionEnum.SAVE_NEW_FILE_DETAILS, PermissionEnum.REST_CHANGE_FILE_INFO_STATE))))
+                .andExpect(status().isOk());
+        entityManager.flush();
+        entityManager.clear();
+        var file = fileInfoRepository.findByFolderIdAndFileName(folderId, "letter").orElseThrow();
+        assertThat(file.getFileDetailsList()).extracting(FileDetails::getVersion, FileDetails::getState)
+                .containsExactlyInAnyOrder(org.assertj.core.groups.Tuple.tuple(1, PUBLIC_STATE), org.assertj.core.groups.Tuple.tuple(2, PRIVATE_STATE),
+                        org.assertj.core.groups.Tuple.tuple(3, PUBLIC_STATE));
+        mockMvc.perform(get("/files/public-download/{id}", first)).andExpect(status().isOk());
+    }
+
+    @Test
     @DisplayName("public-file is read the same way everywhere: 1 or true, trimmed, in any case")
     void theParameterIsReadOneWay() {
         for (String yes : List.of("1", "true", "TRUE", " True ")) {
@@ -212,6 +230,17 @@ class UploadVisibilityTest extends DatabaseSupport {
                         ("content of " + fileName).getBytes(StandardCharsets.UTF_8)));
         request.param("description", "by a key").param("folderId", String.valueOf(folderId)).param("public-file", publicFile)
                 .header("Authorization", "Bearer " + credential).accept(MediaType.APPLICATION_JSON);
+        return request;
+    }
+
+    /** Version {@code version} of letter.txt, through the web form. */
+    private MockMultipartHttpServletRequestBuilder versionRequest(int version) {
+        int fileId = fileInfoRepository.findByFolderIdAndFileName(folderId, "letter").orElseThrow().getId();
+        MockMultipartHttpServletRequestBuilder request = multipart("/files/file-info/{id}/file-details", fileId)
+                .file(new MockMultipartFile("multipartFile", "letter.txt", "text/plain", ("version " + version).getBytes(StandardCharsets.UTF_8)));
+        request.param("fileId", String.valueOf(fileId)).param("fileDetailsId", String.valueOf(revisionOf("letter"))).param("fileName", "letter").param("fileNameWithoutExtension", "letter")
+                .param("version", String.valueOf(version)).param("type", "version").param("fileDetailsDescription", "v" + version);
+        request.with(csrf());
         return request;
     }
 

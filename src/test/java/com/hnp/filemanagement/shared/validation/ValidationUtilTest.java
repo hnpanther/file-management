@@ -7,7 +7,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * The naming rules, as pure unit tests — no Spring, no database, no file system.
@@ -51,10 +50,9 @@ class ValidationUtilTest {
     }
 
     @Test
-    @DisplayName("a null name throws rather than answering false")
-    void nullIsNotAnAnswer() {
-        assertThatThrownBy(() -> ValidationUtil.checkCorrectDirectoryName(null))
-                .isInstanceOf(NullPointerException.class);
+    @DisplayName("no name is refused as an empty one is (issue 162)")
+    void refusesNoName() {
+        assertThat(ValidationUtil.checkCorrectDirectoryName(null)).isFalse();
     }
 
     // ---------------------------------------------------------------- file names
@@ -82,5 +80,17 @@ class ValidationUtilTest {
         assertThat(ValidationUtil.checkCorrectFileName("../../etc/passwd")).isFalse();
         assertThat(ValidationUtil.checkCorrectFileName("../../passwd.txt")).isFalse();
         assertThat(ValidationUtil.checkCorrectDirectoryName("..")).isFalse();
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("nothing, a name read backwards, an unseen control and a device's name before a space are refused; Persian's own marks are not (issue 162)")
+    void namesThatMislead() {
+        org.assertj.core.api.Assertions.assertThat(ValidationUtil.checkCorrectFileName(null)).isFalse();
+        org.assertj.core.api.Assertions.assertThat(ValidationUtil.checkCorrectFileName("invoice\u202Egpj.exe")).isFalse();
+        org.assertj.core.api.Assertions.assertThat(ValidationUtil.checkCorrectFileName("a\u0085b.txt")).isFalse();
+        org.assertj.core.api.Assertions.assertThat(ValidationUtil.checkCorrectFileName("CON .txt")).isFalse();
+        org.assertj.core.api.Assertions.assertThat(ValidationUtil.checkCorrectFileName("می\u200Cخواهم\u200F.pdf")).isTrue();
+        // What Windows puts before a path copied from a file's properties: harmless, and clients send it.
+        org.assertj.core.api.Assertions.assertThat(ValidationUtil.checkCorrectFileName("\u202Areport.pdf")).isTrue();
     }
 }

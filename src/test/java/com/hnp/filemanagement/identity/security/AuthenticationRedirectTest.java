@@ -12,6 +12,8 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.List;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -181,8 +183,20 @@ class AuthenticationRedirectTest extends DatabaseSupport {
 
     @Test
     void logoutReturnsToTheLoginPageWithItsConfirmation() throws Exception {
-        mockMvc.perform(get("/logout").with(user(principal(PermissionEnum.ADMIN))))
+        mockMvc.perform(post("/logout").with(csrf()).with(user(principal(PermissionEnum.ADMIN))))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/login?logout"));
+    }
+
+    @Test
+    void aLinkSignsNobodyOutAndAnEndedSessionIsNoError() throws Exception {
+        // From another site, say (issue 161): the way out is a form's.
+        mockMvc.perform(get("/logout").with(user(principal(PermissionEnum.ADMIN)))).andExpect(redirectedUrl("/"));
+        var session = new org.springframework.mock.web.MockHttpSession();
+        mockMvc.perform(post("/logout").session(session).with(user(principal(PermissionEnum.ADMIN)))).andExpect(status().isForbidden());
+        // Nothing left to sign out of, and no token to send with it.
+        mockMvc.perform(post("/logout")).andExpect(redirectedUrl("/login?logout"));
+        assertThat(mockMvc.perform(get("/files/public-files").with(user(principal(PermissionEnum.ADMIN)))).andReturn()
+                .getResponse().getContentAsString()).contains("action=\"/logout\" method=\"post\"").doesNotContain("href=\"/logout\"");
     }
 }

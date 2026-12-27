@@ -41,8 +41,8 @@ public class LoginAttempts {
     private static final Logger logger = LoggerFactory.getLogger(LoginAttempts.class);
 
     /**
-     * Names remembered. Past it the forgotten ones are cleared out, then the oldest that are not locked: a flood of
-     * made-up names takes no more memory than this, and cannot let a locked name go before its time.
+     * Names remembered. Past it the forgotten ones are cleared out, then those counted least: a flood of made-up names
+     * takes no more memory than this, and clears neither a lock nor a name somebody is guessing at ({@link #makeRoom}).
      */
     static final int REMEMBERED = 10_000;
 
@@ -178,9 +178,12 @@ public class LoginAttempts {
     }
 
     /**
-     * Forgets what no longer counts, and then - when that was not enough - the names not locked, the oldest failure
-     * first, down to nine tenths of the bound, so a flood does not sort the names at every attempt. A locked name
-     * stays: five wrong passwords, each hashed, were paid for it, and its lock ends by itself in minutes.
+     * Forgets what no longer counts, and then - when that was not enough - down to nine tenths of the bound, so that a
+     * flood does not sort the names at every attempt: the names with the fewest failures first, the oldest of those
+     * first, and locked ones only when nothing else is left, the ones nearest their end first. A flood of names tried
+     * once is therefore forgotten before a name somebody is guessing at, and nothing is kept past the bound - which,
+     * full of locked names, used to forget every new name at its first failure, so that no account was ever locked
+     * (issue 172).
      */
     private synchronized void makeRoom(Instant now) {
         if (states.size() <= REMEMBERED) {
@@ -192,8 +195,10 @@ public class LoginAttempts {
             return;
         }
         states.values().stream()
-                .filter(entry -> !entry.lockedAt(now))
-                .sorted(Comparator.comparing(Entry::lastFailure))
+                .sorted(Comparator.comparing((Entry entry) -> entry.lockedAt(now))
+                        .thenComparing(entry -> entry.lockedAt(now) ? entry.lockedUntil() : Instant.EPOCH)
+                        .thenComparingInt(Entry::failures)
+                        .thenComparing(Entry::lastFailure))
                 .limit(excess)
                 .toList()
                 .forEach(entry -> states.remove(entry.key(), entry));

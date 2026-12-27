@@ -1,5 +1,11 @@
 package com.hnp.filemanagement.webhook;
 
+import java.util.concurrent.Flow;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.CompletableFuture;
+import java.util.List;
+import java.nio.ByteBuffer;
+import java.io.ByteArrayOutputStream;
 import org.springframework.stereotype.Component;
 
 import javax.crypto.Mac;
@@ -61,6 +67,52 @@ public class WebhookSender {
                 .build();
     }
 
+    /** As much of an answer as is read: only its beginning is ever kept, and a receiver chooses its size (issue 157). */
+    private static final int MAX_ANSWER_BYTES = 64 * 1024;
+    static final HttpResponse.BodyHandler<String> ANSWER = info -> new Beginning();
+
+    /** Reads the beginning of an answer and hangs up on the rest: a long 2xx is delivered all the same. */
+    private static final class Beginning implements HttpResponse.BodySubscriber<String> {
+
+        private final CompletableFuture<String> body = new CompletableFuture<>();
+        private final ByteArrayOutputStream read = new ByteArrayOutputStream();
+        private Flow.Subscription subscription;
+
+        @Override
+        public void onSubscribe(Flow.Subscription subscription) {
+            this.subscription = subscription;
+            subscription.request(Long.MAX_VALUE);
+        }
+
+        @Override
+        public void onNext(List<ByteBuffer> buffers) {
+            for (ByteBuffer buffer : buffers) {
+                byte[] bytes = new byte[Math.min(buffer.remaining(), MAX_ANSWER_BYTES - read.size())];
+                buffer.get(bytes);
+                read.writeBytes(bytes);
+            }
+            if (read.size() >= MAX_ANSWER_BYTES) {
+                subscription.cancel();
+                onComplete();
+            }
+        }
+
+        @Override
+        public void onError(Throwable failure) {
+            body.completeExceptionally(failure);
+        }
+
+        @Override
+        public void onComplete() {
+            body.complete(read.toString(StandardCharsets.UTF_8));
+        }
+
+        @Override
+        public CompletionStage<String> getBody() {
+            return body;
+        }
+    }
+
     public Outcome send(Target target, WebhookDeliveryRepository.ToSend delivery, Instant now) {
         URI uri;
         try {
@@ -68,8 +120,8 @@ public class WebhookSender {
         } catch (IllegalArgumentException e) {
             return new Outcome(false, null, "not an address");
         }
-        if (!WebhookHosts.allowed(uri, properties.allowedHosts())) {
-            return new Outcome(false, null, "the host is not on filemanagement.webhooks.allowed-hosts");
+        if (!WebhookHosts.maySend(uri, properties.allowedHosts())) {
+            return new Outcome(false, null, "the host is not on filemanagement.webhooks.allowed-hosts, or names this server itself");
         }
         String body = delivery.payload();
         long seconds = now.getEpochSecond();
@@ -103,13 +155,13 @@ public class WebhookSender {
             HttpRequest built = request.build();
             HttpResponse<String> response;
             try {
-                response = client.send(built, HttpResponse.BodyHandlers.ofString());
+                response = client.send(built, ANSWER);
             } catch (HttpTimeoutException e) {
                 throw e;
             } catch (IOException e) {
                 // No answer at all - most often a kept-alive connection the receiver closed while it sat idle in the
                 // pool: once more, at once, on a new one. Had the receiver taken the first, the event id says so.
-                response = client.send(built, HttpResponse.BodyHandlers.ofString());
+                response = client.send(built, ANSWER);
             }
             int status = response.statusCode();
             if (status >= 200 && status < 300) {

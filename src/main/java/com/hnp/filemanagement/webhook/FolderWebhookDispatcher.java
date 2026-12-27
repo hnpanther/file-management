@@ -141,7 +141,7 @@ public class FolderWebhookDispatcher {
             return;
         }
 
-        if (!isUrlPermitted(uri, webhookProperties.allowedHosts())) {
+        if (!WebhookHosts.maySend(uri, webhookProperties.allowedHosts())) {
             saveOutcome(responseId, FileWebhookResponseStatus.FAILED, null, null,
                     "Webhook target URL is not permitted by host policy", sentAt);
             return;

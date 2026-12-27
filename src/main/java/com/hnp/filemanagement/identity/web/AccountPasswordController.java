@@ -1,5 +1,8 @@
 package com.hnp.filemanagement.identity.web;
 
+import com.hnp.filemanagement.identity.security.ActiveUserSessions;
+import jakarta.servlet.http.HttpSession;
+import jakarta.servlet.http.HttpServletRequest;
 import com.hnp.filemanagement.identity.domain.PasswordPolicyService;
 import com.hnp.filemanagement.identity.domain.UserService;
 import com.hnp.filemanagement.identity.security.UserDetailsImpl;
@@ -31,15 +34,18 @@ public class AccountPasswordController {
 
     private final UserService userService;
     private final PasswordPolicyService passwordPolicyService;
+    private final ActiveUserSessions activeUserSessions;
     private final UiMessages messages;
     private final GlobalGeneralLogging globalGeneralLogging;
 
     public AccountPasswordController(UserService userService,
                                      PasswordPolicyService passwordPolicyService,
+                                     ActiveUserSessions activeUserSessions,
                                      UiMessages messages,
                                      GlobalGeneralLogging globalGeneralLogging) {
         this.userService = userService;
         this.passwordPolicyService = passwordPolicyService;
+        this.activeUserSessions = activeUserSessions;
         this.messages = messages;
         this.globalGeneralLogging = globalGeneralLogging;
     }
@@ -58,6 +64,7 @@ public class AccountPasswordController {
                          @RequestParam(value = "currentPassword", required = false) String currentPassword,
                          @RequestParam(value = "newPassword", required = false) String newPassword,
                          @RequestParam(value = "passwordConfirmation", required = false) String passwordConfirmation,
+                         HttpServletRequest request,
                          Model model) {
         int principalId = userDetails.getId();
         boolean wasForced = userDetails.isMustChangePassword();
@@ -74,6 +81,9 @@ public class AccountPasswordController {
 
         try {
             userService.changeOwnPassword(principalId, currentPassword, newPassword);
+            // Whoever knew the old password may be signed in with it: every other session of the account ends (issue 161).
+            HttpSession session = request.getSession(false);
+            activeUserSessions.endSessionsOfExcept(principalId, session == null ? null : session.getId());
             // Clear the flag on the live session principal so the user can proceed immediately.
             userDetails.setMustChangePassword(false);
             if (wasForced) {

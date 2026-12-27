@@ -574,4 +574,18 @@ class AccessShareTest extends DatabaseSupport {
         entityManager.flush();
         entityManager.clear();
     }
+
+    @Test
+    @DisplayName("a unit that is closed gives nobody anything: what was given to it is given no more, and again once it is opened (issue 162)")
+    void aUnitThatIsClosed() {
+        int finance = unit("FIN", null);
+        User inFinance = memberOf(finance);
+        accessShares.give(AccessTarget.file(letter), new Gift(RecipientKind.UNIT, codeOf(finance), true, null, null), writer.getId());
+        flush();
+        assertThat(opens(inFinance, letter)).isTrue();
+        jdbc.update("UPDATE org_unit SET active = FALSE WHERE id = ?", finance);
+        assertThat(opens(inFinance, letter)).isFalse();
+        jdbc.update("UPDATE org_unit SET active = TRUE WHERE id = ?", finance);
+        assertThat(opens(inFinance, letter)).isTrue();
+    }
 }

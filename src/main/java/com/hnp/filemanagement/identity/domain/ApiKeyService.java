@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.identity.domain;
 
+import com.hnp.filemanagement.identity.security.RequestAuthority;
 import com.hnp.filemanagement.file.domain.UploadPolicyService;
 import com.hnp.filemanagement.audit.domain.ActionHistoryService;
 import com.hnp.filemanagement.audit.domain.ActionEnum;
@@ -120,6 +121,7 @@ public class ApiKeyService {
      */
     @Transactional
     public ApiKeyCreatedDTO create(ApiKeyDTO request, int principalId) {
+        RequestAuthority.requireAdministrator("make or change an API key");
         User creator = userRepository.findById(principalId).orElseThrow(
                 () -> new ResourceNotFoundException("user with id=" + principalId + " doesn't exists"));
 
@@ -179,6 +181,7 @@ public class ApiKeyService {
      */
     @Transactional
     public void renew(int id, LocalDate expiresOn, int principalId) {
+        RequestAuthority.requireAdministrator("make or change an API key");
         ApiKey apiKey = requireKey(id);
         if (apiKey.getRevokedAt() != null) {
             throw new InvalidDataException("a revoked key is not renewed but replaced, id=" + id, "apiKey.renew.revoked");
@@ -204,6 +207,7 @@ public class ApiKeyService {
      */
     @Transactional
     public ApiKeyCreatedDTO reissue(int id, int principalId) {
+        RequestAuthority.requireAdministrator("make or change an API key");
         ApiKey revoked = apiKeyRepository.findByIdWithFolders(id).orElseThrow(
                 () -> new ResourceNotFoundException("api key with id=" + id + " doesn't exists"));
         if (revoked.getRevokedAt() == null) {
@@ -295,6 +299,7 @@ public class ApiKeyService {
      */
     @Transactional
     public void update(int id, ApiKeyDTO request, int principalId) {
+        RequestAuthority.requireAdministrator("make or change an API key");
         ApiKey apiKey = apiKeyRepository.findByIdWithFolders(id).orElseThrow(
                 () -> new ResourceNotFoundException("api key with id=" + id + " doesn't exists"));
         requireValidUploadPolicy(request);
@@ -370,6 +375,9 @@ public class ApiKeyService {
     /** Switches a key off, or back on. Unlike revoking, this is reversible. */
     @Transactional
     public void changeEnabled(int id, boolean enabled, int principalId) {
+        if (enabled) {
+            RequestAuthority.requireAdministrator("switch an API key on");
+        }
         ApiKey apiKey = requireKey(id);
         if (apiKey.getRevokedAt() != null && enabled) {
             throw new InvalidDataException("a revoked key cannot be enabled again, id=" + id);

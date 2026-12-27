@@ -152,7 +152,8 @@ public class S3AuthenticationFilter extends OncePerRequestFilter {
             expires = -1;
         }
         String keyId = parsed.map(SigV4.Authorization::accessKeyId).orElse(null);
-        if (parsed.isEmpty() || signedAt == null || !amzDate.startsWith(parsed.get().date())
+        if (parsed.isEmpty() || !parsed.get().signedHeaders().contains("host") || signedAt == null
+                || !amzDate.startsWith(parsed.get().date())
                 || expires < 1 || expires > MAX_PRESIGNED_SECONDS) {
             return Outcome.refused(S3Errors.Error.AUTHORIZATION_QUERY_MALFORMED, keyId, SignInEvent.Reason.MALFORMED);
         }

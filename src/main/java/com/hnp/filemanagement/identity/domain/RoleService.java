@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.identity.domain;
 
+import com.hnp.filemanagement.identity.security.RequestAuthority;
 import com.hnp.filemanagement.folder.domain.FolderGrantTreeService;
 import com.hnp.filemanagement.audit.domain.ActionHistoryService;
 import com.hnp.filemanagement.file.domain.UploadPolicyService;
@@ -101,6 +102,7 @@ public class RoleService {
     /** Creates a role with these permissions, and answers its id. */
     @Transactional
     public int createRole(String roleName, List<PermissionDTO> permissionDTOList, int principalId) {
+        RequestAuthority.requireAdministrator("make or change a role");
 
         String name = requireNewRoleName(roleName);
 
@@ -130,6 +132,7 @@ public class RoleService {
      */
     @Transactional
     public int copyRole(int sourceRoleId, String newRoleName, int principalId) {
+        RequestAuthority.requireAdministrator("make or change a role");
         Role source = roleRepository.findByIdWithPermissions(sourceRoleId).orElseThrow(
                 () -> new ResourceNotFoundException("role with id=" + sourceRoleId + " doesn't exists"));
         String name = requireNewRoleName(newRoleName);
@@ -203,6 +206,7 @@ public class RoleService {
      */
     @Transactional
     public void updatePermissionsOfRole(int roleId, List<Integer> permissionIds, int principalId) {
+        RequestAuthority.requireAdministrator("make or change a role");
 
         Role role = roleRepository.findByIdWithPermissions(roleId).orElseThrow(
                 () -> new ResourceNotFoundException("role with id=" + roleId + " doesn't exists")
@@ -285,6 +289,7 @@ public class RoleService {
      */
     @Transactional
     public void updateFoldersOfRole(int roleId, List<String> folderGrants, int principalId) {
+        RequestAuthority.requireAdministrator("make or change a role");
 
         Role role = roleRepository.findByIdWithFolders(roleId).orElseThrow(
                 () -> new ResourceNotFoundException("role with id=" + roleId + " doesn't exists")

@@ -10,7 +10,8 @@ API for API keys is v2, also there.
 
 **`Authorization: Bearer fmk_…`**, an API key (`/api-keys`), which reaches only the folders it was granted. Nothing
 else signs in, in v1 or v2: since the release after 2.19.0 a user name and a password (HTTP Basic) are `401`, right
-or wrong, and are not even compared. A client that still sends them is on `/settings/sign-ins` with the name it used
+or wrong, and are not even compared - unless the operator named that account for the time it takes to move
+([`FILEMANAGEMENT_API_PASSWORD_ACCOUNTS`](deployment.md#upgrading-from-2190-to-the-next-release--the-api-takes-a-key-only)). A client that still sends them is on `/settings/sign-ins` with the name it used
 and «API فقط با کلید API در دسترس است». The `API_*` permissions are the keys' own; given to a role they open nothing here.
 
 A request without a key is `401` with a `WWW-Authenticate: Bearer` challenge, never a redirect to
@@ -550,7 +551,9 @@ be left out. **URL-encode it**: a Persian name or a space must not go raw.
 
 **What is in it**
 
-* the newest version of every file, in each of its formats: a file with a `pdf` and a `docx` gives both. Older versions are not in it;
+* the newest version of every file, in each of its formats: a file with a `pdf` and a `docx` gives both, **also when one of them
+  was last changed in an earlier version than the other** (version 1 in `docx`, version 2 in `pdf`), as over S3. An older version of the same format is not in it;
+* a controlled document of the IMS that is not published yet is not in it, as it is not in the folder's own list;
 * under the folder's own name, with the folders below it as they are: `Statements/2026/01.pdf`. A folder without files is not in it;
 * **only what the key may read.** Where that leaves files out, the ZIP says so - it holds `Statements/_INCOMPLETE.txt` - and so does the answer.
 
@@ -571,7 +574,7 @@ no body: ask it first to know whether the ZIP will be whole.
 | `400` | no `path`; the root; a folder with no file the key may read; more than 5,000 files, or more than 2 GB (`FILEMANAGEMENT_FOLDER_ARCHIVE_MAX_FILES`, `…_MAX_SIZE`) - the `detail` says which: take its subfolders one by one |
 | `403` | by the number: a folder the key does not see |
 | `404` | by the path: no such folder, or one the key does not see - the answer does not tell which |
-| `429` | this key is receiving two already (`FILEMANAGEMENT_FOLDER_ARCHIVE_PER_USER`): send it again when one has ended |
+| `429` | this key is receiving two already (`FILEMANAGEMENT_FOLDER_ARCHIVE_PER_USER`), or the server is sending sixteen (`…_MAX_CONCURRENT`): send it again after the seconds in `Retry-After` |
 
 Every file in it is a download of its own in the downloads log - channel `ARCHIVE`, under the key.
 
@@ -607,7 +610,7 @@ whatever it is when the request is made.
 
 | Release | |
 |---|---|
-| after 2.19.0 | **an API key only**: HTTP Basic is refused on `/api/**`, v1 and v2. Give the client a key **before** the upgrade - nothing else in its requests changes |
+| after 2.19.0 | **an API key only**: HTTP Basic is refused on `/api/**`, v1 and v2. Give the client a key **before** the upgrade - nothing else in its requests changes. One that cannot be changed yet goes on with its password while its account is named in `FILEMANAGEMENT_API_PASSWORD_ACCOUNTS` |
 | after 2.19.0 | **the content search finds more**: words anywhere in the file and in its name, Persian plurals and `ة`/`ۀ`; `nameMatched` and `didYouMean` are new in its answer, and `matchedPages` may be `0`. **A `409` on a delete** now also means the file is kept by a retention rule or a legal hold: do not retry it |
 | after 2.19.0 | **access given to people**: `…/access` on a file and on a folder - new, for a key switched on for it. Nothing else changes |
 | after 2.19.0 | **`public-file=1` asks for a switch on the key** ([A public upload](#a-public-upload)). Every key there was has it, so no client changes; **a key made afterwards needs it ticked**, or its public upload is `403` |

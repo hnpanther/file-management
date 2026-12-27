@@ -150,4 +150,16 @@ class ReportUnitTest {
             return now;
         }
     }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("every channel a download is recorded under has its name for the report (issue 176)")
+    void everyChannelHasAName() throws Exception {
+        java.util.Properties messages = new java.util.Properties();
+        try (var in = java.nio.file.Files.newBufferedReader(java.nio.file.Path.of("src/main/resources/messages.properties"))) {
+            messages.load(in);
+        }
+        for (var channel : com.hnp.filemanagement.file.domain.DownloadChannel.values()) {
+            org.assertj.core.api.Assertions.assertThat(messages.getProperty("fileDownloads.channel." + channel)).as(channel.name()).isNotBlank();
+        }
+    }
 }

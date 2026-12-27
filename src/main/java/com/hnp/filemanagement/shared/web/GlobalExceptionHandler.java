@@ -109,6 +109,10 @@ public class GlobalExceptionHandler {
             detail = e.getMessage();
         }
         Object answer = respond(request, status, detail, e.getClass().getSimpleName());
+        if (e instanceof TooManyArchivesException && answer instanceof ResponseEntity<?> entity) {
+            return ResponseEntity.status(entity.getStatusCode()).headers(entity.getHeaders())
+                    .header(HttpHeaders.RETRY_AFTER, "30").body(entity.getBody());
+        }
         if (e instanceof MetadataFormException refused && answer instanceof ResponseEntity<?> entity
                 && entity.getBody() instanceof ProblemDetail problem) {
             // Field by field, for a client that shows its own form - never the values.

@@ -1,5 +1,8 @@
 package com.hnp.filemanagement.webhook;
 
+import java.util.Arrays;
+import java.net.UnknownHostException;
+import java.net.InetAddress;
 import java.net.URI;
 import java.util.List;
 import java.util.Locale;
@@ -35,6 +38,30 @@ public final class WebhookHosts {
             }
         }
         return false;
+    }
+
+    /**
+     * {@link #allowed}, asked as it is about to be called: a host that only a {@code *.domain} lets through must not lead to
+     * this server itself or to its link's own addresses, where a cloud keeps its metadata (issue 157) - whoever can name a host
+     * in the domain would otherwise reach what listens only there. A host the operators named is theirs to know.
+     */
+    public static boolean maySend(URI uri, List<String> allowedHosts) {
+        if (!allowed(uri, allowedHosts)) {
+            return false;
+        }
+        if (allowed(uri, allowedHosts.stream().filter(entry -> !entry.startsWith("*.")).toList())) {
+            return true;
+        }
+        try {
+            return Arrays.stream(InetAddress.getAllByName(uri.getHost())).noneMatch(WebhookHosts::inside);
+        } catch (UnknownHostException e) {
+            return true; // the call says so itself
+        }
+    }
+
+    /** This server's own addresses, and those of its link - where a cloud keeps what a machine may know of itself. */
+    static boolean inside(InetAddress address) {
+        return address.isLoopbackAddress() || address.isAnyLocalAddress() || address.isLinkLocalAddress() || address.isMulticastAddress();
     }
 
     private static boolean matches(String entry, String host, int port) {

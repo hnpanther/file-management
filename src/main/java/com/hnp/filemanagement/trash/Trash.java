@@ -231,6 +231,8 @@ public class Trash {
         folderAccessService.requireMovableTree(folder);
         folderAccessService.requireWriteAccess(folderAccessService.accessFor(principalId), parent);
 
+        // Before anything is counted or recorded: an upload into it is there by now, or is refused.
+        folderRepository.lockSubtree(folder.getPath());
         long files = fileInfoRepository.countBySubtree(folder.getPath());
         long folders = folderRepository.countSubtree(folder.getPath());
         if (!withEverything) {
@@ -246,6 +248,8 @@ public class Trash {
         }
         if (files > 0) {
             fileLockService.requireSubtreeUnlocked(folder.getPath(), principalId);
+            // What the deleter has checked out themself, or a lock that ran out: nothing in the bin is checked out.
+            fileLockService.clearUnderOnBin(folder.getPath());
         }
         retention.requireTreeDeletable(folderId, folder.getPath());
         long bytes = fileDetailsRepository.sumSizeUnder(folder.getPath());

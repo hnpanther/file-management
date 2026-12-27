@@ -93,4 +93,27 @@ class WebhookSenderTest {
         return new WebhookDeliveryRepository.ToSend(1, 1, UUID.randomUUID(), "FILE_CREATED", "{\"Records\":[]}", 1,
                 Instant.now());
     }
+
+    @Test
+    @DisplayName("an answer without an end: its beginning is read and the line dropped, and a 200 is delivered all the same (issue 157)")
+    void anEndlessAnswer() throws Exception {
+        try (ServerSocket server = new ServerSocket(0, 10, InetAddress.getLoopbackAddress())) {
+            Thread.ofVirtual().start(() -> {
+                try (Socket socket = server.accept()) {
+                    socket.getInputStream().read(new byte[8192]);
+                    OutputStream out = socket.getOutputStream();
+                    out.write("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n".getBytes(StandardCharsets.UTF_8));
+                    byte[] block = new byte[64 * 1024];
+                    while (true) {
+                        out.write(block);
+                    }
+                } catch (Exception ignored) {
+                    // the line was dropped, as it should be
+                }
+            });
+            WebhookSender.Outcome outcome = org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(20),
+                    () -> new WebhookSender(PROPERTIES).send(target(server), delivery(), Instant.now()));
+            assertThat(outcome.delivered()).isTrue();
+        }
+    }
 }

@@ -185,9 +185,8 @@ public class ObjectStoreService {
 
         // Names are unique per folder, so an existing file of this name here is this file's
         // next version; anywhere else it is simply another file.
-        FileInfo existing = fileInfoRepository
-                .findByFolderIdAndFileNameWithDetails(folder.getId(), parsed.fileName())
-                .orElse(null);
+        FileInfo existing = fileService.holdNamed(folder.getId(), parsed.fileName())
+                .filter(file -> file.getFileName().equalsIgnoreCase(parsed.fileName())).orElse(null);
 
         if (existing == null) {
             fileService.createNewFile(newFileRequest(folder, parsed, body), principalId, FileService.PRIVATE);

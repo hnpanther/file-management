@@ -10,6 +10,7 @@ public interface ImsFormTemplateVersionRepository extends JpaRepository<ImsFormT
     Optional<ImsFormTemplateVersion> findByExternalId(String externalId);
     List<ImsFormTemplateVersion> findByTemplateIdOrderByVersionNumberDesc(int templateId);
     Optional<ImsFormTemplateVersion> findFirstByTemplateIdAndStatusOrderByVersionNumberDesc(int templateId, String status);
+    List<ImsFormTemplateVersion> findByStatusAndTemplateIdInOrderByVersionNumberAsc(String status, java.util.Collection<Integer> templateIds);
     boolean existsByDocxFileInfoId(int fileInfoId);
     boolean existsByDocxFileDetailsId(int fileDetailsId);
 }

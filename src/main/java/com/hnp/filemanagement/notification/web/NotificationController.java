@@ -73,7 +73,7 @@ public class NotificationController {
                            @PathVariable("externalId") String externalId) {
         globalGeneralLogging.detail("mark notification read externalId=" + externalId);
         String redirect = notificationService.markRead(externalId, principal.getId());
-        if (redirect != null && redirect.startsWith("/") && !redirect.startsWith("//")) {
+        if (redirect != null && redirect.startsWith("/") && !redirect.startsWith("//") && !redirect.startsWith("/\\")) {
             return "redirect:" + redirect;
         }
         return "redirect:/notifications";

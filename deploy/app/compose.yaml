@@ -27,6 +27,7 @@ services:
       FILEMANAGEMENT_DB_URL: ${FILEMANAGEMENT_DB_URL:?set FILEMANAGEMENT_DB_URL in .env}
       FILEMANAGEMENT_DB_USERNAME: ${FILEMANAGEMENT_DB_USERNAME:-file_management}
       FILEMANAGEMENT_DB_PASSWORD: ${FILEMANAGEMENT_DB_PASSWORD:?set FILEMANAGEMENT_DB_PASSWORD in .env}
+      FILEMANAGEMENT_S3_SECRET_ENCRYPTION_KEY: ${FILEMANAGEMENT_S3_SECRET_ENCRYPTION_KEY:?make one with "openssl rand -base64 32" and set it in .env}
       FILEMANAGEMENT_BASE_DIR: /opt/file-management/files/
       FILEMANAGEMENT_LOG_PATH: /opt/file-management/logs
       FILEMANAGEMENT_UPLOAD_TEMP_DIR: /opt/file-management/upload-tmp
@@ -39,6 +40,11 @@ services:
       - ${FILES_DIR:-./data/files}:/opt/file-management/files
       - ${LOGS_DIR:-./data/logs}:/opt/file-management/logs
       - ${UPLOAD_TEMP_DIR:-./data/upload-tmp}:/opt/file-management/upload-tmp
+    # Nothing in the container needs a right of root's: it runs as uid 1001 and listens above port 1024.
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:$${FILEMANAGEMENT_PORT:-8122}/actuator/health/readiness | grep -q UP"]
       interval: 15s

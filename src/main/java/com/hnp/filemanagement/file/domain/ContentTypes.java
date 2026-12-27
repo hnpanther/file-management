@@ -62,7 +62,16 @@ public final class ContentTypes {
      * custom or otherwise: an attachment disposition and {@code nosniff} blunt the risk, but a
      * catalogue that simply does not contain them needs no blunting.
      */
-    private static final Set<String> BROWSER_ACTIVE = Set.of("html", "htm", "xhtml", "shtml", "svg", "xml", "xsl", "xslt", "js", "mjs");
+    private static final Set<String> BROWSER_ACTIVE = Set.of("html", "htm", "xhtml", "shtml", "svg", "xml", "xsl", "xslt", "js", "mjs",
+            "svgz", "mht", "mhtml", "hta");
+
+    /** Whether a browser would run something served as this type, whatever its extension says (issue 156). */
+    public static boolean isBrowserActiveType(String mediaType) {
+        String type = mediaType.toLowerCase(Locale.ROOT);
+        return type.equals("text/html") || type.equals("text/xml") || type.equals("application/xml") || type.endsWith("+xml")
+                || type.contains("javascript") || type.contains("ecmascript") || type.equals("multipart/related")
+                || type.equals("message/rfc822") || type.equals("application/hta") || type.equals("text/xsl");
+    }
 
     /**
      * One kind: what it is served as, whether a browser may render it inline, how its bytes are

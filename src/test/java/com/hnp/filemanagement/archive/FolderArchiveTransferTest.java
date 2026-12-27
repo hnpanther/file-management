@@ -131,6 +131,7 @@ class FolderArchiveTransferTest extends DatabaseSupport {
         eventually(() -> pool.getHikariPoolMXBean().getActiveConnections() == 0, "no connection in use while the ZIPs are being received");
         HttpResponse<InputStream> third = ask();
         assertThat(third.statusCode()).isEqualTo(429);
+        assertThat(third.headers().firstValue("Retry-After")).isPresent();
         assertThat(new String(third.body().readAllBytes())).contains("2 folder exports already");
 
         assertThat(first.body().readAllBytes().length).as("whole, once it is read").isGreaterThan(BYTES);

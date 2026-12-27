@@ -178,4 +178,37 @@ class DocxTemplateEngineTest {
         }
         return baos.toByteArray();
     }
+
+    @Test
+    @DisplayName("refused: macros, the same part twice, a part Word would fetch from elsewhere - a link to click is not one (issue 159)")
+    void refusesWhatWordWouldRunOrFetch() throws Exception {
+        byte[] plain = engine.createSimpleRtlDocx("متن", "v1", Map.of(), null, null);
+        assertThatThrownBy(() -> engine.extractPlaceholders(with(plain, "word/vbaProject.bin", "x")))
+                .isInstanceOfSatisfying(InvalidDataException.class, e -> assertThat(e.getMessageCode()).contains("ims.template.error.macros"));
+        assertThatThrownBy(() -> engine.extractPlaceholders(with(plain, "WORD/document.xml", "<x/>"))).isInstanceOf(InvalidDataException.class);
+        String relationships = """
+                <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1"
+                Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/%s" Target="%s" TargetMode="External"/></Relationships>""";
+        byte[] attached = with(plain, "word/_rels/settings.xml.rels", relationships.formatted("attachedTemplate", "file://10.0.0.1/share/t.dotm"));
+        assertThatThrownBy(() -> engine.extractPlaceholders(attached))
+                .isInstanceOfSatisfying(InvalidDataException.class, e -> assertThat(e.getMessageCode()).contains("ims.template.error.outsidePart"));
+        engine.extractPlaceholders(with(plain, "word/_rels/footnotes.xml.rels", relationships.formatted("hyperlink", "https://example.ir/")));
+    }
+
+    /** The archive with one more part at its end. */
+    private static byte[] with(byte[] docx, String name, String content) throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (java.util.zip.ZipInputStream in = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(docx));
+             ZipOutputStream zip = new ZipOutputStream(out)) {
+            for (ZipEntry entry = in.getNextEntry(); entry != null; entry = in.getNextEntry()) {
+                zip.putNextEntry(new ZipEntry(entry.getName()));
+                in.transferTo(zip);
+                zip.closeEntry();
+            }
+            zip.putNextEntry(new ZipEntry(name));
+            zip.write(content.getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+        }
+        return out.toByteArray();
+    }
 }

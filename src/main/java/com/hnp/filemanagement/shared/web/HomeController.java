@@ -39,6 +39,12 @@ public class HomeController {
         return canBrowseAllFiles ? "redirect:/files/file-info" : "redirect:/files/public-files";
     }
 
+    /** An old link or bookmark: signing out is a form's {@code POST} (issue 161), and this page has one. */
+    @GetMapping("logout")
+    public String logoutLink() {
+        return "redirect:/";
+    }
+
     private static boolean holds(UserDetailsImpl userDetails, PermissionEnum permission) {
         return userDetails.getPermissions() != null && userDetails.getPermissions().stream()
                 .anyMatch(held -> held == PermissionEnum.ADMIN || held == permission);

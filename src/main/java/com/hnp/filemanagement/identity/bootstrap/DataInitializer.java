@@ -273,6 +273,8 @@ public class DataInitializer {
         admin.setEnabled(1);
         admin.setState(0);
         admin.setLoginType(0);
+        // The password was in a file or a log until now (issue 161).
+        admin.setMustChangePassword(true);
         admin.getRoles().add(adminRole);
 
         userRepository.save(admin);

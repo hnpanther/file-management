@@ -101,12 +101,11 @@
                         <span th:text="#{nav.account.changePassword}">تغییر رمز عبور</span>
                     </a>
                     <div class="my-1 h-px bg-ink-100"></div>
-                    <a th:href="@{/logout}"
-                       class="flex items-center gap-2.5 rounded-[var(--radius-control)] px-2.5 py-2
-                              text-sm text-red-600 hover:bg-red-50">
+                    <form th:action="@{/logout}" method="post"><button type="submit"
+                       class="flex items-center gap-2.5 rounded-[var(--radius-control)] px-2.5 py-2 text-sm text-red-600 hover:bg-red-50 w-full text-start">
                         <i class="bi bi-box-arrow-right" aria-hidden="true"></i>
                         <span th:text="#{nav.account.logout}">خروج از سامانه</span>
-                    </a>
+                    </button></form>
                 </div>
             </div>
 
@@ -376,10 +375,11 @@
             </section>
 
             <div sec:authorize="isAuthenticated()" class="mt-auto border-t border-ink-100 pt-3">
-                <a th:href="@{/logout}" class="app-nav-link text-ink-500 hover:bg-red-50 hover:text-red-600">
+                <form th:action="@{/logout}" method="post"><button type="submit"
+                       class="app-nav-link text-ink-500 hover:bg-red-50 hover:text-red-600 w-full text-start">
                     <i class="bi bi-box-arrow-right app-nav-icon" aria-hidden="true"></i>
                     <span th:text="#{nav.account.logout}">خروج از سامانه</span>
-                </a>
+                </button></form>
             </div>
         </nav>
     </aside>

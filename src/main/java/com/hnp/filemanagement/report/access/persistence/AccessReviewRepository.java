@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.report.access.persistence;
 
+import org.springframework.data.domain.Limit;
 import com.hnp.filemanagement.report.access.domain.AccessReview;
 import com.hnp.filemanagement.report.access.domain.AccessReviewSubjectKind;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -34,5 +35,5 @@ public interface AccessReviewRepository extends JpaRepository<AccessReview, Inte
             JOIN FETCH r.reviewedBy
             ORDER BY r.reviewedAt DESC, r.id DESC
             """)
-    List<AccessReview> findAllRecent();
+    List<AccessReview> findRecent(Limit limit);
 }

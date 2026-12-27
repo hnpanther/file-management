@@ -2,8 +2,13 @@ package com.hnp.filemanagement.storage;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.stereotype.Service;
 
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
@@ -35,9 +40,17 @@ public class StorageWriteJournal {
 
     /** Notes that this key is about to be written, and returns the note's id. */
     public Integer begin(String storageKey) {
-        return connections.jdbc().queryForObject(
-                "INSERT INTO file_storage_write (storage_key, created_at) VALUES (?, ?) RETURNING id", Integer.class,
-                storageKey, Timestamp.from(Instant.now(clock)));
+        try (Connection connection = connections.open(); PreparedStatement insert = connection.prepareStatement(
+                "INSERT INTO file_storage_write (storage_key, created_at) VALUES (?, ?) RETURNING id")) {
+            insert.setString(1, storageKey);
+            insert.setTimestamp(2, Timestamp.from(Instant.now(clock)));
+            try (ResultSet row = insert.executeQuery()) {
+                row.next();
+                return row.getInt(1);
+            }
+        } catch (SQLException e) {
+            throw new DataAccessResourceFailureException("could not note the write of key=" + storageKey, e);
+        }
     }
 
     /**
@@ -49,9 +62,11 @@ public class StorageWriteJournal {
      * finds a key a revision claims and lets it be.
      */
     public void finish(Integer id) {
-        try {
-            connections.jdbc().update("DELETE FROM file_storage_write WHERE id = ?", id);
-        } catch (RuntimeException e) {
+        try (Connection connection = connections.open();
+             PreparedStatement delete = connection.prepareStatement("DELETE FROM file_storage_write WHERE id = ?")) {
+            delete.setInt(1, id);
+            delete.executeUpdate();
+        } catch (SQLException | RuntimeException e) {
             logger.warn("could not clear storage write journal entry id={}; the sweeper will", id, e);
         }
     }

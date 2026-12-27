@@ -192,7 +192,10 @@ public class S3Controller {
                 .eTag(eTagOf(revision.getChecksumSha256()))
                 .lastModified(revision.getCreatedAt())
                 .header("x-amz-version-id", revision.getExternalId())
-                .header("Accept-Ranges", "bytes");
+                .header("Accept-Ranges", "bytes")
+                // On the origin of the pages: a presigned link opened in a browser is saved, never run (issue 156).
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment")
+                .header("Content-Security-Policy", "default-src 'none'; sandbox");
         S3Metadata.answer(answer, revision.getMetadata());
         return answer.body(download.getResource());
     }

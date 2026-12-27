@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.storage;
 
+import com.hnp.filemanagement.shared.exception.DuplicateResourceException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -7,6 +8,8 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.io.InputStream;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Writing bytes so that they cannot outlive the row that names them (roadmap 2.3,
@@ -42,9 +45,23 @@ public class StorageWriter {
     private final BlobStore blobStore;
     private final StorageWriteJournal journal;
 
+    /**
+     * The keys being written now, from before their note until their transaction ends. The application runs as one
+     * process, so a note whose key is not here belongs to a write that is over.
+     */
+    private final Set<String> underWay = ConcurrentHashMap.newKeySet();
+
     public StorageWriter(BlobStore blobStore, StorageWriteJournal journal) {
         this.blobStore = blobStore;
         this.journal = journal;
+    }
+
+    /**
+     * Whether a write of this key has not ended, however long ago it began: the sweeper leaves it alone. A file of
+     * gigabytes to a slow store takes longer than any age that says "abandoned" (issue 164).
+     */
+    boolean isUnderWay(String storageKey) {
+        return underWay.contains(storageKey);
     }
 
     /**
@@ -54,26 +71,39 @@ public class StorageWriter {
      */
     public StoredBlob write(String storageKey, InputStream data) {
         StorageKey key = StorageKey.of(storageKey);
-        Integer note = journal.begin(storageKey);
-
-        StoredBlob blob;
+        boolean mine = underWay.add(storageKey);
+        boolean endsWithTransaction = false;
         try {
-            blob = blobStore.put(key, data);
-        } catch (RuntimeException e) {
-            // Nothing of ours is on disk to remove: a failed write cleans up after itself, and a
-            // refused one - a key already taken - never touched what was already there. Deleting
-            // the key here is exactly the bug to avoid; it would be someone else's file.
-            journal.finish(note);
-            throw e;
-        }
+            Integer note = journal.begin(storageKey);
+            StoredBlob blob;
+            try {
+                blob = blobStore.put(key, data);
+            } catch (DuplicateResourceException e) {
+                // The key was taken: what is there is not ours. Deleting it here, or leaving a note for the sweeper to
+                // delete it by, is exactly the bug to avoid; it would be someone else's file.
+                journal.finish(note);
+                throw e;
+            } catch (RuntimeException e) {
+                // A failed write cleans up after itself where it can. Where it cannot - an object store that finished
+                // and whose answer never came - nobody knows what is at the key: the note stays, and the sweeper
+                // removes what no revision claims (issue 165).
+                logger.warn("the write of key={} failed; its note id={} is left for the sweeper", key, note);
+                throw e;
+            }
 
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new UndoOnRollback(key, note));
-        } else {
-            // No transaction to wait for, so the write is already as final as it will get.
-            journal.finish(note);
+            if (TransactionSynchronizationManager.isSynchronizationActive()) {
+                TransactionSynchronizationManager.registerSynchronization(new UndoOnRollback(key, note));
+                endsWithTransaction = true;
+            } else {
+                // No transaction to wait for, so the write is already as final as it will get.
+                journal.finish(note);
+            }
+            return blob;
+        } finally {
+            if (mine && !endsWithTransaction) {
+                underWay.remove(storageKey);
+            }
         }
-        return blob;
     }
 
     /** Removes what was written if the transaction that wrote it did not commit. */
@@ -89,6 +119,14 @@ public class StorageWriter {
 
         @Override
         public void afterCompletion(int status) {
+            try {
+                settle(status);
+            } finally {
+                underWay.remove(key.value());
+            }
+        }
+
+        private void settle(int status) {
             if (status == STATUS_UNKNOWN) {
                 // A heuristic outcome: nobody knows whether the row is there. Leaving both the
                 // bytes and the note is the only safe answer - the sweeper asks the database.

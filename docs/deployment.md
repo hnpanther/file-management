@@ -2,7 +2,7 @@
 
 The application is a single executable JAR. Everything below is about making it start with the
 machine, restart when it dies, write its logs somewhere a person can find them, and keep its two
-halves of state — the MySQL rows and the files on disk — backed up as the pair they are.
+halves of state — the PostgreSQL rows and the files on disk — backed up as the pair they are.
 
 For how the application is built, see [arch.md](arch.md); for the commands and the working
 agreement, [AGENTS.md](../AGENTS.md).
@@ -13,11 +13,11 @@ agreement, [AGENTS.md](../AGENTS.md).
 
 | | |
 |---|---|
-| Java | **21 or later** (`<java.version>21</java.version>`). A JRE is enough to run; the JDK is only needed to build |
-| MySQL | 8.0 or later. Verified on 8.0.36 (the version `compose.yaml` and the test containers use) and 8.4 |
+| Java | **25** (`<java.version>` in `pom.xml`). A JRE is enough to run; the JDK is only needed to build |
+| PostgreSQL | 17 or 18, with ICU ([creating the database](#creating-the-database-and-its-account)) |
 | Artifact | `target/file-management.jar` — `<finalName>` is the artifact id, so the name has no version in it and the service definition does not change every release |
 | Listens on | `8122` by default (`FILEMANAGEMENT_PORT`) |
-| Profile | `prod`, which is the shipped default and is what enables the first-run seeding |
+| Profile | **`prod`, set by you** (`SPRING_PROFILES_ACTIVE=prod`): the jar ships with `local` ([the settings](#the-settings-that-must-not-stay-as-they-ship)) |
 
 **Build on a machine with network access and deploy the JAR.** The target host needs neither Maven
 nor a route to a repository mirror, and should not have one.
@@ -53,12 +53,19 @@ this order, each one overriding the one before:
 | Where | Notes |
 |---|---|
 | `application.properties` inside the jar | the shipped defaults |
-| `./config/application.properties` | a `config/` directory next to the jar — the conventional place |
 | `./application.properties` | directly beside the jar |
+| `./config/application.properties` | a `config/` directory next to the jar — the conventional place |
 | `./config/*/application.properties` | any subdirectory of `config/`, for splitting settings across files |
 | `--spring.config.additional-location=file:D:/somewhere/` | anywhere else, given on the command line |
-| environment variables | `FILEMANAGEMENT_*` as documented; or any property name in relaxed form, e.g. `SPRING_DATASOURCE_URL` |
+| environment variables that are a **property's own name**, in capitals with `_` | `SPRING_DATASOURCE_URL`, `FILEMANAGEMENT_BASE_DIR` |
 | `--property=value` on the command line | highest |
+
+> **A `FILEMANAGEMENT_*` variable does not always win over a file.** The packaged file reads it
+> (`spring.datasource.password=${FILEMANAGEMENT_DB_PASSWORD:…}`), so a file beside the jar that gives that property a value
+> replaces the line, and the variable is then read by nobody - **without a word in the log**. This holds wherever the two names differ:
+> the database (`FILEMANAGEMENT_DB_*`), the port, the encryption key and the store (`FILEMANAGEMENT_S3_*`), the upload sizes and directory,
+> Active Directory, Tika, the metrics token. Where the variable is the property's own name (`FILEMANAGEMENT_BASE_DIR`,
+> `FILEMANAGEMENT_LOG_PATH`, `FILEMANAGEMENT_API_PASSWORD_ACCOUNTS`) the variable wins. So: **each setting in one place only.**
 
 Three things to know before relying on a file:
 
@@ -74,25 +81,39 @@ Three things to know before relying on a file:
 
 So a Windows installation can be laid out as `D:\MyApp\file-management\config\application.properties`
 holding the database URL, the directories and the port, with the password alone in an `<env>`
-entry — or everything in `<env>`. Either is fine; do not do both for the same key and then wonder
-which won (the environment does).
+entry — or everything in `<env>`. Either is fine; do not do both for the same key (above: which one wins
+depends on the key).
 
 ### The settings that must not stay as they ship
 
-Do this **before** the first start.
+Do this **before** the first start. Every setting has two names, and either will do: the environment variable (the
+service's `<env>`, `/etc/file-management.env`, `deploy/app/.env`) or the property, in the `config/application.properties`
+beside the jar. **Set each in one place**: given in both, [which one counts depends on the setting](#configuring-it-from-outside-the-jar).
+
+**1. Without these a server is wrong or open.** The first four are asked of every production server; the fifth of one that an
+older integration calls.
+
+| Variable | Property | What to give it |
+|---|---|---|
+| **`SPRING_PROFILES_ACTIVE`** | `spring.profiles.active` | `prod`. The jar ships with `local`, on which the public development key is accepted and the start does not check the folders' paths. The Docker image sets it |
+| **`FILEMANAGEMENT_DB_URL`**, `FILEMANAGEMENT_DB_USERNAME` | `spring.datasource.url`, `.username` | `jdbc:postgresql://HOST:5432/file_management?sslmode=disable` (`sslmode=require` over a network) and the account that owns the database |
+| **`FILEMANAGEMENT_DB_PASSWORD`** | `spring.datasource.password` | that account's password. The default is published in this repository; the start warns while it is used |
+| **`FILEMANAGEMENT_S3_SECRET_ENCRYPTION_KEY`** | `filemanagement.s3-api.secret-encryption-key` | [a random key](#making-the-random-values), made once. It encrypts every secret kept in the database: S3 keys, webhooks' secrets, the one-time code's sender. **On `prod` the application does not start with the development key** |
+| `FILEMANAGEMENT_API_PASSWORD_ACCOUNTS` | `filemanagement.api.password-accounts` | *empty*, or the account an integration such as Oracle APEX still signs in with, until it has an API key ([the upgrade](#upgrading-from-2190-to-the-next-release--the-api-takes-a-key-only)) |
+
+**2. Where things are kept, and how much is taken** - each has a default that starts, and none is right for a server:
 
 | Variable | Default | Why it matters |
 |---|---|---|
-| `FILEMANAGEMENT_DB_PASSWORD` | `file_management` | A password published in this repository |
-| `FILEMANAGEMENT_BASE_DIR` | `./TempFiles/files/main/` | Where every uploaded file is written. The default is inside the working tree, **and `TempFiles/` is in `.gitignore`** — so on a real host the data lands in a directory the repository deliberately ignores ([issue 45](issues.md#45-the-prod-profile-writes-into-the-working-tree--s3)) |
-| `FILEMANAGEMENT_LOG_PATH` | `./logs` | Same problem: relative to the working directory |
-| `FILEMANAGEMENT_STORAGE_BACKEND` | `filesystem` | Where the bytes are: `filesystem` (under `FILEMANAGEMENT_BASE_DIR`) or `s3` (an object store, with `FILEMANAGEMENT_S3_ENDPOINT`, `_BUCKET`, `_ACCESS_KEY`, `_SECRET_KEY`). **Switching an installation that already has files needs the copy first** ([2.5.1 → 2.6.0](#upgrading-from-251-to-260--an-object-store-as-the-backend-if-chosen)) |
-| `FILEMANAGEMENT_TIME_ZONE` | `Asia/Tehran` | The zone the pages show times in and the day an API key expires on is read in (2.2.0). Leave it unless the people using the system are elsewhere; the database stores instants and the server's own zone is never used for either. An unknown zone stops the start |
-| **`FILEMANAGEMENT_UPLOAD_MAX_FILE_SIZE`** | `20MB` | **Set it: `1GB`.** The largest file the server takes; everything above it is a 413. The proxy in front must allow as much ([Large uploads](#large-uploads)) |
-| **`FILEMANAGEMENT_UPLOAD_MAX_REQUEST_SIZE`** | `21MB` | **Set it: `1025MB`** - a little above the file cap, for the form's other fields |
-| **`FILEMANAGEMENT_UPLOAD_TEMP_DIR`** | `./TempFiles/upload_temp/`, below the working directory | **Set it: `D:\MyApp\file-management\upload-tmp`.** Every upload is written here while it arrives; it needs room for all the uploads in flight at once - ten 1 GB uploads, 10 GB. Created at the start if missing |
-| `FILEMANAGEMENT_UPLOAD_TEMP_MIN_FREE` | `500MB` | What uploads leave free on that disk: an upload that would take it is refused with "try again later" ([Large uploads](#large-uploads)). Raise it when the system or the database shares the disk |
-| `FILEMANAGEMENT_BOOTSTRAP_ADMIN_PASSWORD` (`filemanagement.bootstrap.admin-password`) | *(empty)* | The `Admin` account's password, used once: on the first start against an empty database, when `DataInitializer` creates the account. With nothing set it generates a random password and prints it **once**, at WARN, to the console and to `app_log.log` under `FILEMANAGEMENT_LOG_PATH` - see [finding it](#4-confirm-it-is-actually-up) below. Miss that line and the account is unusable. Changing the variable later changes nothing: the account exists |
+| `FILEMANAGEMENT_BASE_DIR` (`filemanagement.base-dir`) | `./TempFiles/files/main/` | Where every uploaded file is written. The default is inside the working tree, **and `TempFiles/` is in `.gitignore`** — so on a real host the data lands in a directory the repository deliberately ignores ([issue 45](issues.md#45-the-prod-profile-writes-into-the-working-tree--s3)) |
+| `FILEMANAGEMENT_LOG_PATH` (`filemanagement.log.path`) | `./logs` | Same problem: relative to the working directory |
+| `FILEMANAGEMENT_STORAGE_BACKEND` (`filemanagement.storage.backend`) | `filesystem` | Where the bytes are: `filesystem` (under `FILEMANAGEMENT_BASE_DIR`) or `s3` (an object store, with `FILEMANAGEMENT_S3_ENDPOINT`, `_BUCKET`, `_ACCESS_KEY`, `_SECRET_KEY`). **Switching an installation that already has files needs the copy first** ([2.5.1 → 2.6.0](#upgrading-from-251-to-260--an-object-store-as-the-backend-if-chosen)) |
+| `FILEMANAGEMENT_TIME_ZONE` (`filemanagement.time-zone`) | `Asia/Tehran` | The zone the pages show times in and the day an API key expires on is read in (2.2.0). Leave it unless the people using the system are elsewhere; the database stores instants and the server's own zone is never used for either. An unknown zone stops the start |
+| **`FILEMANAGEMENT_UPLOAD_MAX_FILE_SIZE`** (`spring.servlet.multipart.max-file-size`) | `20MB` | **Set it: `1GB`.** The largest file the server takes; everything above it is a 413. The proxy in front must allow as much ([Large uploads](#large-uploads)) |
+| **`FILEMANAGEMENT_UPLOAD_MAX_REQUEST_SIZE`** (`spring.servlet.multipart.max-request-size` and `server.tomcat.max-swallow-size`) | `21MB` | **Set it: `1025MB`** - a little above the file cap, for the form's other fields |
+| **`FILEMANAGEMENT_UPLOAD_TEMP_DIR`** (`spring.servlet.multipart.location`) | `./TempFiles/upload_temp/`, below the working directory | **Set it: `D:\MyApp\file-management\upload-tmp`.** Every upload is written here while it arrives; it needs room for all the uploads in flight at once - ten 1 GB uploads, 10 GB. Created at the start if missing |
+| `FILEMANAGEMENT_UPLOAD_TEMP_MIN_FREE` (`filemanagement.upload.temp-min-free`) | `500MB` | What uploads leave free on that disk: an upload that would take it is refused with "try again later" ([Large uploads](#large-uploads)). Raise it when the system or the database shares the disk |
+| `FILEMANAGEMENT_BOOTSTRAP_ADMIN_PASSWORD` (`filemanagement.bootstrap.admin-password`) | *(empty)* | The `Admin` account's password, used once: on the first start against an empty database, when `DataInitializer` creates the account. With nothing set it generates a random password and prints it **once**, at WARN, to the console and to `app_log.log` under `FILEMANAGEMENT_LOG_PATH` - see [finding it](#4-confirm-it-is-actually-up) below. Miss that line and the account is unusable. The first sign-in asks for a new password, and changing the variable later changes nothing: the account exists |
 
 > **`FILEMANAGEMENT_BASE_DIR` with or without a trailing separator - both work, since 1.1.0.**
 > The storage service used to concatenate strings (`baseDir + address + "/" + …`), so
@@ -105,17 +126,87 @@ Do this **before** the first start.
 > check ([issue 16](issues.md#16-no-path-containment-check-at-the-storage-boundary--s2)) is a
 > separate matter and still Phase 2.
 
-Generate the admin password rather than inventing one:
+**3. Only if the site uses it** - everything else can stay as it ships:
+
+| For | Variables |
+|---|---|
+| An object store instead of a directory | `FILEMANAGEMENT_STORAGE_BACKEND=s3`, `FILEMANAGEMENT_S3_ENDPOINT`, `_BUCKET`, `_ACCESS_KEY`, `_SECRET_KEY` (these two are the store's, and not the encryption key above) |
+| Active Directory | `FILEMANAGEMENT_AD_ENABLED=true`, `_AD_DOMAIN`, `_AD_URL` (`ldaps://…`), `_AD_TRUSTSTORE`, `_AD_TRUSTSTORE_PASSWORD` ([below](#active-directory-behind-a-load-balancer-with-self-signed-certificates)) |
+| Reading files' contents and scans | `FILEMANAGEMENT_TIKA_TEXT_URL`, `FILEMANAGEMENT_TIKA_OCR_URL`; without Tika, `FILEMANAGEMENT_CONTENT_EXTRACTION_ENABLED=false` |
+| Webhooks | `FILEMANAGEMENT_WEBHOOKS_ALLOWED_HOSTS`: the hosts that may be called, by name (ships as `*.hnp.local`); nobody uses them: `FILEMANAGEMENT_WEBHOOKS_ENABLED=false` |
+| The network drive | `FILEMANAGEMENT_WEBDAV_REQUIRE_HTTPS=true` where the site has https - it signs in with a password; not used: `FILEMANAGEMENT_WEBDAV_ENABLED=false` |
+| Prometheus | `FILEMANAGEMENT_METRICS_TOKEN`: a random value; empty, nobody reads the metrics |
+| Watching the backup | `FILEMANAGEMENT_MONITORING_BACKUP_DIRECTORY` |
+| A proxy that is neither on this host nor on a private address | `SERVER_TOMCAT_REMOTEIP_INTERNALPROXIES`: a regular expression of its address. Without it the application takes every visitor for the proxy, and https for http |
+
+**The same in one file**, for whoever prefers it to the environment - `config/application.properties` beside the jar, readable by the
+service's account alone. **Take the same settings out of the environment** (`<env>`, `/etc/file-management.env`):
+
+```properties
+spring.profiles.active=prod
+spring.datasource.url=jdbc:postgresql://localhost:5432/file_management?sslmode=disable
+spring.datasource.username=file_management
+spring.datasource.password=<the database password>
+filemanagement.s3-api.secret-encryption-key=<the 44 characters>
+filemanagement.base-dir=D:/MyApp/file-management/files/
+filemanagement.log.path=D:/MyApp/file-management/ProdLog
+spring.servlet.multipart.location=D:/MyApp/file-management/upload-tmp
+spring.servlet.multipart.max-file-size=1GB
+spring.servlet.multipart.max-request-size=1025MB
+server.tomcat.max-swallow-size=1025MB
+# Only while an integration still signs in to /api with a password:
+filemanagement.api.password-accounts=
+```
+
+(Forward slashes: in a `.properties` file a backslash is an escape and `D:\MyApp` is not that path.)
+
+Every variable and its default is in `application.properties` inside the jar, with a comment; the Docker stack's are in
+`deploy/app/.env.example`.
+
+### Making the random values
+
+**The encryption key** (`FILEMANAGEMENT_S3_SECRET_ENCRYPTION_KEY`) is exactly 32 random bytes in base64: 44 characters, ending in `=`.
 
 ```bash
-# Linux
+# Linux, or Git Bash on Windows
+openssl rand -base64 32
+```
+
+```powershell
+# Windows PowerShell - nothing to install
+$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b)
+```
+
+**A password, or the metrics token**: the same with 24 bytes.
+
+```bash
 openssl rand -base64 24
 ```
 
 ```powershell
-# Windows
-[Convert]::ToBase64String((1..24 | ForEach-Object { Get-Random -Max 256 }))
+$b = New-Object byte[] 24; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b)
 ```
+
+(`Get-Random`, which this page used to show, is not made for secrets.) Then set it - an example of each:
+
+```ini
+# /etc/file-management.env (Linux) and deploy/app/.env (Docker): the value as it is, no quotes
+FILEMANAGEMENT_S3_SECRET_ENCRYPTION_KEY=<the 44 characters>
+```
+
+```xml
+<!-- FileManagement.xml (Windows service) -->
+<env name="FILEMANAGEMENT_S3_SECRET_ENCRYPTION_KEY" value="<the 44 characters>"/>
+```
+
+```properties
+# config/application.properties beside the jar, on either
+filemanagement.s3-api.secret-encryption-key=<the 44 characters>
+```
+
+Make the key **once for the installation**, not per server start or per upgrade; keep a copy in a password manager, **apart
+from the database's backups**: whoever has both can read the secrets, and whoever has the backup without it cannot use them.
+To change it, see [the S3 keys' master key](#the-s3-keys-master-key-290).
 
 ### The directories the service owns
 
@@ -249,6 +340,9 @@ nothing to set.
 `filemanagement.folder-access.enabled` decides whether folder-level access control is enforced
 (roadmap [Phase 6](roadmap.md#phase-6--two-tier-authorization-endpoint-permissions-and-folder-access)).
 
+It ships **on** (`FILEMANAGEMENT_FOLDER_ACCESS_ENABLED`, `true`); the samples below switch it off for a first installation. **`false` lets
+everybody who may read files read all of them**: never bring it with a copied sample to a server that runs with it on.
+
 **Turn it on only after the grants exist.** With it on and no `role_folder` rows, every
 non-administrator sees an empty tree and an empty file list — the model fails closed, which is
 correct and also indistinguishable from "the application is broken" if you were not expecting it.
@@ -269,7 +363,7 @@ A dedicated unprivileged account. The service never needs root: it binds 8122, n
 
 ```bash
 sudo useradd --system --home /opt/file-management --shell /usr/sbin/nologin filemgmt
-sudo mkdir -p /opt/file-management/{files,logs}
+sudo mkdir -p /opt/file-management/{files,logs,upload-tmp}
 sudo cp file-management.jar /opt/file-management/app.jar
 sudo chown -R filemgmt:filemgmt /opt/file-management
 sudo chmod 750 /opt/file-management
@@ -286,11 +380,13 @@ sudo nano /etc/file-management.env
 
 ```ini
 # /etc/file-management.env  — chmod 640, owned root:filemgmt
+SPRING_PROFILES_ACTIVE=prod
+
 FILEMANAGEMENT_DB_URL=jdbc:postgresql://localhost:5432/file_management?sslmode=disable
 FILEMANAGEMENT_DB_USERNAME=file_management
 FILEMANAGEMENT_DB_PASSWORD=<a real password>
 
-# Must end with a separator — see the warning above.
+# The files. It must exist: it is not created for you.
 FILEMANAGEMENT_BASE_DIR=/opt/file-management/files/
 FILEMANAGEMENT_LOG_PATH=/opt/file-management/logs
 FILEMANAGEMENT_PORT=8122
@@ -298,8 +394,11 @@ FILEMANAGEMENT_PORT=8122
 # Only on the very first boot, to avoid hunting for the generated password in the log.
 FILEMANAGEMENT_BOOTSTRAP_ADMIN_PASSWORD=<a real password>
 
-# Only to make S3 keys (2.9.0) - see "The S3 keys' master key" below.
-# FILEMANAGEMENT_S3_SECRET_ENCRYPTION_KEY=<the output of: openssl rand -base64 32>
+# Required: encrypts the secrets kept in the database. Made once - see "Making the random values".
+FILEMANAGEMENT_S3_SECRET_ENCRYPTION_KEY=<the output of: openssl rand -base64 32>
+
+# An integration that still signs in to /api with a password (Oracle APEX before it has a key). Empty: keys only.
+FILEMANAGEMENT_API_PASSWORD_ACCOUNTS=
 
 # Uploads up to 1 GB, waiting on the data disk while they arrive - set all three.
 # See "Large uploads", and raise the proxy's limit with them.
@@ -307,7 +406,7 @@ FILEMANAGEMENT_UPLOAD_MAX_FILE_SIZE=1GB
 FILEMANAGEMENT_UPLOAD_MAX_REQUEST_SIZE=1025MB
 FILEMANAGEMENT_UPLOAD_TEMP_DIR=/opt/file-management/upload-tmp
 
-# Leave false until the folder grants exist.
+# A new installation: false until the folder grants exist, then true. An upgrade: keep what the server has.
 FILEMANAGEMENT_FOLDER_ACCESS_ENABLED=false
 
 # Active Directory — off unless the site uses it. See "Active Directory behind a load balancer".
@@ -467,10 +566,13 @@ plus a WARN line per `ldap://` server and one if hostname verification is off.
 # /etc/systemd/system/file-management.service
 [Unit]
 Description=File management application
-# Wants=, not Requires=: MySQL usually lives on this host, but if it moves to another machine the
+# Wants=, not Requires=: PostgreSQL usually lives on this host, but if it moves to another machine the
 # unit must still start and wait rather than refuse.
-Wants=mysql.service network-online.target
-After=mysql.service network-online.target
+Wants=postgresql.service network-online.target
+After=postgresql.service network-online.target
+# Do not give up after repeated fast failures: a database down for twenty minutes must not leave
+# the application dead once it comes back.
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
@@ -486,9 +588,6 @@ ExecStart=/usr/bin/java -Xms256m -Xmx1g -Dfile.encoding=UTF-8 -Duser.timezone=As
 # application, and this service has no reason to end on its own.
 Restart=always
 RestartSec=10s
-# Do not give up after repeated fast failures: a database down for twenty minutes must not leave
-# the application dead once it comes back.
-StartLimitIntervalSec=0
 
 ProtectSystem=full
 ProtectHome=true
@@ -564,7 +663,7 @@ Everything else under `/actuator` answers 403, whether or not it has been expose
 token is set and sent ([monitoring.md](monitoring.md#the-metrics-for-prometheus)).
 
 > **Do not use `GET /login` as a health check.** It renders without touching the database, so it
-> answers 200 with MySQL down - which is how a load balancer comes to send traffic to an
+> answers 200 with the database down - which is how a load balancer comes to send traffic to an
 > application that cannot serve any. It was the best substitute available before the actuator
 > existed; it is not one now.
 
@@ -771,32 +870,12 @@ to check a request. So it is stored encrypted (AES-256-GCM), under one **master 
 installation, which is never in the database. Without it no S3 key can be made or used; v1 keys need
 none.
 
-> **The value in the committed `application.properties` is a test key, not a production one.** The
-> line `filemanagement.s3-api.secret-encryption-key=${FILEMANAGEMENT_S3_SECRET_ENCRYPTION_KEY:…}`
-> carries a default so that a development machine and the first trials work without setting
-> anything - and it is in the git history, so anyone who can read the repository has it. **Every
-> production installation sets its own** (below) and must not run on that default: with it, whoever
-> has the repository and a copy of the database can read every S3 key's secret. An installation that
-> has been running on the default makes its own now - and then, because the secrets were encrypted
-> under the old one, its S3 keys are made again (or their secrets re-encrypted by a tool that reads
-> with the old key and writes with the new; there is none yet) and the new secrets given to their
-> clients. Check before the next upgrade:
->
-> ```bash
-> grep -c FILEMANAGEMENT_S3_SECRET_ENCRYPTION_KEY /etc/file-management.env
-> ```
->
-> `0` means the installation runs on the test key (on Windows: the service's environment, or the
-> `application.properties` beside the jar, has no such line).
+> **The value in the committed `application.properties` is a development key.** It is in the git history, so whoever can
+> read the repository has it, and with a copy of the database every secret in it. **On the `prod` profile the application
+> refuses to start with it** since the release after 2.19.0, saying how to make one.
 
-**Make it once**, on any machine with OpenSSL (every Linux server has it; on Windows, Git Bash):
-
-```bash
-openssl rand -base64 32
-```
-
-The output - 44 characters, ending in `=`, for example `q3Jx…Vb0=` - is 32 random bytes in base64. It
-is the value; make it once per installation, never per key and never per upgrade.
+**Make it once**, with either command of [Making the random values](#making-the-random-values): `openssl rand -base64 32`, or the
+PowerShell line on Windows.
 
 **Set it** - one of these, never in a file that is committed:
 
@@ -808,23 +887,59 @@ is the value; make it once per installation, never per key and never per upgrade
 Restart. A wrong value - not base64, or not 32 bytes - stops the start with a message naming the
 setting; it never starts half-working.
 
-**Keep it** with the database's backups, apart from them (a password manager, a sealed note) - a
-database restored without it has S3 keys nobody can use. Lost or changed, every S3 key must be made
-again and its new secret given to its client: there is no re-encryption yet. The same value on a
-restored or a copied installation makes its S3 keys work there too.
+**Changing it** needs nothing done again: no S3 key is made anew, no webhook's secret typed in. At the start every secret still
+under the key before is encrypted again under the new one, and the log says how many
+(`encrypted 3 secrets in api_key.secret_encrypted under the current master key`).
+
+* *From the development key* (an installation that never set one): set the new key, restart. That is all.
+* *From a key of your own*: set the new one **and** the old one as `FILEMANAGEMENT_S3_PREVIOUS_SECRET_ENCRYPTION_KEY`, restart, look for that
+  line, and take the second variable out again. Until then, a secret neither key opens is named in the log and left as it is.
+
+Take a database backup first: a jar older than this release knows one key only.
+
+**Keep a copy** apart from the database's backups (a password manager, a sealed note) - a database restored without it
+has S3 keys nobody can use. **Lost**, every S3 key must be made again and its new secret given to its client. The same value on
+a restored or a copied installation makes its S3 keys work there too.
 
 ### Upgrading from 2.19.0 to the next release — the API takes a key only
 
-Not released yet; what is decided so far. **Before the upgrade, every client of `/api/v1` and `/api/v2` that signs in
-with a user name and a password (APEX, the PL/SQL packages, n8n) is given an API key** - they stop at once otherwise.
+Not released yet; what is decided so far. **In short, before the upgrade:** the encryption key, the profile, and the clients that
+call the API.
 
-1. See who does: on `/settings/sign-ins`, the sign-ins through the API without a key.
-2. Make each a key at `/api-keys`: the folders it needs, with write if it uploads or deletes, and an expiry that suits.
-3. In the client, replace `Authorization: Basic …` by `Authorization: Bearer fmk_…`. Addresses and answers are the same,
-   and it can be done and tested on the running version: a key works there already.
-4. Upgrade. A client forgotten gets `401`, and `/settings/sign-ins` shows it with the name it used.
+**The start asks for two settings.** Set `SPRING_PROFILES_ACTIVE=prod` (the jar ships with `local` now) and an encryption key of the
+installation's own ([Making the random values](#making-the-random-values)): **on `prod` it does not start with the development key**, and
+says so in the log. S3 keys and webhooks made under that key go on working; nothing is typed in again.
 
-The upload policy differs: a password followed the roles of its account, a key follows the system-wide policy or its own
+**The clients of `/api/v1` and `/api/v2`** (Oracle APEX, the PL/SQL packages, n8n). The addresses, the parameters and the answers
+are what they were. What changed is the credential: **the API takes an API key, and a user name with a password no more.**
+
+1. **Which does yours use?** Look at its request. `Authorization: Bearer fmk_…` (in APEX, a header set in `g_request_headers`): it has a
+   key, and **nothing has to be done**. `p_username` and `p_password` in `apex_web_service.make_rest_request`, `Authorization: Basic …`, or
+   `UTL_HTTP.SET_AUTHENTICATION`: a password. The running 2.19.0 can be asked too - who downloaded over the API without a key:
+
+   ```sql
+   SELECT username, count(*), max(occurred_at) FROM file_download
+   WHERE channel IN ('API_V1', 'API_V2') AND api_key_id IS NULL AND occurred_at > now() - interval '90 days'
+   GROUP BY username;
+   ```
+
+   It shows downloads only: a client that only uploads is found by its request.
+2. **It uses a password, and can be changed now**: make it a key at `/api-keys` - the folders it needs, with write if it uploads or
+   deletes, and an expiry that suits - and send `Authorization: Bearer fmk_…` in place of the password. **A key works on 2.19.0
+   already**, so this is done and tested before the upgrade.
+3. **It uses a password, and cannot be changed yet**: name its account when you upgrade, and it goes on as it is:
+
+   ```ini
+   FILEMANAGEMENT_API_PASSWORD_ACCOUNTS=apex_client
+   ```
+
+   Its permissions, its folders and its upload policy are the ones it has on 2.19.0, and a public upload stays allowed. Only the names in the list may do this;
+   everybody else's password is refused unread. An account that must choose a new password, or is asked for a one-time code, is
+   refused. The start warns while the list is not empty: give the client its key when you can, and empty it.
+4. **After the upgrade**, send one upload, one public upload if it makes any, one download and one delete from the client. A client
+   that was forgotten gets `401`, and `/settings/sign-ins` shows it with the name it used: name that account as in 3 and restart.
+
+**With a key the upload policy differs**: a password follows the roles of its account, a key follows the system-wide policy or its own
 (`/settings/upload`, the key's page) - check that the kinds and sizes the client sends are allowed there. The `API_*`
 permissions given to a role no longer open anything.
 
@@ -867,7 +982,7 @@ SELECT count(*) FROM file_content WHERE state = 'DONE' AND indexed = 0;
 **A one-time code at sign-in** (`V3.43`; off until an administrator switches it on at `/settings/otp`).
 
 1. Set the address, the header and its value, and the text (`{code}` in it is the code). The value of the header is stored encrypted with
-   `FILEMANAGEMENT_S3_SECRET_ENCRYPTION_KEY` - **give that a value of its own first** ([issue 151](issues.md)); changed later, the value has to be typed again.
+   `FILEMANAGEMENT_S3_SECRET_ENCRYPTION_KEY`.
 2. Send the test, and only then switch it on. The server must reach that address; only an administrator can name it.
 3. On a person's page, their phone or e-mail and then «ورود با کد». With the setting off nobody is asked, whatever their page says; switched on again, those
    who had it are asked again.
@@ -916,6 +1031,19 @@ clearance, or replace them.
 files and two at once for one person or key (`FILEMANAGEMENT_FOLDER_ARCHIVE_MAX_SIZE`, `…_MAX_FILES`, `…_PER_USER`); it takes no room on the
 disk, and a request thread for as long as it is sent. A proxy in front must pass it on as it comes, as it does any large download
 (`proxy_buffering off`, or room for it in the proxy's temporary directory), and must not end it by a short read timeout.
+
+At most 16 are sent at once, whoever receives them (`…_MAX_CONCURRENT`): more would take the threads the pages are served with.
+
+**The network drive is on** (`/dav`, `FILEMANAGEMENT_WEBDAV_ENABLED`), for administrators only until a role is given `WEBDAV_ACCESS`. It signs in with a
+password on every request: set `FILEMANAGEMENT_WEBDAV_REQUIRE_HTTPS=true` where the site has https, or switch it off ([webdav.md](webdav.md)).
+
+**New passwords follow a policy** - 12 characters, not the user name, not a common one, not one of the last five
+(`FILEMANAGEMENT_AUTH_PASSWORD_*`). A password somebody has already goes on working.
+
+**Smaller things somebody may notice.** Signing out is a button and no longer an address (`GET /logout` goes to the first page). Changing one's own password
+signs the account out everywhere else. **A new version of a public file, sent by somebody who may not publish** - over S3 always - is stored unpublished, and the public goes on
+with the version before it. `Admin` made at a first start chooses a new password at the first sign-in. A Word template with macros, or with a
+part fetched from elsewhere, is refused. A file downloaded over S3 in a browser is saved, never shown.
 
 **Threads and connections** (issues 170, 171): up to four database connections more than `FILEMANAGEMENT_DB_POOL_SIZE`, while files are uploaded - count them
 where the account's connections are limited; and four threads for the scheduled jobs instead of one (`FILEMANAGEMENT_SCHEDULER_THREADS`).
@@ -2500,7 +2628,8 @@ D:\MyApp\file-management\
 │
 ├── logs\                       ← WinSW's own capture: .out.log / .err.log / .wrapper.log
 ├── ProdLog\                    ← the application's own app_log.log and archived\
-└── files\                      ← FILEMANAGEMENT_BASE_DIR — every uploaded file
+├── upload-tmp\                 ← FILEMANAGEMENT_UPLOAD_TEMP_DIR — uploads while they arrive
+└── files\                      ← FILEMANAGEMENT_BASE_DIR — every uploaded file; make it before the first start
 ```
 
 > **`logs\` and `ProdLog\` are different things and both matter.** WinSW captures what the JVM
@@ -2509,8 +2638,8 @@ D:\MyApp\file-management\
 > `logs\FileManagement.wrapper.log`; when something fails at runtime it is in `ProdLog\app_log.log`.
 > Looking in the wrong one is an hour lost.
 
-`ProdLog\` and `files\` are created relative to `<workingdirectory>`, which is why that element is
-not optional.
+A relative path in a setting is taken from `<workingdirectory>`, which is why that element is not optional. `ProdLog\` and
+`upload-tmp\` are created when missing; **`files\` is not**, and until it exists readiness is DOWN.
 
 ## 2. The service definition
 
@@ -2530,13 +2659,19 @@ not optional.
     <workingdirectory>D:\MyApp\file-management</workingdirectory>
     <env name="JAVA_HOME" value="C:\Program Files\Eclipse Adoptium\jdk-25.0.3.9-hotspot"/>
 
+    <env name="SPRING_PROFILES_ACTIVE" value="prod"/>
+    <!-- Required: encrypts the secrets kept in the database. Made once - see "Making the random values". -->
+    <env name="FILEMANAGEMENT_S3_SECRET_ENCRYPTION_KEY" value="the 44 characters"/>
+    <!-- An integration that still signs in to /api with a password (Oracle APEX before it has a key). Empty: keys only. -->
+    <env name="FILEMANAGEMENT_API_PASSWORD_ACCOUNTS" value=""/>
     <env name="FILEMANAGEMENT_DB_URL" value="jdbc:postgresql://localhost:5432/file_management?sslmode=disable"/>
     <env name="FILEMANAGEMENT_DB_USERNAME" value="file_management"/>
     <env name="FILEMANAGEMENT_DB_PASSWORD" value="a real password"/>
-    <!-- Must end with a separator. -->
+    <!-- The files. It must exist: it is not created for you. -->
     <env name="FILEMANAGEMENT_BASE_DIR" value="D:\MyApp\file-management\files\"/>
     <env name="FILEMANAGEMENT_LOG_PATH" value="D:\MyApp\file-management\ProdLog"/>
     <env name="FILEMANAGEMENT_PORT" value="8122"/>
+    <!-- A new installation: false until the folder grants exist, then true. An upgrade: keep what the server has. -->
     <env name="FILEMANAGEMENT_FOLDER_ACCESS_ENABLED" value="false"/>
     <!-- Uploads up to 1 GB, waiting on D: rather than under C:\Windows while they arrive.
          Set all three; see "Large uploads" - and raise the proxy's limit with them. -->
@@ -2576,10 +2711,10 @@ not optional.
 | `-Dfile.encoding=UTF-8` | Every user-visible string here is Persian, and so are most document titles in the database |
 | `-Duser.timezone=Asia/Tehran` | **Only the log's timestamps.** Since 2.2.0 the database stores instants (`TIMESTAMPTZ`) and the pages show them in `FILEMANAGEMENT_TIME_ZONE` (`Asia/Tehran` by default), whatever the JVM's or the server's zone. Leaving the flag out changes nothing stored or shown - only the times in `app_log.log`, which would follow the server's zone |
 
-The profile need **not** be passed on the command line: `application.properties` sets `local`, and `local` and
-`prod` alike seed the reference data (`BootstrapConfig`). Passing `--spring.profiles.active=prod` does no harm, but
-leaving it out is not a mistake. Application arguments go **after** `-jar "…jar"` inside `<arguments>`; JVM flags go
-before it:
+**Set the profile**, in `<env>` as above or on the command line: the jar ships with `local`. On `prod` alone does the start
+refuse the public development key and put right the folders' derived paths. (Up to 2.19.0 the jar shipped with `prod`: a
+service that never named one changes profile with the upgrade unless it is set.) Application arguments go **after**
+`-jar "…jar"` inside `<arguments>`; JVM flags go before it:
 
 ```xml
 <arguments>-Xms256m -Xmx1g … -jar "D:\MyApp\file-management\file-management.jar" --spring.profiles.active=prod,local</arguments>
@@ -2608,7 +2743,7 @@ icacls "D:\MyApp\file-management\FileManagement.xml" /inheritance:r `
 
 If the service runs as a dedicated account rather than `LocalSystem` (add `<serviceaccount>` to
 the XML), grant that account read on the files instead of `SYSTEM`, plus modify on `files\`,
-`ProdLog\` and `logs\`.
+`upload-tmp\`, `ProdLog\` and `logs\`.
 
 ## 3. Install and start
 
@@ -2655,7 +2790,7 @@ storage, and the one a load balancer should watch ([what each checks](#4-confirm
 ```
 
 No credential is needed for the three health URLs. Do not use `GET /login` as a check: it renders
-without touching the database and answers 200 with MySQL down.
+without touching the database and answers 200 with the database down.
 
 First boot, if no admin password was set:
 

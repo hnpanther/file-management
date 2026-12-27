@@ -1,5 +1,8 @@
 package com.hnp.filemanagement.archive;
 
+import org.springframework.transaction.annotation.Isolation;
+import java.util.stream.IntStream;
+import java.util.regex.Pattern;
 import com.hnp.filemanagement.folder.domain.Folder;
 import com.hnp.filemanagement.folder.domain.FolderAccess;
 import com.hnp.filemanagement.folder.domain.FolderAccessService;
@@ -24,8 +27,12 @@ import java.util.Set;
  * before a byte is sent. {@link FolderArchiveWriter} then sends it, outside any transaction.
  */
 @Service
-@Transactional(readOnly = true)
+// One moment of the database for all of it (issue 178): between two statements a folder below may be renamed or moved.
+@Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
 public class FolderArchiveService {
+
+    private static final Pattern ENDS_IN_DOT_OR_SPACE = Pattern.compile("[. ]+$");
+    private static final Pattern DEVICE = Pattern.compile("(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9]) *(\\..*)?", Pattern.CASE_INSENSITIVE);
 
     private final FolderAccessService folderAccessService;
     private final S3ObjectService s3ObjectService;
@@ -73,8 +80,9 @@ public class FolderArchiveService {
     }
 
     private FolderArchive of(Folder folder, FolderAccess access, int principalId) {
-        if (folder.getKind() == FolderKind.ROOT) {
-            throw new InvalidDataException("the root is not exported whole; name a folder below it", "archive.root");
+        if (folder.getKind() == FolderKind.ROOT || folder.getKind() == FolderKind.PROFILES) {
+            // Nor the one folder everybody's personal folders are in.
+            throw new InvalidDataException("this folder is not exported whole; name a folder below it", "archive.root");
         }
         FolderReadScope scope = folderAccessService.readScope(access, principalId);
         int most = properties.maxFiles();
@@ -97,25 +105,46 @@ public class FolderArchiveService {
                 .thenComparing(FolderArchiveRepository.Row::extension));
 
         // A top-level folder's own name is in no key path: the key path is what is below the bucket.
-        int above = folder.getKeyPath().length();
+        String above = folder.getKeyPath();
+        // Of a folder readable itself nothing is left out - no need to look for what may not be read.
+        boolean complete = access.canRead(folder.getPath()) || !repository.leavesOut(folder.getPath(), scope);
         Set<String> taken = new HashSet<>();
-        taken.add(FolderArchiveWriter.incompletePath(folder.getName()).toLowerCase(Locale.ROOT));
-        List<FolderArchive.Entry> entries = rows.stream().map(row -> new FolderArchive.Entry(
-                freeName(safePath(folder.getName() + "/" + row.keyPath().substring(above) + row.fileName()), row.extension(), taken),
-                row.storageKey(), row.size(), row.storedAt(), row.fileInfoId(), row.fileDetailsId(),
-                row.fileName() + "." + row.extension(), row.version(), row.folderId())).toList();
-        return new FolderArchive(folder.getId(), folder.getName(), !repository.leavesOut(folder.getPath(), scope), entries);
+        if (!complete) {
+            taken.add(FolderArchiveWriter.incompletePath(folder.getName()).toLowerCase(Locale.ROOT));
+        }
+        List<String> paths = rows.stream().map(row -> {
+            if (!row.keyPath().startsWith(above)) {
+                throw new IllegalStateException("folder id=" + row.folderId() + " is below folder id=" + folder.getId()
+                        + " by its path and not by its key path");
+            }
+            return safePath(folder.getName() + "/" + row.keyPath().substring(above.length()) + row.fileName());
+        }).toList();
+        // The folders first: a file named as one of them could not be unpacked beside it.
+        for (String path : paths) {
+            for (int slash = path.indexOf('/'); slash >= 0; slash = path.indexOf('/', slash + 1)) {
+                taken.add(path.substring(0, slash).toLowerCase(Locale.ROOT));
+            }
+        }
+        List<FolderArchive.Entry> entries = IntStream.range(0, rows.size()).mapToObj(i -> entry(rows.get(i), paths.get(i), taken)).toList();
+        return new FolderArchive(folder.getId(), folder.getName(), complete, entries);
+    }
+
+    private static FolderArchive.Entry entry(FolderArchiveRepository.Row row, String path, Set<String> taken) {
+        return new FolderArchive.Entry(freeName(path, row.extension(), taken), row.storageKey(), row.size(), row.storedAt(), row.fileInfoId(), row.fileDetailsId(),
+                row.fileName() + "." + row.extension(), row.version(), row.folderId());
     }
 
     /**
      * The names a person gave, as names every program that opens a ZIP can write: no part is {@code .} or {@code ..} -
-     * which would be written outside the directory chosen - and no character is one Windows refuses.
+     * which would be written outside the directory chosen - no character is one Windows refuses, none ends in a dot or a
+     * space, which it drops, and none is a device's name ({@code CON}, {@code aux.txt}).
      */
     static String safePath(String path) {
         StringBuilder safe = new StringBuilder();
         for (String part : path.split("/")) {
             String name = part.replaceAll("[\\\\:*?\"<>|\\p{Cntrl}]", "_");
-            safe.append(safe.isEmpty() ? "" : "/").append(name.matches("\\.*") ? "_" + name : name);
+            name = ENDS_IN_DOT_OR_SPACE.matcher(name).replaceFirst("_");
+            safe.append(safe.isEmpty() ? "" : "/").append(name.isEmpty() || DEVICE.matcher(name).matches() ? "_" + name : name);
         }
         return safe.toString();
     }

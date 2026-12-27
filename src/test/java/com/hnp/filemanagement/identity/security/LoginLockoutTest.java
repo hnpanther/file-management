@@ -89,14 +89,13 @@ class LoginLockoutTest extends DatabaseSupport {
     }
 
     @Test
-    @DisplayName("a name longer than any account's is refused as a wrong password is, and locks like one")
+    @DisplayName("a name longer than any account's is refused as a wrong password is, and not counted: it can take no real name's place (issue 172)")
     void aNameNobodyCanHave() throws Exception {
         String huge = "z".repeat(200_000) + TestData.nextSequence();
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 5; i++) {
             mockMvc.perform(formLogin("/login").user(huge).password("anything"))
                     .andExpect(redirectedUrl("/login?error")).andExpect(unauthenticated());
         }
-        mockMvc.perform(formLogin("/login").user(huge).password("anything")).andExpect(redirectedUrl("/login?locked"));
     }
 
     @Test

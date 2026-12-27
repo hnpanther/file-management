@@ -50,6 +50,8 @@ class StorageSweeperTest extends DatabaseSupport {
     @Autowired
     private StorageSweeper underTest;
     @Autowired
+    private StorageWriter writer;
+    @Autowired
     private BlobStore blobStore;
     @Autowired
     private FileStorageWriteRepository journal;
@@ -67,6 +69,8 @@ class StorageSweeperTest extends DatabaseSupport {
     private UserRepository userRepository;
     @Autowired
     private MutableClock clock;
+    @Autowired
+    private com.hnp.filemanagement.shared.config.FileManagementProperties properties;
     @Value("${filemanagement.base-dir}")
     private String baseDir;
 
@@ -98,7 +102,10 @@ class StorageSweeperTest extends DatabaseSupport {
     @DisplayName("bytes a revision does claim are left alone: the transaction committed after all")
     void keepsTheBytesOfACommittedRevision() {
         FileDetailsDTO uploaded = upload("kept.txt");
-        String key = fileDetailsRepository.findById(uploaded.getId()).orElseThrow().getStorageKey();
+        // Another key than the upload's own, which is under way until this test's transaction ends.
+        String key = orphan("kept.txt");
+        fileDetailsRepository.findById(uploaded.getId()).orElseThrow().setStorageKey(key);
+        fileDetailsRepository.flush();
         FileStorageWrite stale = noteFrom(key, Instant.now(clock).minus(Duration.ofMinutes(31)));
 
         assertThat(underTest.sweep()).as("nothing removed").isZero();
@@ -129,6 +136,40 @@ class StorageSweeperTest extends DatabaseSupport {
     }
 
     @Test
+    @DisplayName("a write whose transaction is still open is left alone, however old its note - and does not hide the others (issue 164)")
+    void leavesAWriteUnderWay() {
+        String slow = "files/s000/998/slow/v1/slow.txt";
+        writer.write(slow, new ByteArrayInputStream(new byte[]{1}));
+        for (int i = 0; i < 3; i++) {
+            noteFrom(orphan("beside-" + i + ".txt"), Instant.now(clock).plusSeconds(1));
+        }
+        clock.advance(Duration.ofHours(5));
+
+        assertThat(underTest.sweep()).isEqualTo(3);
+
+        assertThat(blobStore.exists(StorageKey.of(slow))).as("its transaction may still commit").isTrue();
+        assertThat(journal.findAll()).extracting(FileStorageWrite::getStorageKey).containsExactly(slow);
+    }
+
+    @Test
+    @DisplayName("a store that does not answer ends the sweep and keeps the note; after a week it is given up")
+    void keepsTheNoteWhileTheStoreIsAway() {
+        String key = orphan("away.txt");
+        noteFrom(key, Instant.now(clock).minus(Duration.ofMinutes(31)));
+        BlobStore away = org.mockito.Mockito.mock(BlobStore.class);
+        org.mockito.Mockito.when(away.exists(org.mockito.ArgumentMatchers.any()))
+                .thenThrow(new com.hnp.filemanagement.shared.exception.StorageUnavailableException("no answer"));
+        StorageSweeper sweeper = new StorageSweeper(journal, fileDetailsRepository, away, properties, clock, writer);
+
+        assertThat(sweeper.sweep()).isZero();
+        assertThat(journal.count()).isEqualTo(1);
+
+        clock.advance(Duration.ofDays(8));
+        assertThat(sweeper.sweep()).isZero();
+        assertThat(journal.count()).isZero();
+    }
+
+    @Test
     @DisplayName("a note whose bytes were never written is settled without complaint")
     void settlesANoteWithNoBytes() {
         noteFrom("files/s000/999999/never/v1/never.txt", Instant.now(clock).minus(Duration.ofMinutes(31)));
@@ -156,7 +197,7 @@ class StorageSweeperTest extends DatabaseSupport {
         noteFrom(key, Instant.now(clock).minus(Duration.ofMinutes(31)));
 
         StorageSweeper switchedOff = new StorageSweeper(journal, fileDetailsRepository, blobStore,
-                sweepDisabled(), clock);
+                sweepDisabled(), clock, writer);
         switchedOff.scheduledSweep();
 
         assertThat(blobStore.exists(StorageKey.of(key))).isTrue();

@@ -69,6 +69,8 @@ class TrashTest extends DatabaseSupport {
     @Autowired
     private TrashRestore trashRestore;
     @Autowired
+    private com.hnp.filemanagement.file.domain.FileLockService fileLockService;
+    @Autowired
     private TrashPurge trashPurge;
     @Autowired
     private TrashListing trashListing;
@@ -334,6 +336,57 @@ class TrashTest extends DatabaseSupport {
         assertThat(back.getVersionName()).isEqualTo("V3");
         assertThat(fileDetailsRepository.findById(newSecondId).orElseThrow().getVersion()).isEqualTo(2);
         assertThat(fileInfoRepository.findById(fileId).orElseThrow().getLastVersion()).isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("a revision comes back under the name its file has by then, and not while another person has the file checked out (issue 169)")
+    void aRevisionOfARenamedFile() {
+        FileDetailsDTO first = upload("before.txt");
+        int fileId = first.getFileInfoId();
+        int secondId = addVersion(fileId, "before.txt", 2);
+        fileService.deleteFileDetails(secondId, writerId);
+        fileService.deleteCompleteFileById(fileId, writerId);
+        flushAndClear();
+        trashRestore.restore(entries.findByFileInfoId(fileId).orElseThrow().getId(), null, "after", writerId);
+        flushAndClear();
+        int entryId = entries.findRevisionEntriesOf(List.of(fileId)).getFirst();
+        fileLockService.checkOut(fileId, 1, "mine", adminId);
+        flushAndClear();
+        assertThatThrownBy(() -> trashRestore.restore(entryId, null, null, writerId)).isInstanceOf(com.hnp.filemanagement.file.domain.FileLockedException.class);
+        fileLockService.checkIn(fileId, adminId);
+        flushAndClear();
+
+        trashRestore.restore(entryId, null, null, writerId);
+        flushAndClear();
+        assertThat(fileDetailsRepository.findById(secondId).orElseThrow().getFileName()).isEqualTo("after.txt");
+    }
+
+    @Test
+    @DisplayName("a folder deleted with a file its deleter has checked out: nothing in the bin is checked out (issue 169)")
+    void aCheckOutEndsWithTheFolder() {
+        int fileId = upload("mine.txt").getFileInfoId();
+        fileLockService.checkOut(fileId, 1, "mine", writerId);
+        folderDeleteService.deleteTree(chain.subCategoryId(), writerId);
+        flushAndClear();
+        FileInfo binned = fileInfoRepository.findById(fileId).orElseThrow();
+        assertThat(binned.getCheckedOutBy()).isNull();
+        assertThat(binned.getLockToken()).isNull();
+    }
+
+    @Test
+    @DisplayName("a folder restored under another quota brings with it what was deleted from it before (issue 166)")
+    void aFolderRestoredUnderAQuota() {
+        int early = upload("early.txt").getFileInfoId();
+        fileService.deleteCompleteFileById(early, writerId);
+        folderDeleteService.deleteTree(chain.tagId(), writerId);
+        flushAndClear();
+        int entryId = entries.findByFolderId(chain.tagId()).orElseThrow().getId();
+        Folder capped = FolderFixture.tag(folderRepository, folderRepository.findById(chain.categoryId()).orElseThrow(),
+                userRepository.getReferenceById(adminId), "Capped");
+        capped.setQuotaBytes(1L);
+        flushAndClear();
+        assertThatThrownBy(() -> trashRestore.restore(entryId, capped.getId(), null, adminId))
+                .isInstanceOf(com.hnp.filemanagement.folder.domain.QuotaExceededException.class);
     }
 
     @Test

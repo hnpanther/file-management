@@ -77,10 +77,8 @@ public class ImsScopeService {
         if (isParticipant || identityPort.hasAuthority(principalId, "IMS_COORDINATE")) {
             return true;
         }
-        if (recordOrgUnitId == null) {
-            return true;
-        }
-        return coversUnit(principalId, recordOrgUnitId, true);
+        // A record of no unit is everybody's to read and nobody's in particular to write: the coordinator's (issue 158).
+        return recordOrgUnitId != null && coversUnit(principalId, recordOrgUnitId, true);
     }
 
     public void requireWrite(int principalId, Integer recordOrgUnitId,

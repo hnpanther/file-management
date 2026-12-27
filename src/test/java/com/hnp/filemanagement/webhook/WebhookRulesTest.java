@@ -238,4 +238,17 @@ class WebhookRulesTest {
     private static Occurrence occurrence(FileEvent event, Place place, Integer key) {
         return new Occurrence(event, place, null, key, "file", () -> Set.of("pdf"));
     }
+
+    @Test
+    @DisplayName("a host only a wildcard lets through may not lead to this server or its link's own addresses; one named may (issue 157)")
+    void aWildcardReachesNothingInside() throws Exception {
+        for (String address : List.of("127.0.0.1", "127.8.8.8", "0.0.0.0", "169.254.169.254", "::1", "fe80::1", "224.0.0.1")) {
+            assertThat(WebhookHosts.inside(java.net.InetAddress.getByName(address))).as(address).isTrue();
+        }
+        assertThat(WebhookHosts.inside(java.net.InetAddress.getByName("10.1.2.3"))).as("the site's own network").isFalse();
+        // An address in figures ends in a "domain" as a name does, and is looked up nowhere.
+        assertThat(WebhookHosts.maySend(URI.create("http://127.0.0.1/x"), List.of("*.0.0.1"))).isFalse();
+        assertThat(WebhookHosts.maySend(URI.create("http://127.0.0.1:9000/x"), List.of("127.0.0.1"))).isTrue();
+        assertThat(WebhookHosts.maySend(URI.create("http://elsewhere.example/x"), List.of("*.localhost"))).isFalse();
+    }
 }

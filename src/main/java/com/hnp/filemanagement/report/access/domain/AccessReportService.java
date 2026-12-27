@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.report.access.domain;
 
+import org.springframework.data.domain.Limit;
 import com.hnp.filemanagement.access.persistence.AccessGrantReader;
 import com.hnp.filemanagement.access.persistence.AccessGrantReader.Grant;
 import com.hnp.filemanagement.access.persistence.AccessGrantReader.Holder;
@@ -851,8 +852,7 @@ public class AccessReportService {
         }
 
         ReviewInfo overallReview = latestReview(AccessReviewSubjectKind.OVERALL, null);
-        List<ReviewInfo> recentReviews = accessReviewRepository.findAllRecent().stream()
-                .limit(15)
+        List<ReviewInfo> recentReviews = accessReviewRepository.findRecent(Limit.of(15)).stream()
                 .map(r -> toReviewInfo(r, r.getReviewedBy()))
                 .toList();
 

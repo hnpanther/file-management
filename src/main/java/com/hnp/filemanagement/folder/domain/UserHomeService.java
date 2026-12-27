@@ -103,7 +103,11 @@ public class UserHomeService {
         }
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("user not found, id=" + userId));
+        // A folder is made: its parent as it is once no class path is being rewritten (FolderClassLock).
+        folderClassLock.shared();
         Folder profiles = profiles();
+        entityManager.flush();
+        entityManager.refresh(profiles);
         String name = user.getUsername();
         if (!ValidationUtil.checkCorrectDirectoryName(name)) {
             throw new InvalidDataException("username '" + name + "' cannot name a folder");
@@ -150,8 +154,11 @@ public class UserHomeService {
      */
     @Transactional
     public Folder setQuota(int folderId, Long quotaBytes, int principalId) {
+        folderRepository.lockAndReadPath(folderId);
         Folder folder = folderRepository.findById(folderId)
                 .orElseThrow(() -> new ResourceNotFoundException("folder not found, id=" + folderId));
+        entityManager.refresh(folder);
+        FolderAccessService.requireOutsideBin(folder);
         if (folder.getKind() == FolderKind.ROOT) {
             throw new InvalidDataException("the root carries no quota");
         }
@@ -179,6 +186,11 @@ public class UserHomeService {
             if (!ValidationUtil.checkCorrectDirectoryName(newUsername)) {
                 throw new InvalidDataException("username '" + newUsername + "' cannot name a folder");
             }
+            // As FolderService.rename: no folder is made beneath with the old key meanwhile, and what is rewritten is
+            // what is there now - the sibling asked for too.
+            folderClassLock.exclusive();
+            entityManager.flush();
+            entityManager.refresh(home);
             // The sibling index would refuse it at flush, as a 500; said here, as a 409.
             folderRepository.findByParentIdAndNameIgnoreCase(home.getParent().getId(), newUsername)
                     .filter(taken -> !taken.getId().equals(home.getId()))
@@ -186,11 +198,6 @@ public class UserHomeService {
                         throw new DuplicateResourceException("a folder named '" + newUsername
                                 + "' already exists under Profiles, id=" + taken.getId() + "; the home cannot follow the username");
                     });
-            // As FolderService.rename: no folder is made beneath with the old key meanwhile, and what is rewritten is
-            // what is there now.
-            folderClassLock.exclusive();
-            entityManager.flush();
-            entityManager.refresh(home);
             String before = home.getName();
             if (before.equals(newUsername)) {
                 return;

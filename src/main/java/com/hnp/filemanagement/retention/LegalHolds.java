@@ -97,9 +97,13 @@ public class LegalHolds {
 
     /** What the hold names, the newest {@value #ITEMS_SHOWN} of it. */
     public List<Item> items(int holdId) {
+        return readItems("ORDER BY i.id DESC LIMIT :limit", Map.of("id", holdId, "limit", ITEMS_SHOWN));
+    }
+
+    private List<Item> readItems(String rest, Map<String, ?> parameters) {
         return jdbc.query("""
                 SELECT i.*, u.username FROM legal_hold_item i JOIN app_user u ON u.id = i.added_by
-                WHERE i.hold_id = :id ORDER BY i.id DESC LIMIT :limit""", Map.of("id", holdId, "limit", ITEMS_SHOWN),
+                WHERE i.hold_id = :id\s""" + rest, parameters,
                 (rs, n) -> new Item(rs.getInt("id"), rs.getObject("folder_id", Integer.class),
                         rs.getObject("file_info_id", Integer.class), rs.getString("title"), instant(rs, "added_at"),
                         rs.getString("username")));
@@ -159,7 +163,8 @@ public class LegalHolds {
     @Transactional
     public void removeItem(int holdId, int itemId, int principalId) {
         requireStanding(holdId);
-        Item item = items(holdId).stream().filter(i -> i.id() == itemId).findFirst()
+        // Asked for by itself: a hold may name more than the page shows (issue 169).
+        Item item = readItems("AND i.id = :itemId", Map.of("id", holdId, "itemId", itemId)).stream().findFirst()
                 .orElseThrow(() -> new ResourceNotFoundException("item id=" + itemId + " of legal hold id=" + holdId + " not found"));
         jdbc.update("DELETE FROM legal_hold_item WHERE id = :id", Map.of("id", itemId));
         actionHistoryService.saveActionHistory(EntityEnum.LegalHold, holdId, ActionEnum.UPDATE_VALUES, principalId,

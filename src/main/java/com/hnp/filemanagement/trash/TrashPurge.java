@@ -198,6 +198,7 @@ public class TrashPurge {
         } else {
             Folder holder = folderRepository.findById(entry.getHolderFolderId()).orElseThrow();
             List<Integer> fileIds = fileInfoRepository.findIdsBySubtree(holder.getPath());
+            requireNoRuleStillNeeded(entry, holder);
             for (Integer fileId : fileIds) {
                 requireNotGuardedFile(fileId);
             }
@@ -234,6 +235,17 @@ public class TrashPurge {
         logger.info("recycle bin entry id={} ({}) purged{} by user id={}: {} file(s), {} byte(s)", entry.getId(),
                 entry.getKind(), AUTOMATIC.equals(detail) ? " automatically" : "", principalId, purged.files(), entry.getBytes());
         return purged;
+    }
+
+    /**
+     * A retention rule of a folder goes with the folder when it is purged - and it may still keep files deleted from
+     * that folder before the folder itself was, each with an entry of its own (issue 168). So the folder waits for them.
+     */
+    private void requireNoRuleStillNeeded(TrashEntry entry, Folder holder) {
+        if (entries.countStillUnderRulesOf(entry.getId(), entry.getOriginPath(), holder.getPath()) > 0) {
+            throw new DependencyResourceException("cannot purge recycle bin entry id=" + entry.getId() + ": a retention rule"
+                    + " names a folder in it, and files deleted from that folder are still in the bin");
+        }
     }
 
     private void requireNotGuardedFile(int fileInfoId) {

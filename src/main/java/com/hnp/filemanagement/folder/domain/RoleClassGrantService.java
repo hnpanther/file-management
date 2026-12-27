@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.folder.domain;
 
+import com.hnp.filemanagement.identity.security.RequestAuthority;
 import com.hnp.filemanagement.audit.domain.ActionEnum;
 import com.hnp.filemanagement.audit.domain.ActionHistoryService;
 import com.hnp.filemanagement.audit.domain.EntityEnum;
@@ -70,6 +71,7 @@ public class RoleClassGrantService {
      */
     @Transactional
     public void replace(int roleId, List<Requested> requested, int principalId) {
+        RequestAuthority.requireAdministrator("make or change a role");
         Role role = roleRepository.findById(roleId).orElseThrow(
                 () -> new ResourceNotFoundException("role with id=" + roleId + " doesn't exists"));
         RoleService.requireEditable(role);

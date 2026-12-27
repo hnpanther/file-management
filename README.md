@@ -6,7 +6,7 @@ publicly, handing out temporary links to individual revisions, and downloading t
 a per-endpoint permission model, folder-level access control and a full audit trail.
 
 Files are stored on the local filesystem; metadata lives in PostgreSQL. A small REST API
-(`/api/v1/files`) exists for programmatic access, with API keys as well as passwords.
+(`/api/v1/files`) exists for programmatic access, with API keys.
 
 > **Status.** This branch (`redesign-arch`) is being restructured. Before adding features, read
 > [docs/issues.md](docs/issues.md) — several of the entries there are things you will otherwise
@@ -26,7 +26,7 @@ Files are stored on the local filesystem; metadata lives in PostgreSQL. A small 
 
 ## Requirements
 
-* **Java 25** — the build targets 25 (`-release 25`) on Spring Boot 4.1.1; a JDK 25 on every host
+* **Java 25** — the build targets 25 (`-release 25`) on Spring Boot 4.2.0; a JDK 25 on every host
 * **Docker** — required to run the tests, optional for running the application
 * **PostgreSQL 17 or 18** to run the application. `compose.yaml` provides one
 * Maven — use the bundled wrapper, no local install needed
@@ -47,9 +47,9 @@ says - nothing else is needed.
 
 ### 2. Configuration
 
-Nothing in the repository holds a credential. Every setting is an environment variable with a
-sensible default, except the database password, which has none so that a misconfigured deployment
-fails at startup instead of silently trying a password from the git history.
+Every setting is an environment variable with a default that suits a developer's machine. **Two defaults are secrets that anybody
+who can read this repository knows** - the database password and the key that encrypts the secrets kept in the database. A
+server sets its own: [what must be set, and how to make a key](docs/deployment.md#the-settings-that-must-not-stay-as-they-ship).
 
 ```bash
 export FILEMANAGEMENT_DB_PASSWORD=file_management
@@ -64,9 +64,10 @@ Or copy `src/main/resources/application-local.properties.example` to
 ./mvnw spring-boot:run -Dspring-boot.run.profiles=prod,local
 ```
 
-`FILEMANAGEMENT_BASE_DIR` **must already exist** and **must end with a separator** — the storage
-service concatenates rather than resolves. The application creates category and sub-category
-directories underneath it as you create them in the UI.
+With `prod` in the list the start asks for an encryption key of your own - the example file says how to make one.
+
+`FILEMANAGEMENT_BASE_DIR` **must already exist**; with or without a separator at its end is the same. The application makes
+its own directories underneath it.
 
 ### 3. Run
 
@@ -76,7 +77,7 @@ directories underneath it as you create them in the UI.
 
 The application listens on **http://localhost:8122**.
 
-The `prod` profile (the default) seeds the permission table, the `ADMIN` and `USER` roles, and -
+The `prod` and `local` profiles seed the permission table, the `ADMIN` and `USER` roles, and -
 on the first start against an empty database - an administrator account, **`Admin`**. There is no
 default password:
 
@@ -106,7 +107,8 @@ Produces `target/file-management.jar`, a self-contained executable:
 java -jar target/file-management.jar
 ```
 
-(A container image is still outstanding from [Phase 1](docs/roadmap.md#phase-1--platform-upgrade--done).)
+On a server: [docs/deployment.md](docs/deployment.md) (Linux and Windows services), or the Docker stacks in
+[deploy/deploy.md](deploy/deploy.md).
 
 ## Running the tests
 

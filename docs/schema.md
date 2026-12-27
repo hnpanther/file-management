@@ -112,7 +112,7 @@ written by Hibernate in the JVM's zone; `created_by` / `updated_by` are foreign 
 the magic-number columns described in [arch.md](arch.md#magic-number-columns).
 
 <!-- generated from information_schema by SchemaDocumentationTest: do not edit below this line -->
-_As of migration `V3.44`. Types and defaults are PostgreSQL's own; every table is in the `public` schema of a `UTF8` database with ICU's root collation ([deployment.md](deployment.md#creating-the-database-and-its-account))._
+_As of migration `V3.45`. Types and defaults are PostgreSQL's own; every table is in the `public` schema of a `UTF8` database with ICU's root collation ([deployment.md](deployment.md#creating-the-database-and-its-account))._
 
 ### `access_review`
 
@@ -168,6 +168,9 @@ _As of migration `V3.44`. Types and defaults are PostgreSQL's own; every table i
 * **index** `fk_access_share_created_by` (`created_by`)
 * **index** `fk_access_share_file` (`file_info_id`)
 * **index** `fk_access_share_folder` (`folder_id`)
+* **index** `fk_access_share_role` (`role_id`, only where `(role_id IS NOT NULL)`)
+* **index** `fk_access_share_unit` (`org_unit_id`, only where `(org_unit_id IS NOT NULL)`)
+* **index** `fk_access_share_user` (`user_id`, only where `(user_id IS NOT NULL)`)
 
 ### `action_history`
 
@@ -1080,6 +1083,7 @@ _As of migration `V3.44`. Types and defaults are PostgreSQL's own; every table i
 * **foreign key** `fk_legal_hold_released_by` `released_by` → `app_user` (`id`)
 * **index** `ix_legal_hold_placed_by` (`placed_by`)
 * **index** `ix_legal_hold_released_by` (`released_by`)
+* **index** `ix_legal_hold_standing` (`id`, only where `(released_at IS NULL)`)
 
 ### `legal_hold_item`
 
@@ -1103,6 +1107,7 @@ _As of migration `V3.44`. Types and defaults are PostgreSQL's own; every table i
 * **index** `ix_legal_hold_item_added_by` (`added_by`)
 * **index** `ix_legal_hold_item_file` (`file_info_id`, only where `(file_info_id IS NOT NULL)`)
 * **index** `ix_legal_hold_item_folder` (`folder_id`, only where `(folder_id IS NOT NULL)`)
+* **index** `ix_legal_hold_item_hold` (`hold_id`, `id`)
 
 ### `metadata_form`
 

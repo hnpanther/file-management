@@ -109,6 +109,11 @@ class S3HungStoreTest extends DatabaseSupport {
     @Autowired
     private TagGroupRepository tagGroupRepository;
 
+    @org.junit.jupiter.api.AfterEach
+    void removeTheNotes() {
+        jdbcTemplate.update("DELETE FROM file_storage_write");
+    }
+
     @Test
     @DisplayName("a hung store: every call ends within its limit as a 503, readiness is DOWN at once, the rest works, and it recovers by itself")
     void aHungStore() throws Exception {

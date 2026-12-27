@@ -46,7 +46,7 @@ public class FolderArchiveApi {
     @GetMapping("archive")
     public void byPath(@AuthenticationPrincipal UserDetailsImpl userDetails, @RequestParam(value = "path", required = false) String path,
                        HttpMethod method, HttpServletResponse response) {
-        globalGeneralLogging.detail("export the folder at '" + path + "' as a ZIP");
+        globalGeneralLogging.detail("export the folder at '" + (path == null ? "" : path.replaceAll("\\p{Cntrl}", "_")) + "' as a ZIP");
         responder.send(() -> service.of(path, userDetails.getId()), userDetails.getId(), method, response);
     }
 }

@@ -33,7 +33,7 @@ public final class AccessShareSql {
         SELECT s.id, u.id, s.file_info_id, s.folder_id
         FROM app_user u
         JOIN org_unit own ON own.id = u.org_unit_id
-        JOIN org_unit given ON own.path LIKE given.path || '%'
+        JOIN org_unit given ON own.path LIKE given.path || '%' AND given.active
         JOIN access_share s ON s.org_unit_id = given.id AND (s.include_sub_units OR given.id = own.id)
         WHERE """ + " " + LIVE;
 

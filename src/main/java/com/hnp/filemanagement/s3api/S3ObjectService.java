@@ -179,10 +179,7 @@ public class S3ObjectService {
         String title = FileNames.withoutExtension(parsed.objectName());
         // Held before it is read, so that two PUTs of one key are two versions, one after the other, as in S3 - and
         // not one version and a refusal (issue 163).
-        fileInfoRepository.findIdByFolderIdAndSearchName(folder.getId(), SearchKey.of(title, SearchKey.NAME_LENGTH))
-                .ifPresent(fileInfoRepository::lockForChange);
-        Optional<FileInfo> existing = fileInfoRepository.findByFolderIdAndSearchNameWithDetails(folder.getId(),
-                SearchKey.of(title, SearchKey.NAME_LENGTH));
+        Optional<FileInfo> existing = fileService.holdNamed(folder.getId(), title);
         if (existing.isPresent() && "*".equals(ifNoneMatch == null ? null : ifNoneMatch.trim())) {
             throw new PreconditionFailed("the title is already in the folder: " + key);
         }
@@ -320,8 +317,9 @@ public class S3ObjectService {
             folderDeleteService.deleteEmpty(target.getId(), principalId);
             return;
         }
-        Optional<FileInfo> file = fileInfoRepository.findByFolderIdAndSearchNameWithDetails(folder.get().getId(),
-                SearchKey.of(FileNames.withoutExtension(parsed.objectName()), SearchKey.NAME_LENGTH));
+        // Held before it is read: which of its revisions the key names is decided on the file as it stays (issue 163).
+        Optional<FileInfo> file = fileInfoRepository.findIdByFolderIdAndSearchName(folder.get().getId(),
+                SearchKey.of(FileNames.withoutExtension(parsed.objectName()), SearchKey.NAME_LENGTH)).map(fileService::holdForChange);
         if (file.isEmpty()) {
             return;
         }
@@ -618,6 +616,8 @@ public class S3ObjectService {
         for (String name : missing) {
             // A folder made just above may already hold this one: its class's template makes folders as it is
             // made (roadmap Phase 14) - .../<contract>/Documents/x.pdf finds the Documents the contract made.
+            // Or another upload of the same client did, at the same moment.
+            folderService.holdName(current.getId(), name);
             Optional<Folder> made = folderRepository.findByParentIdAndNameIgnoreCase(current.getId(), name);
             current = made.isPresent() ? made.get()
                     : folderRepository.findById(folderService.create(current.getId(), name, name, null, null, principalId).id())

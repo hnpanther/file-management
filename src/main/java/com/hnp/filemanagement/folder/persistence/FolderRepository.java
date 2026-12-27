@@ -299,6 +299,27 @@ public interface FolderRepository extends JpaRepository<Folder, Integer> {
     Optional<String> holdAndReadPath(@Param("id") int id);
 
     /**
+     * A folder's path as committed now, its row held for a change to it - a label, a quota: a delete or a move of it
+     * comes before or after, and a folder that went to the recycle bin meanwhile is seen there (issue 167).
+     */
+    @Query(nativeQuery = true, value = "SELECT path FROM folder WHERE id = :id FOR NO KEY UPDATE")
+    Optional<String> lockAndReadPath(@Param("id") int id);
+
+    /**
+     * Holds a folder and every folder beneath it until this transaction ends, in the order of their ids: what puts a
+     * file into one of them ({@link #holdAndReadPath}) is done before this answers, or waits and finds them where they
+     * went. A delete and a move take it, with the class lock held, before they count, check or record the files -
+     * what is decided is then what is moved (issue 167).
+     *
+     * @return the folders held
+     */
+    @Query(nativeQuery = true, value = """
+            SELECT count(*) FROM (
+                SELECT id FROM folder WHERE path LIKE :pathPrefix || '%' ORDER BY id FOR NO KEY UPDATE) held
+            """)
+    long lockSubtree(@Param("pathPrefix") String pathPrefix);
+
+    /**
      * The folders whose {@code class_path} (roadmap Phase 14, V3.17) is not their parent's and their own class
      * after it - none, wherever only 2.17.0 and later have written. What a test asserts empty after anything
      * that makes or moves a folder or changes a class.

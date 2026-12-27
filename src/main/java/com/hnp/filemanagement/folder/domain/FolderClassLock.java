@@ -32,6 +32,18 @@ public class FolderClassLock {
         jdbc.query("SELECT pg_advisory_xact_lock_shared(?)", rs -> null, LOCK);
     }
 
+    /**
+     * Held by whatever makes a folder of this name here, beside the shared lock and after it: two that make one folder
+     * at once - two uploads of a client that creates its folders - come one after the other, and the second finds it
+     * (issue 169).
+     *
+     * @param searchName the folder's name, folded ({@code SearchKey.of})
+     */
+    public void name(int parentId, String searchName) {
+        jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", rs -> null,
+                "folder-name/" + parentId + "/" + searchName);
+    }
+
     /** Held by whatever rewrites class paths - a class set, a move, the rules applied - until its transaction ends. */
     public void exclusive() {
         jdbc.query("SELECT pg_advisory_xact_lock(?)", rs -> null, LOCK);

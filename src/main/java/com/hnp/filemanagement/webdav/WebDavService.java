@@ -1,5 +1,8 @@
 package com.hnp.filemanagement.webdav;
 
+import java.util.Objects;
+import com.hnp.filemanagement.identity.domain.User;
+import com.hnp.filemanagement.identity.persistence.UserRepository;
 import com.hnp.filemanagement.file.domain.DownloadChannel;
 import com.hnp.filemanagement.file.domain.UploadPolicyService;
 import com.hnp.filemanagement.folder.domain.FolderLevelService;
@@ -103,6 +106,7 @@ public class WebDavService {
     private final WebDavProperties properties;
     private final FileLockProperties lockProperties;
     private final UploadSpace uploadSpace;
+    private final UserRepository userRepository;
     private final Clock clock;
 
     public WebDavService(FolderRepository folderRepository,
@@ -119,7 +123,7 @@ public class WebDavService {
                          WebDavScratchStore scratchStore,
                          WebDavProperties properties,
                          FileLockProperties lockProperties,
-                         UploadSpace uploadSpace,
+                         UploadSpace uploadSpace, UserRepository userRepository,
                          Clock clock) {
         this.folderLevels = folderLevels;
         this.uploadPolicy = uploadPolicy;
@@ -136,6 +140,7 @@ public class WebDavService {
         this.properties = properties;
         this.lockProperties = lockProperties;
         this.uploadSpace = uploadSpace;
+        this.userRepository = userRepository;
         this.clock = clock;
     }
 
@@ -260,6 +265,9 @@ public class WebDavService {
     @Transactional(rollbackFor = Exception.class)
     public PutResult put(List<String> segments, MultipartFile body, UserDetailsImpl user) throws IOException {
         int principalId = user.getId();
+        // The name held before the file is looked at: two saves of one file are two versions of it, one after the other,
+        // and the first save of a new one is a file and then a version (issue 163).
+        holdName(resolveParentFolder(segments, folderAccessService.accessFor(principalId)), segments.getLast());
         Folder parent = putTarget(segments, body.getSize(), user);
         String fileName = segments.getLast();
 
@@ -351,6 +359,7 @@ public class WebDavService {
             return;
         }
         requireAuthority(user, PermissionEnum.REST_DELETE_FILE_INFO);
+        fileService.holdForChange(target.fileInfo().getId());
         requireSingleFormat(target);
         fileService.deleteCompleteFileById(target.fileInfo().getId(), principalId);
     }
@@ -410,6 +419,7 @@ public class WebDavService {
         // Case 2: Office commit step — Scratch temp file moved onto a real DMS file (e.g., ~WRL0001.tmp -> report.docx).
         // Commit bytes as ONE new DMS version (preserving file_info.id, external_id, history, and lock)!
         if (source.isScratch() && !WebDavScratchStore.isScratchName(destName)) {
+            holdName(destParent, destName);
             requireUploadTarget(destParent, destName, source.scratch().size(), user);
             int sourceFolderId = source.parentFolder().getId();
             String sourceName = source.scratch().name();
@@ -459,6 +469,7 @@ public class WebDavService {
         // A web move retains the file identity, all revisions, formats, locks and history.
         // Never simulate a rename by copying one format and trashing the whole original.
         requireAuthority(user, PermissionEnum.REST_MOVE_FILE_INFO);
+        fileService.holdForChange(source.fileInfo().getId());
         requireSingleFormat(source);
         if (!source.revision().getFileName().equalsIgnoreCase(destName)
                 || source.parentFolder().getId().equals(destParent.getId())) {
@@ -601,6 +612,13 @@ public class WebDavService {
     }
 
     // ------------------------------------------------------------------ internals
+
+    /** Nothing to hold of a temporary file, which is its person's alone, or of a name no file can have. */
+    private void holdName(Folder parent, String fileName) {
+        if (!WebDavScratchStore.isScratchName(fileName) && !extensionOf(fileName).isEmpty()) {
+            fileService.holdNamed(parent.getId(), FileNames.withoutExtension(fileName));
+        }
+    }
 
     // One DAV path selects a format. Whole-file operations would also affect its siblings.
     private static void requireSingleFormat(ResolvedTarget target) {
@@ -749,6 +767,11 @@ public class WebDavService {
                         : List.of();
         if (files.isEmpty()) {
             return limit;
+        }
+        // Who holds each check-out, in one statement and not one for each of them.
+        List<Integer> holders = files.stream().map(FileInfo::getCheckedOutBy).filter(Objects::nonNull).map(User::getId).distinct().toList();
+        if (!holders.isEmpty()) {
+            userRepository.findAllById(holders);
         }
         List<Integer> fileIds = files.stream().map(FileInfo::getId).toList();
         Map<Integer, List<FileDetails>> revsByFile = new LinkedHashMap<>();

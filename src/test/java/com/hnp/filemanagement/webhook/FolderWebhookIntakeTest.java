@@ -428,4 +428,14 @@ class FolderWebhookIntakeTest extends DatabaseSupport {
         principal.setPermissions(List.of(perms));
         return principal;
     }
+
+    @Test
+    @DisplayName("what a receiver said as it failed is for who looks after the rules; a file's reader learns that it failed (issue 162)")
+    void aFailureIsNotToldToEveryReader() {
+        FolderWebhookService.ResponseView failed = new FolderWebhookService.ResponseView(1, "e", 2, "rule", 3, 4, "a.txt", 1, "FAILED", 500,
+                "{\"trace\":\"inner\"}", "HTTP 500: inner", "u", null, null, java.time.Instant.now());
+        assertThat(failed.withoutError().responseJson()).isNull();
+        assertThat(failed.withoutError().errorMessage()).isNull();
+        assertThat(failed.withoutError().httpStatus()).isEqualTo(500);
+    }
 }

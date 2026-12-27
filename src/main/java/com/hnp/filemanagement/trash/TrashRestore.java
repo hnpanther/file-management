@@ -9,6 +9,8 @@ import com.hnp.filemanagement.file.domain.FileDetails;
 import com.hnp.filemanagement.file.domain.FileEvent;
 import com.hnp.filemanagement.file.domain.FileHistoryService;
 import com.hnp.filemanagement.file.domain.FileInfo;
+import com.hnp.filemanagement.file.domain.FileLockService;
+import com.hnp.filemanagement.file.domain.FileNameLock;
 import com.hnp.filemanagement.file.persistence.FileDetailsRepository;
 import com.hnp.filemanagement.file.persistence.FileInfoRepository;
 import com.hnp.filemanagement.folder.domain.Bin;
@@ -80,6 +82,8 @@ public class TrashRestore {
     private final ContentQueue contentQueue;
     private final Trash trash;
     private final RetentionProtection retention;
+    private final FileNameLock fileNameLock;
+    private final FileLockService fileLockService;
 
     public TrashRestore(TrashEntryRepository entries, FolderRepository folderRepository,
                         FileInfoRepository fileInfoRepository, FileDetailsRepository fileDetailsRepository,
@@ -87,7 +91,10 @@ public class TrashRestore {
                         FolderQuotaService folderQuotaService, FolderService folderService,
                         TagMirrorService tagMirrorService, FileHistoryService fileHistoryService,
                         ActionHistoryService actionHistoryService, ContentQueue contentQueue, Trash trash,
-                        RetentionProtection retention) {
+                        RetentionProtection retention, FileNameLock fileNameLock,
+                        FileLockService fileLockService) {
+        this.fileLockService = fileLockService;
+        this.fileNameLock = fileNameLock;
         this.retention = retention;
         this.entries = entries;
         this.folderRepository = folderRepository;
@@ -161,11 +168,16 @@ public class TrashRestore {
                 "recycle bin entry id=" + entry.getId() + " names file id=" + entry.getFileInfoId() + ", which is not there"));
         // Nobody else reaches a file in the bin, and the entry is locked: the file is as it is.
         Folder target = destination(entry, folderId);
+        // Held where it is until the file is in it: a delete of the folder waits, or is seen here (issue 167).
+        if (folderRepository.holdAndReadPath(target.getId()).filter(path -> !Bin.holds(path)).isEmpty()) {
+            throw new ResourceNotFoundException("folder not found, id=" + target.getId() + " (in the recycle bin)");
+        }
         folderAccessService.requireWriteAccess(access, target);
         if (!FolderService.acceptsFiles(target)) {
             throw new InvalidDataException("folder id=" + target.getId() + " takes no files", "trash.restore.takesNoFiles");
         }
         String fileName = name == null ? file.getFileName() : requireFileName(name);
+        fileNameLock.hold(target.getId(), SearchKey.of(fileName, SearchKey.NAME_LENGTH));
         if (fileInfoRepository.existsByFolderIdAndSearchName(target.getId(), SearchKey.of(fileName, SearchKey.NAME_LENGTH))) {
             throw new InvalidDataException("a file named " + fileName + " is in folder id=" + target.getId(),
                     "trash.restore.nameTaken", fileName);
@@ -225,6 +237,8 @@ public class TrashRestore {
                     "trash.restore.revisionFileInBin", file.getFileName());
         }
         folderAccessService.requireWriteAccess(access, file);
+        // A change to the file, as a new version is: not while another person has it checked out (issue 169).
+        fileLockService.requireNotLockedByOther(file, principalId);
         FileDetails revision = fileDetailsRepository.findById(entry.getFileDetailsId()).orElseThrow(() ->
                 new IllegalStateException("recycle bin entry id=" + entry.getId() + " names revision id="
                         + entry.getFileDetailsId() + ", which is not there"));
@@ -241,6 +255,10 @@ public class TrashRestore {
         boolean taken = fileDetailsRepository.existsByFileInfoAndVersionAndFormat(fileId, revision.getVersion(),
                 revision.getFileExtension());
         int version = taken ? file.getLastVersion() + 1 : revision.getVersion();
+        // Under the name the file has now: it may have been restored under another meanwhile, and a revision's name is its
+        // file's with an extension.
+        revision.setFileName(file.getFileName() + "." + revision.getFileExtension());
+        fileDetailsRepository.saveAndFlush(revision);
         // Its new number first, while it is still the holding file's: its file has the old one in its format.
         if (taken) {
             fileDetailsRepository.renumber(revisionId, version, "V" + version);

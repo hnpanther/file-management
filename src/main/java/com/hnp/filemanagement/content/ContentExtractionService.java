@@ -103,10 +103,10 @@ public class ContentExtractionService {
                 "RETRY CONTENT EXTRACTION", "queued the reading of file details id=" + fileDetailsId + " again");
     }
 
-    /** Every failed reading queued again - after Tika's image was put right, say. */
+    /** Every failed reading of the files the person may open queued again - after Tika's image was put right, say. */
     @Transactional
     public int retryAll(int principalId) {
-        int queued = repository.retryAllFailed(Instant.now(clock));
+        int queued = repository.retryAllFailed(folderAccessService.readScope(principalId), Instant.now(clock));
         actionHistoryService.saveActionHistory(EntityEnum.FileDetails, 0, ActionEnum.UPDATE_VALUES, principalId,
                 "RETRY CONTENT EXTRACTION", "queued " + queued + " failed reading(s) again");
         return queued;

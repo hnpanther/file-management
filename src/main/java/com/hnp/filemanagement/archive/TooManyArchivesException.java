@@ -12,14 +12,19 @@ public class TooManyArchivesException extends RuntimeException implements Locali
 
     private final int most;
 
-    public TooManyArchivesException(int most) {
-        super("you are receiving " + most + " folder exports already, which is as many as one may at once; try again when one is done");
+    private final boolean everybody;
+
+    /** @param everybody whether it is the server's own bound that is reached, and not the caller's */
+    public TooManyArchivesException(int most, boolean everybody) {
+        super(everybody ? most + " folder exports are in progress, which is as many as this server sends at once; try again shortly"
+                : "you are receiving " + most + " folder exports already, which is as many as one may at once; try again when one is done");
         this.most = most;
+        this.everybody = everybody;
     }
 
     @Override
     public Optional<String> getMessageCode() {
-        return Optional.of("archive.tooMany");
+        return Optional.of(everybody ? "archive.serverBusy" : "archive.tooMany");
     }
 
     @Override

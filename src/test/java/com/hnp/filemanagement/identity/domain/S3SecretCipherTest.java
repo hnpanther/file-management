@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.identity.domain;
 
+import org.springframework.mock.env.MockEnvironment;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -54,5 +55,36 @@ class S3SecretCipherTest {
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("32 bytes");
         assertThatThrownBy(() -> new S3SecretCipher("not base64 !!")).isInstanceOf(IllegalStateException.class)
                 .hasMessageNotContaining("not base64 !!");
+    }
+
+    @Test
+    @DisplayName("the development key, public in the repository, does not start on production; anywhere else it does (issue 151)")
+    void theDevelopmentKeyIsRefusedOnProduction() {
+        MockEnvironment production = new MockEnvironment();
+        production.setActiveProfiles("prod", "local");
+        assertThatThrownBy(() -> new S3SecretCipher(S3SecretCipher.DEVELOPMENT_KEY, "", production))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("FILEMANAGEMENT_S3_SECRET_ENCRYPTION_KEY")
+                .hasMessageContaining("openssl rand -base64 32").hasMessageNotContaining(S3SecretCipher.DEVELOPMENT_KEY);
+        assertThat(new S3SecretCipher(MASTER, "", production).configured()).isTrue();
+        assertThat(new S3SecretCipher("", "", production).configured()).isFalse();
+        MockEnvironment local = new MockEnvironment();
+        local.setActiveProfiles("local");
+        assertThat(new S3SecretCipher(S3SecretCipher.DEVELOPMENT_KEY, "", local).configured()).isTrue();
+    }
+
+    @Test
+    @DisplayName("after the key is changed: what the development key or the one before it sealed still opens, and is sealed again")
+    void aChangedKey() {
+        String underDevelopment = new S3SecretCipher(S3SecretCipher.DEVELOPMENT_KEY).encrypt("secret", "FMKEY1");
+        S3SecretCipher own = new S3SecretCipher(MASTER);
+        assertThat(own.decrypt(underDevelopment, "FMKEY1")).isEqualTo("secret");
+        String again = own.resealed(underDevelopment, "FMKEY1").orElseThrow();
+        assertThat(own.resealed(again, "FMKEY1")).isEmpty();
+
+        byte[] bytes = new byte[32];
+        bytes[0] = 7;
+        String next = Base64.getEncoder().encodeToString(bytes);
+        assertThat(new S3SecretCipher(next, MASTER).decrypt(again, "FMKEY1")).isEqualTo("secret");
+        assertThatThrownBy(() -> new S3SecretCipher(next).decrypt(again, "FMKEY1")).isInstanceOf(IllegalStateException.class);
     }
 }

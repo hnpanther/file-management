@@ -12,7 +12,9 @@ import java.util.List;
 /**
  * The files of a folder and of every folder below it, as an export takes them: of each file its newest revision in each
  * format - what the S3 listing shows of it ({@code S3ListingRepository}) - and only those the reader may read, asked in
- * the statement ({@link ReadScopeSql}), the files given to them one by one among them.
+ * the statement ({@link ReadScopeSql}), the files given to them one by one among them. A file the lists of the folder do not
+ * show ({@code search_hidden}: a controlled document not published yet) is not in it either, and is not said to be missing
+ * (issue 179).
  */
 @Repository
 class FolderArchiveRepository {
@@ -48,7 +50,7 @@ class FolderArchiveRepository {
                 FROM folder fo
                 JOIN file_info fi ON fi.folder_id = fo.id
                 JOIN file_details d ON d.file_info_id = fi.id
-                WHERE fo.path LIKE :folderPath || '%'
+                WHERE fo.path LIKE :folderPath || '%' AND fi.search_hidden = FALSE
                 """ + "AND " + ReadScopeSql.readableFile(scope, "fo", "fi") + "\nAND " + NEWEST_PER_FORMAT + "LIMIT :limit";
         return jdbc.query(sql, parameters(folderPath, scope).addValue("limit", limit), (row, n) -> new Row(
                 row.getString("key_path"), row.getString("file_name"), row.getString("file_extension"),
@@ -65,7 +67,7 @@ class FolderArchiveRepository {
                 SELECT EXISTS (
                     SELECT 1 FROM folder fo
                     JOIN file_info fi ON fi.folder_id = fo.id
-                    WHERE fo.path LIKE :folderPath || '%'
+                    WHERE fo.path LIKE :folderPath || '%' AND fi.search_hidden = FALSE
                 """ + "AND NOT " + ReadScopeSql.readableFile(scope, "fo", "fi") + ")";
         return Boolean.TRUE.equals(jdbc.queryForObject(sql, parameters(folderPath, scope), Boolean.class));
     }

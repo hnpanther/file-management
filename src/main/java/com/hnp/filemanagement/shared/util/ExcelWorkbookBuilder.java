@@ -1,5 +1,8 @@
 package com.hnp.filemanagement.shared.util;
 
+import org.apache.commons.compress.archivers.zip.Zip64Mode;
+import org.apache.poi.xssf.streaming.SXSSFWorkbook;
+import java.util.regex.Pattern;
 import com.hnp.filemanagement.shared.exception.BusinessException;
 import org.apache.poi.ss.usermodel.BorderStyle;
 import org.apache.poi.ss.usermodel.Cell;
@@ -11,7 +14,6 @@ import org.apache.poi.ss.usermodel.IndexedColors;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.VerticalAlignment;
-import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -34,11 +36,14 @@ public final class ExcelWorkbookBuilder {
     public static final String XLSX_CONTENT_TYPE =
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
-    private final XSSFWorkbook workbook = new XSSFWorkbook();
+    /** The rows go to a temporary file as they are written (issue 174): only the last hundred are objects at once. */
+    private final SXSSFWorkbook workbook = new SXSSFWorkbook(100);
     private final CellStyle headerStyle;
     private final CellStyle cellStyle;
 
     public ExcelWorkbookBuilder() {
+        // Its default marks every part as larger than 4 GB, which this application's own import, and older readers, refuse.
+        workbook.setZip64Mode(Zip64Mode.AsNeeded);
         Font headerFont = workbook.createFont();
         headerFont.setBold(true);
         headerFont.setFontHeightInPoints((short) 11);
@@ -70,7 +75,7 @@ public final class ExcelWorkbookBuilder {
         Row headerRow = sheet.createRow(0);
         headerRow.setHeightInPoints(22);
         for (int c = 0; c < colCount; c++) {
-            String text = headers.get(c) == null ? "" : headers.get(c);
+            String text = headers.get(c) == null ? "" : guardFormula(headers.get(c));
             Cell cell = headerRow.createCell(c);
             cell.setCellValue(text);
             cell.setCellStyle(headerStyle);
@@ -130,15 +135,13 @@ public final class ExcelWorkbookBuilder {
         style.setBorderRight(BorderStyle.THIN);
     }
 
-    private static String guardFormula(String value) {
-        if (value.isEmpty()) {
-            return value;
-        }
-        char first = value.charAt(0);
-        if (first == '=' || first == '+' || first == '@') {
-            return "'" + value;
-        }
-        return value;
+    private static final Pattern FORMULA = Pattern.compile("^[\\s\\p{Cntrl}]*[=+@-].*", Pattern.DOTALL);
+    /** A dash standing for nothing, and a negative number: neither is a formula. */
+    private static final Pattern NO_FORMULA = Pattern.compile("-|-[0-9]+([.,][0-9]+)*");
+
+    /** Excel runs no text cell of an .xlsx; the same sheet saved as CSV and opened from there would (issue 160). */
+    static String guardFormula(String value) {
+        return FORMULA.matcher(value).matches() && !NO_FORMULA.matcher(value).matches() ? "'" + value : value;
     }
 
     private static String sanitizeSheetName(String raw) {

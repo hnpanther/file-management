@@ -173,9 +173,29 @@ class FolderArchiveTest extends DatabaseSupport {
     @Test
     @DisplayName("names no program may be trusted to write - .., a drive's colon, a control character - are made harmless")
     void unsafeNames() {
-        assertThat(FolderArchiveService.safePath("a/../b")).isEqualTo("a/_../b");
-        assertThat(FolderArchiveService.safePath("./C:\\x\u0007y")).isEqualTo("_./C__x_y");
+        assertThat(FolderArchiveService.safePath("a/../b")).isEqualTo("a/_/b");
+        assertThat(FolderArchiveService.safePath("./C:\\x\u0007y")).isEqualTo("_/C__x_y");
+        assertThat(FolderArchiveService.safePath("CON/aux.v1/Com1 /console")).isEqualTo("_CON/_aux.v1/Com1_/console");
+        assertThat(FolderArchiveService.safePath("a. ./b ")).isEqualTo("a_/b_");
         assertThat(FolderArchiveService.safePath("شرکت نمونه/v1.2 (نهایی)")).isEqualTo("شرکت نمونه/v1.2 (نهایی)");
+    }
+
+    @Test
+    @DisplayName("a file named as a folder beside it is given another name: both could not be unpacked into one place (issue 182)")
+    void aFileNamedAsAFolder() throws Exception {
+        file(folder(contracts, "پیوست.txt", null), "inside.txt", "inside");
+        file(contracts, "پیوست.txt", "beside");
+        assertThat(unzip(web(contracts, admin())).keySet())
+                .contains("قراردادها/پیوست.txt/inside.txt", "قراردادها/پیوست (2).txt").doesNotContain("قراردادها/پیوست.txt");
+    }
+
+    @Test
+    @DisplayName("a file its folder's lists do not show - a controlled document not published yet - is not in it, and not called missing (issue 179)")
+    void whatTheFolderDoesNotShow() throws Exception {
+        jdbc.update("UPDATE file_info SET search_hidden = TRUE WHERE id = ?", file(contracts, "draft.txt", "draft"));
+        MockHttpServletResponse answer = web(contracts, reader(contracts, "READ"));
+        assertThat(answer.getHeader("X-Archive-Complete")).isEqualTo("true");
+        assertThat(unzip(answer).keySet()).containsExactly("قراردادها/قرارداد اصلی.txt");
     }
 
     // ------------------------------------------------------------------ for whom

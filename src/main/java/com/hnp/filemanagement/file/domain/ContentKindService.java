@@ -141,6 +141,9 @@ public class ContentKindService {
         if (!MEDIA_TYPE.matcher(mediaType).matches()) {
             throw new InvalidDataException("media type must look like type/subtype: " + form.getMediaType());
         }
+        if (ContentTypes.isBrowserActiveType(mediaType)) {
+            throw new InvalidDataException(mediaType + " is something a browser would run; no kind is served as it");
+        }
 
         ContentKind kind = new ContentKind();
         kind.setExtension(extension);

@@ -325,6 +325,11 @@ class S3ApiTest extends DatabaseSupport {
             HttpResponse<byte[]> ok = http.send(HttpRequest.newBuilder(url).build(), HttpResponse.BodyHandlers.ofByteArray());
             assertThat(ok.statusCode()).isEqualTo(200);
             assertThat(ok.body()).isEqualTo(pdf(900, 12));
+            assertThat(ok.headers().firstValue("Content-Disposition")).as("saved, never run (issue 156)").contains("attachment");
+            assertThat(ok.headers().firstValue("Content-Security-Policy").orElse("")).contains("default-src 'none'");
+            HttpResponse<String> hostUnsigned = http.send(HttpRequest.newBuilder(URI.create(url.toString()
+                    .replace("X-Amz-SignedHeaders=host", "X-Amz-SignedHeaders=range"))).build(), HttpResponse.BodyHandlers.ofString());
+            assertThat(hostUnsigned.statusCode()).isEqualTo(400);
 
             // The signature's first digit changed - to another digit always, or a signature that
             // happened to start with the replacement (one in sixteen) would be sent unchanged.

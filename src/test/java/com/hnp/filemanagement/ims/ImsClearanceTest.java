@@ -231,6 +231,36 @@ class ImsClearanceTest extends DatabaseSupport {
         assertThat(told(manager)).isZero();
     }
 
+    @Test
+    @DisplayName("a document returned to an author who is not cleared any more: the managers are told, who can hand it over, and not the author (issue 153)")
+    void returnedToAnAuthorNoLongerCleared() {
+        Doc doc = sent(ImsConfidentiality.CONFIDENTIAL);
+        takeClearanceFrom(author);
+        long before = told(author);
+        long managers = told(clearedManager);
+        documents.returnRevisionToDraft(doc.id(), doc.rev(), "دلیل محرمانه", clearedManager.getId());
+        assertThat(told(author)).isEqualTo(before);
+        assertThat(told(admin) + told(clearedManager)).isGreaterThan(managers);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM notification WHERE recipient_user_id = ? AND body LIKE '%محرمانه%'",
+                Long.class, author.getId())).isZero();
+    }
+
+    @Test
+    @DisplayName("a manager who loses the clearance loses the pooled work on what they may no longer read, and that only (issue 153)")
+    void pooledWorkGoesWithTheClearance() {
+        sent(ImsConfidentiality.CONFIDENTIAL);
+        sent(ImsConfidentiality.ORDINARY);
+        assertThat(openTasks(clearedManager)).isEqualTo(2);
+        takeClearanceFrom(clearedManager);
+        documents.withdrawFromUncleared(new com.hnp.filemanagement.identity.domain.UserService.RolesChanged(clearedManager.getId(), admin.getId()));
+        assertThat(openTasks(clearedManager)).isEqualTo(1);
+    }
+
+    private long openTasks(User person) {
+        flush();
+        return jdbc.queryForObject("SELECT count(*) FROM work_task WHERE assignee_user_id = ? AND status = 'OPEN'", Long.class, person.getId());
+    }
+
     // ---------------------------------------------------------------- helpers
 
     private record Doc(String id, String rev) {

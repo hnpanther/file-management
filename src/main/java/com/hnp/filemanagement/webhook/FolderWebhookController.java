@@ -48,7 +48,7 @@ public class FolderWebhookController {
     // WEBHOOKS_PAGE
     @PreAuthorize("hasAuthority('WEBHOOKS_PAGE') || hasAuthority('ADMIN')")
     @GetMapping
-    public String list(Model model) {
+    public String list(@AuthenticationPrincipal UserDetailsImpl principal, Model model) {
         globalGeneralLogging.detail("folder webhooks page");
         model.addAttribute("conditions", WebhookConditions.ANY);
         var roles = filters.roles();
@@ -57,7 +57,7 @@ public class FolderWebhookController {
         model.addAttribute("actorUnits", units);
         model.addAttribute("actorRoleLabels", WebhookFilters.labels(roles));
         model.addAttribute("actorUnitLabels", WebhookFilters.labels(units));
-        model.addAttribute("rules", folderWebhookService.listAllRules());
+        model.addAttribute("rules", folderWebhookService.listRules(principal.getId()));
         model.addAttribute("allowedHosts", webhookProperties.allowedHosts());
         return VIEW;
     }
@@ -65,10 +65,10 @@ public class FolderWebhookController {
     // WEBHOOKS_PAGE
     @PreAuthorize("hasAuthority('WEBHOOKS_PAGE') || hasAuthority('ADMIN')")
     @GetMapping("/export.xlsx")
-    public ResponseEntity<byte[]> exportExcel() {
+    public ResponseEntity<byte[]> exportExcel(@AuthenticationPrincipal UserDetailsImpl principal) {
         globalGeneralLogging.detail("export folder webhook rules excel");
         return ExcelWorkbookBuilder.toResponse(
-                folderWebhookService.exportRulesExcel(), "folder-webhooks.xlsx");
+                folderWebhookService.exportRulesExcel(principal.getId()), "folder-webhooks.xlsx");
     }
 
     // SAVE_WEBHOOK

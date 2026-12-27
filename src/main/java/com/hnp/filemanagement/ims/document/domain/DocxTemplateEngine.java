@@ -1,5 +1,10 @@
 package com.hnp.filemanagement.ims.document.domain;
 
+import org.xml.sax.SAXException;
+import org.w3c.dom.Element;
+import org.apache.poi.ooxml.util.DocumentHelper;
+import java.util.Locale;
+import java.util.HashSet;
 import com.hnp.filemanagement.shared.exception.InvalidDataException;
 import org.apache.poi.common.usermodel.PictureType;
 import org.apache.poi.openxml4j.util.ZipSecureFile;
@@ -118,6 +123,7 @@ public class DocxTemplateEngine {
      */
     public ExtractedPlaceholders extractPlaceholders(byte[] docxBytes) {
         validateArchiveSafety(docxBytes);
+        requireNoOutsideParts(docxBytes);
         Set<String> fields = new LinkedHashSet<>();
         Map<String, Set<String>> groups = new LinkedHashMap<>();
 
@@ -615,6 +621,34 @@ public class DocxTemplateEngine {
                 "ims.document.error.wordTooLarge", MAX_BYTES / (1024 * 1024));
     }
 
+    /**
+     * Refuses a template whose parts Word would fetch from elsewhere as it opens what is made of it - an attached template, a
+     * linked picture - from a share with the reader's own credentials, say (issue 159). A link a person clicks is fine.
+     * Asked of a template as it is uploaded, after {@link #validateArchiveSafety} bounded it.
+     */
+    private static void requireNoOutsideParts(byte[] bytes) {
+        try (ZipInputStream zis = new ZipInputStream(new ByteArrayInputStream(bytes))) {
+            ZipEntry entry;
+            while ((entry = zis.getNextEntry()) != null) {
+                if (!entry.getName().toLowerCase(Locale.ROOT).endsWith(".rels")) {
+                    continue;
+                }
+                // POI's reader: no external entity, no DTD.
+                var relationships = DocumentHelper.readDocument(new ByteArrayInputStream(zis.readAllBytes()))
+                        .getElementsByTagNameNS("*", "Relationship");
+                for (int i = 0; i < relationships.getLength(); i++) {
+                    Element relationship = (Element) relationships.item(i);
+                    if ("External".equalsIgnoreCase(relationship.getAttribute("TargetMode"))
+                            && !relationship.getAttribute("Type").endsWith("/hyperlink")) {
+                        throw new InvalidDataException("docx takes a part from elsewhere", "ims.template.error.outsidePart");
+                    }
+                }
+            }
+        } catch (IOException | SAXException e) {
+            throw new InvalidDataException("could not read docx relationships", "ims.template.error.invalidDocx");
+        }
+    }
+
     private static void validateArchiveSafety(byte[] bytes) {
         if (bytes == null || bytes.length < 4) {
             throw new InvalidDataException("invalid docx archive", "ims.template.error.invalidDocx");
@@ -622,6 +656,7 @@ public class DocxTemplateEngine {
         int entryCount = 0;
         long totalBytes = 0;
         boolean hasDocumentXml = false;
+        Set<String> names = new HashSet<>();
         try (ZipInputStream zis = new ZipInputStream(new ByteArrayInputStream(bytes))) {
             ZipEntry entry;
             byte[] buf = new byte[8192];
@@ -633,6 +668,13 @@ public class DocxTemplateEngine {
                 String name = entry.getName();
                 if (name.contains("..") || name.startsWith("/") || name.startsWith("\\")) {
                     throw new InvalidDataException("unsafe entry path in docx archive", "ims.template.error.invalidDocx");
+                }
+                if (!names.add(name.toLowerCase(Locale.ROOT))) {
+                    // Two entries of one name: what is checked here need not be what Word opens (issue 159).
+                    throw new InvalidDataException("the same entry twice in docx archive", "ims.template.error.invalidDocx");
+                }
+                if (name.toLowerCase(Locale.ROOT).endsWith("vbaproject.bin")) {
+                    throw new InvalidDataException("macros in docx archive", "ims.template.error.macros");
                 }
                 if ("word/document.xml".equals(name)) {
                     hasDocumentXml = true;

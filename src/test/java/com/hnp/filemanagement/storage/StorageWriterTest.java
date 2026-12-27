@@ -34,6 +34,8 @@ class StorageWriterTest extends DatabaseSupport {
     @Autowired
     private StorageWriter underTest;
     @Autowired
+    private StorageWriteJournal notes;
+    @Autowired
     private BlobStore blobStore;
     @Autowired
     private FileStorageWriteRepository journal;
@@ -43,6 +45,12 @@ class StorageWriterTest extends DatabaseSupport {
     @AfterEach
     void clearJournal() {
         // Nothing rolls back here, so the notes of a failed test would follow the suite around.
+        journal.deleteAll();
+    }
+
+    /** Nor those another test left: a store that did not answer leaves its note on purpose (issue 165). */
+    @org.junit.jupiter.api.BeforeEach
+    void beginWithNoNotes() {
         journal.deleteAll();
     }
 
@@ -123,6 +131,21 @@ class StorageWriterTest extends DatabaseSupport {
         assertThat(blobStore.exists(key())).isTrue();
         assertThat(contentOf(key())).isEqualTo("the file that is already stored");
         assertThat(journal.count()).isZero();
+    }
+
+    @Test
+    @DisplayName("a store that failed without saying what it did leaves the note: the sweeper removes what may be there (issue 165)")
+    void anAmbiguousFailureLeavesTheNote() {
+        BlobStore silent = org.mockito.Mockito.mock(BlobStore.class);
+        org.mockito.Mockito.when(silent.put(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                .thenThrow(new com.hnp.filemanagement.shared.exception.StorageUnavailableException("timed out"));
+        StorageWriter writer = new StorageWriter(silent, notes);
+
+        assertThatThrownBy(() -> transaction().executeWithoutResult(status -> writer.write(KEY, bytes("x"))))
+                .isInstanceOf(com.hnp.filemanagement.shared.exception.StorageUnavailableException.class);
+
+        assertThat(journal.findAll()).extracting(FileStorageWrite::getStorageKey).containsExactly(KEY);
+        assertThat(writer.isUnderWay(KEY)).isFalse();
     }
 
     @Test

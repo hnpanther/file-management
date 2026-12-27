@@ -84,7 +84,7 @@ public class NotificationWebhookDispatcher {
         try {
             URI uri = URI.create(target.url().trim());
             // Asked again at every send: a host taken off the list is called no more, whatever was saved.
-            if (!WebhookHosts.allowed(uri, properties.allowedHosts())) {
+            if (!WebhookHosts.maySend(uri, properties.allowedHosts())) {
                 log.warn("notification webhook not sent, its host is not allowed: recipientUserId={}", recipientUserId);
                 return;
             }

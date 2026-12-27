@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.ims.document.web;
 
+import com.hnp.filemanagement.shared.web.ReturnTo;
 import com.hnp.filemanagement.identity.security.UserDetailsImpl;
 import com.hnp.filemanagement.ims.core.web.ImsUploads;
 import com.hnp.filemanagement.ims.ImsFeatureGuard;
@@ -105,6 +106,6 @@ public class ImsSignatureController {
     }
 
     private static String safeReturnTo(String returnTo) {
-        return (returnTo != null && returnTo.startsWith("/ims")) ? returnTo : "/ims/settings/org-units";
+        return ReturnTo.within("/ims", returnTo, "/ims/settings/org-units");
     }
 }

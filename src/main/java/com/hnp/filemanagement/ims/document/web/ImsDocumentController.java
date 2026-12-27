@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.ims.document.web;
 
+import com.hnp.filemanagement.shared.web.ReturnTo;
 import com.hnp.filemanagement.ims.document.domain.ImsDocumentListService;
 import com.hnp.filemanagement.ims.document.domain.ImsDocumentOrder;
 import com.hnp.filemanagement.identity.security.UserDetailsImpl;
@@ -471,7 +472,7 @@ public class ImsDocumentController {
         } catch (RuntimeException e) {
             flash.addFlashAttribute("imsError", messages.error(e));
         }
-        return "redirect:" + ((returnTo != null && returnTo.startsWith("/ims")) ? returnTo : "/ims/documents/" + externalId);
+        return "redirect:" + ReturnTo.within("/ims", returnTo, "/ims/documents/" + externalId);
     }
 
     @PreAuthorize("hasAuthority('IMS_DOCUMENT_MANAGE') || hasAuthority('IMS_DOCUMENT_PUBLISH') || hasAuthority('ADMIN')")

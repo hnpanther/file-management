@@ -274,7 +274,8 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
         Folder targetFolder = folderRepository.findById(folderId).orElse(null);
         requireManagedTarget(targetFolder);
 
-        Optional<FileInfo> existing = fileInfoRepository.findByFolderIdAndFileNameWithDetails(folderId, baseName);
+        Optional<FileInfo> existing = fileService.holdNamed(folderId, baseName)
+                .filter(file -> file.getFileName().equalsIgnoreCase(baseName));
         if (existing.isPresent()) {
             FileInfo fileInfo = existing.get();
             FileDetails latest = fileDetailsRepository.findByFileInfoIdIn(List.of(fileInfo.getId())).stream()
@@ -327,6 +328,7 @@ public class DmsDocumentAdapter implements ImsDocumentPort {
     @Override
     @Transactional
     public void setFileSearchHidden(int fileInfoId, boolean hidden) {
+        fileInfoRepository.lockForChange(fileInfoId);
         fileInfoRepository.findById(fileInfoId).ifPresent(fi -> fi.setSearchHidden(hidden));
     }
 

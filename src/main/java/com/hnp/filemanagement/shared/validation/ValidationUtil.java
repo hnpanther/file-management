@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.shared.validation;
 
+import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -18,6 +19,10 @@ import java.util.Set;
 public final class ValidationUtil {
 
     private static final String FORBIDDEN = "<>:\"|?*";
+
+    /** Turn the letters after them round: {@code gpj.exe} reads as {@code exe.jpg}. The marks Persian text uses are fine. */
+    private static final char LEFT_TO_RIGHT_OVERRIDE = 0x202D;
+    private static final char RIGHT_TO_LEFT_OVERRIDE = 0x202E;
 
     /** Windows refuses these as file or directory names, with or without an extension, in any case. */
     private static final Set<String> RESERVED = Set.of(
@@ -54,7 +59,7 @@ public final class ValidationUtil {
     }
 
     private static boolean isSafeSegment(String name) {
-        if (name.isEmpty() || name.equals(".") || name.equals("..")) {
+        if (name == null || name.isEmpty() || name.equals(".") || name.equals("..")) {
             return false;
         }
         if (name.startsWith(" ") || name.endsWith(" ") || name.endsWith(".")) {
@@ -62,12 +67,13 @@ public final class ValidationUtil {
         }
         for (int i = 0; i < name.length(); i++) {
             char c = name.charAt(i);
-            if (c == '/' || c == '\\' || c < 0x20 || c == 0x7f || FORBIDDEN.indexOf(c) >= 0) {
+            if (c == '/' || c == '\\' || c < 0x20 || (c >= 0x7f && c < 0xa0) || c == LEFT_TO_RIGHT_OVERRIDE
+                    || c == RIGHT_TO_LEFT_OVERRIDE || FORBIDDEN.indexOf(c) >= 0) {
                 return false;
             }
         }
         int dot = name.indexOf('.');
         String stem = dot < 0 ? name : name.substring(0, dot);
-        return !RESERVED.contains(stem.toUpperCase());
+        return !RESERVED.contains(stem.stripTrailing().toUpperCase(Locale.ROOT));
     }
 }

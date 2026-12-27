@@ -22,7 +22,7 @@ follow it. This file adds only the points worth repeating for an AI assistant wo
 
 ## Verify, don't infer
 
-* **Read the version in `pom.xml`; never take it from the log.** It is Spring Boot 4.1.1 on Java
+* **Read the version in `pom.xml`; never take it from the log.** It is Spring Boot 4.2.0 on Java
   25 now, but a merge once discarded an upgrade and left the commit log claiming a version the
   build never had ([issue 1](docs/issues.md#1-the-spring-boot-upgrade-was-silently-reverted-by-a-merge--s1)).
 * **The tests need only a Docker daemon.** `support/DatabaseSupport` starts a PostgreSQL 18
@@ -158,9 +158,13 @@ follow it. This file adds only the points worth repeating for an AI assistant wo
   `ContentFolding`) raises `ContentIndexer.VERSION` - the pages are worked through again behind it - and brings a migration for the names'
   stored keys. A way of answering a search (`ContentSearchSql.Path`) must answer as the others do: `ContentSearchPathsTest`. A suggested
   word is shown only after a search in the reader's own scope found it.
-* **A change to a file holds its row first** (issue 163): `FileInfoRepository.lockForChange` (a delete: `lockAndReadFolderPath`), then reads it. A new way
-  to change one does too, or it brings a deleted file back out of the bin. Lock order: `FolderClassLock`, the file, the folder it goes into, the content queue's.
-* **Nothing on an upload's way takes a second pooled connection** (issue 170): no `REQUIRES_NEW` there; the storage notes use `JournalConnections`.
+* **A change to a file holds its row first** (issue 163): `FileInfoRepository.lockForChange` (a delete: `lockAndReadFolderPath`), then reads it through
+  `ReadAfterLock` - what was loaded before the lock is stale. A new way to change one does too, or it brings a deleted file back out of the bin; a new name in a
+  folder holds `FileNameLock`. Lock order: `FolderClassLock`, the name, the file, the folder it goes into (a subtree: `lockSubtree`), the quota, the content queue's.
+* **Nothing on an upload's way takes a second pooled connection** (issue 170): no `REQUIRES_NEW` there; the storage notes use `JournalConnections`, by plain JDBC -
+  a `JdbcTemplate` keeps its connection until the transaction ends. A folder's quota is asked twice, the second time under its lock (`requireStillRoom`).
+* **A secret kept in the database is sealed by `S3SecretCipher`, and its column is named in `SecretResealer`** (issue 151), or changing the key loses it.
+* **What only an administrator may do is asked in the service too** (`RequestAuthority.requireAdministrator`), and a page to go back to goes through `ReturnTo`.
 * **Making a file public is a permission of its own, at upload too** (issue 152): `REST_CHANGE_FILE_INFO_STATE` on the web, the key's `may_publish` in v1.
   Roles and API keys are made and changed with `ADMIN` alone (issue 154); a new handler that does either asks for nothing less.
 * **What is kept is not deleted** (roadmap 13.5, package `retention`): a new way to delete, purge, move, restore or reclass a file or a
@@ -226,7 +230,7 @@ follow it. This file adds only the points worth repeating for an AI assistant wo
   revision sets `createdByApiKey` as `FileService` does.
 * **Every authentication decision is a `sign_in_event`** (2.17.1): through `SignInAudit` - the form's success
   handler, `LockoutAuthenticationManager` for every refusal (the form and the drive's HTTP Basic - `/api/**` takes an API
-  key and no password), the sign-out handler,
+  key and no password, but from the accounts `ApiPasswordAccounts` names), the sign-out handler,
   `ActiveUserSessions` for an ended session, a destroyed session that timed out. A new way to sign in or to end a
   session records too. Written by `SignInRecorder` off the request, never in its transaction; never a password,
   never a session's id (`handleOf`).

@@ -1,5 +1,7 @@
 package com.hnp.filemanagement.webhook;
 
+import com.hnp.filemanagement.identity.domain.PermissionEnum;
+import com.hnp.filemanagement.identity.security.RequestAuthority;
 import com.hnp.filemanagement.audit.domain.ActionEnum;
 import com.hnp.filemanagement.audit.domain.ActionHistoryService;
 import com.hnp.filemanagement.audit.domain.EntityEnum;
@@ -51,6 +53,11 @@ public class FolderWebhookService {
                                String status, Integer httpStatus, String responseJson,
                                String errorMessage, String requestedByUsername,
                                Instant sentAt, Instant completedAt, Instant createdAt) {
+
+        ResponseView withoutError() {
+            return new ResponseView(id, externalId, ruleId, ruleName, fileInfoId, fileDetailsId, fileName, version, status,
+                    httpStatus, null, null, requestedByUsername, sentAt, completedAt, createdAt);
+        }
     }
 
     private final WebhookFilters filters;
@@ -97,15 +104,24 @@ public class FolderWebhookService {
         this.clock = clock;
     }
 
-    public List<RuleView> listAllRules() {
+    /** The rules on the folders this person may read: a rule names its folder and where its files go (issue 157). */
+    public List<RuleView> listRules(int principalId) {
+        var access = folderAccessService.accessFor(principalId);
         return ruleRepository.findAllWithFolderAndCreator().stream()
+                .filter(rule -> access.canRead(rule.getFolder().getPath()))
                 .map(FolderWebhookService::toRuleView)
                 .toList();
     }
 
+    /**
+     * What the receivers answered for this file. An answer that succeeded is for the file's readers - that is what it is
+     * asked for; what a failure said (an inner address, a receiver's error page) is for those who look after the rules.
+     */
     public List<ResponseView> listResponsesForFile(int fileInfoId) {
+        boolean administers = RequestAuthority.holdsAny(PermissionEnum.WEBHOOKS_PAGE, PermissionEnum.SAVE_WEBHOOK);
         return responseRepository.findByFileInfoIdWithDetails(fileInfoId).stream()
                 .map(FolderWebhookService::toResponseView)
+                .map(view -> administers || !"FAILED".equals(view.status()) ? view : view.withoutError())
                 .toList();
     }
 
@@ -197,10 +213,16 @@ public class FolderWebhookService {
         return toRuleView(rule);
     }
 
+    /** The rule, of a folder this person may read; any other is not there, as {@link #createRule} says of its folder. */
+    private FolderWebhookRule requireRule(int ruleId, int principalId) {
+        return ruleRepository.findById(ruleId)
+                .filter(rule -> folderAccessService.accessFor(principalId).canRead(rule.getFolder().getPath()))
+                .orElseThrow(() -> new ResourceNotFoundException("folder webhook rule not found: id=" + ruleId));
+    }
+
     @Transactional
     public void toggleRuleEnabled(int ruleId, int principalId) {
-        FolderWebhookRule rule = ruleRepository.findById(ruleId)
-                .orElseThrow(() -> new ResourceNotFoundException("folder webhook rule not found: id=" + ruleId));
+        FolderWebhookRule rule = requireRule(ruleId, principalId);
         rule.setEnabled(!rule.isEnabled());
         rule.setUpdatedAt(Instant.now(clock));
         actionHistoryService.saveActionHistory(EntityEnum.FolderWebhookRule, rule.getId(),
@@ -210,8 +232,7 @@ public class FolderWebhookService {
 
     @Transactional
     public void deleteRule(int ruleId, int principalId) {
-        FolderWebhookRule rule = ruleRepository.findById(ruleId)
-                .orElseThrow(() -> new ResourceNotFoundException("folder webhook rule not found: id=" + ruleId));
+        FolderWebhookRule rule = requireRule(ruleId, principalId);
         String name = rule.getName();
         ruleRepository.delete(rule);
         actionHistoryService.saveActionHistory(EntityEnum.FolderWebhookRule, ruleId, ActionEnum.DELETE,
@@ -285,8 +306,8 @@ public class FolderWebhookService {
         scheduleAfterCommit(List.of(row.getId()));
     }
 
-    public byte[] exportRulesExcel() {
-        List<RuleView> rules = listAllRules();
+    public byte[] exportRulesExcel(int principalId) {
+        List<RuleView> rules = listRules(principalId);
         ExcelWorkbookBuilder wb = new ExcelWorkbookBuilder();
         wb.addSheet("وب‌هوک‌های ارسال فایل پوشه",
                 List.of("عنوان", "پوشه هدف", "شامل زیرپوشه‌ها", "آدرس وب‌هوک", "وضعیت", "مهلت (ثانیه)", "ایجادکننده", "تاریخ ایجاد",

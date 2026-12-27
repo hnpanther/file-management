@@ -619,11 +619,14 @@ registerSynchronization(...)     ← afterCompletion:
 transaction whose outcome is in doubt. What stays in it is what nobody was alive to clear — the
 process was killed between the write and the commit — and `StorageSweeper` settles each note
 older than `unfinished-after-minutes` against `file_details.storage_key`: a key a revision claims
-keeps its bytes, a key nothing claims loses them. It is a scheduled job (`SchedulingConfig`: they share
+keeps its bytes, a key nothing claims loses them, a write still under way in this process is left alone however old, and while the store does
+not answer the notes wait. A write that failed leaves its note too, unless the key was taken: a store that did not answer may have kept
+the bytes. It is a scheduled job (`SchedulingConfig`: they share
 `spring.task.scheduling.pool.size` threads), and it reads notes rather than walking the storage root, so its cost is the
 number of uploads in flight and not the number of files stored.
 
-**The notes have connections of their own** (`JournalConnections`, at most four, opened when needed). An upload holds one connection of the
+**The notes have connections of their own** (`JournalConnections`, at most four, opened when needed, used by plain JDBC and given back at once - Spring's `JdbcTemplate` would keep one
+until the upload's transaction ends). An upload holds one connection of the
 pool while its bytes are written; when the note took a second from the same pool, twenty uploads beginning together each held one and
 waited for another ([issue 170](issues.md)). Nothing else may take a second connection inside a transaction - no `REQUIRES_NEW` on
 the way of an upload.
@@ -649,8 +652,10 @@ Every change to a file - its description, its state, its folder, its metadata, a
 (`FileInfoRepository.lockForChange`; a delete, `lockAndReadFolderPath`) and only then reads it. So two new versions take two numbers, and
 a file deleted meanwhile is a `404` instead of being written back out of the bin ([issue 163](issues.md)). `FileInfo` and `FileDetails` are
 `@DynamicUpdate`: a change writes its own columns, never a check-out's back to nothing. The lock of a change is `FOR NO KEY UPDATE`, which
-holds up no row that merely names the file. A new file holds its folder's row once its bytes are written. The order is always the class lock
-(`FolderClassLock`), the file, the folder it goes into, the content queue's.
+holds up no row that merely names the file. What was loaded before the lock is read again (`ReadAfterLock`). A name is held first
+(`FileNameLock`), so that two new files of one name - or of two spellings the search takes for one - are a file and a `409`. A new file holds its
+folder's row once its bytes are written, and deleting a folder holds every folder below it (`FolderRepository.lockSubtree`, in the order of
+their ids). The order is always the class lock (`FolderClassLock`), the name, the file, the folder it goes into, the quota, the content queue's.
 
 ### What each operation touches
 
@@ -938,11 +943,13 @@ the folder from environment variables and never holds a credential in the file.
   `SessionCreationPolicy.STATELESS`. `ApiKeyAuthenticationFilter` is the only way in (issue 130): a request carrying `Authorization: Bearer fmk_…` is resolved through
   `ApiKeyService.authenticate` (hash comparison, enabled, not revoked, not expired) into a principal
   whose `id` is the key's creator and whose `apiKeyId` is set; a password is not compared, only recorded
-  as refused (`SignInAudit.passwordNotTaken`); anything but a good key gets the chain's single
+  as refused (`SignInAudit.passwordNotTaken`) - except of the accounts the operator named for the time an integration takes to
+  move (`ApiPasswordAccounts`, `filemanagement.api.password-accounts`, empty by default), which sign in by HTTP Basic through the same
+  `LockoutAuthenticationManager` as a person; anything but a good key gets the chain's single
   401 entry point. The filter never writes a response of its own.
 * **`@Order(2)` `securityFilterChain`** — everything else. CSRF **on** (all AJAX templates read
   `_csrf` / `_csrf_header` from `<meta>` tags and set the header), form login at `/login`,
-  logout at `/logout`. PermitAll list: `/`, `/share/**`, `/favicon.ico`, `/css/**`, `/js/**`,
+  logout by `POST /logout` with its token (a `GET` goes to `/`). PermitAll list: `/`, `/share/**`, `/favicon.ico`, `/css/**`, `/js/**`,
   `/vendor/**`; `/files/public-files/**` and `/files/public-download/**` follow the
   `public-files.anonymous` setting (`PublicFilesAuthorizationManager`).
   **Two entry points for an unauthenticated request**, chosen by what made it
@@ -1124,7 +1131,8 @@ nothing is created under `Profiles` by hand (`canHoldFolders` and `canHoldFiles`
 `FolderQuotaService.requireRoom(target, bytes)` walks the target's path, and every folder on
 it carrying `quota_bytes` must satisfy `used + incoming <= quota`, `used` being
 `SUM(file_details.file_size)` over that folder's subtree, computed each time (a maintained
-counter would drift; the sum runs over the index on `path`). It is asked before anything is
+counter would drift; the sum runs over the index on `path`). It is asked again when the bytes are written, under a lock of
+that folder's quota (`requireStillRoom`), so that uploads at once cannot pass it together. It is asked before anything is
 inserted on every path that adds bytes: `createNewFile`, `createNewFileDetails` (version and
 format alike), `moveFile` (with the file's revisions as the incoming size) and
 `FolderService.move` (the subtree's), the last two skipping any quota folder the source
@@ -1364,8 +1372,8 @@ later requests) are told apart from a download, and where the address is read - 
 remote address, which Tomcat takes from `X-Forwarded-For` when the proxy sending it is trusted
 (`server.forward-headers-strategy=native`). `DownloadRecorder` never makes a download wait or fail:
 `record` puts the event on a bounded queue (10,000) and returns; a daemon thread writes what is
-queued every second with one batched `INSERT` per 500, through `JdbcTemplate` on a connection of
-its own, outside any request's transaction; a batch the database refuses is logged and dropped, a
+queued every second with one batched `INSERT` per 200, through `JdbcTemplate` on a connection of
+its own, outside any request's transaction; a batch the database refuses is written again record by record, and only the one refused is dropped, in the log, a
 full queue drops and warns at most once a minute, and a clean stop writes what is queued (it is a
 `SmartLifecycle` below the web server's phase, so it stops after the last request). The same
 actor taking the same revision through the same channel within 60 seconds is one download. No

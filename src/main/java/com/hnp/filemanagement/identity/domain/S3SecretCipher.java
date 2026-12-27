@@ -1,5 +1,9 @@
 package com.hnp.filemanagement.identity.domain;
 
+import org.springframework.core.env.Environment;
+import org.springframework.beans.factory.annotation.Autowired;
+import java.util.Optional;
+import java.util.Arrays;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -31,24 +35,58 @@ public class S3SecretCipher {
     private static final int TAG_BITS = 128;
     private static final SecureRandom RANDOM = new SecureRandom();
 
-    private final SecretKeySpec key;
+    /**
+     * The key {@code application.properties} ships for development, public in the git history (issue 151): refused on the
+     * {@code prod} profile, and what an installation that ran on it opens its old secrets with after it set its own.
+     */
+    static final String DEVELOPMENT_KEY = "G+TI2RYViPXVxA3AZeKU2s6tbO07T+nTpNnEPiaJmuU=";
 
-    public S3SecretCipher(@Value("${filemanagement.s3-api.secret-encryption-key:}") String base64Key) {
-        SecretKeySpec parsed = null;
-        if (base64Key != null && !base64Key.isBlank()) {
-            byte[] bytes;
-            try {
-                bytes = Base64.getDecoder().decode(base64Key.trim());
-            } catch (IllegalArgumentException e) {
-                throw new IllegalStateException("filemanagement.s3-api.secret-encryption-key is not base64");
-            }
-            if (bytes.length != 32) {
-                throw new IllegalStateException("filemanagement.s3-api.secret-encryption-key must be 32 bytes (base64 of"
-                        + " 32 random bytes: openssl rand -base64 32); it is " + bytes.length);
-            }
-            parsed = new SecretKeySpec(bytes, "AES");
+    private static final String NAME = "filemanagement.s3-api.secret-encryption-key";
+
+    private final SecretKeySpec key;
+    /** What a secret not sealed under {@link #key} may still be sealed under, until it is sealed again. */
+    private final SecretKeySpec previous;
+
+    @Autowired
+    public S3SecretCipher(@Value("${" + NAME + ":}") String base64Key,
+                          @Value("${filemanagement.s3-api.previous-secret-encryption-key:}") String previousKey,
+                          Environment environment) {
+        this(base64Key, previousKey);
+        if (base64Key != null && DEVELOPMENT_KEY.equals(base64Key.trim())
+                && Arrays.asList(environment.getActiveProfiles()).contains("prod")) {
+            throw new IllegalStateException(NAME + " is the development key, which is public. Set"
+                    + " FILEMANAGEMENT_S3_SECRET_ENCRYPTION_KEY to the base64 of 32 random bytes and start again; what is"
+                    + " stored under the development key is encrypted again by itself. Linux: openssl rand -base64 32."
+                    + " Windows PowerShell: $b = New-Object byte[] 32;"
+                    + " [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); [Convert]::ToBase64String($b)");
         }
-        this.key = parsed;
+    }
+
+    S3SecretCipher(String base64Key) {
+        this(base64Key, "");
+    }
+
+    S3SecretCipher(String base64Key, String previousKey) {
+        this.key = parse(base64Key, NAME);
+        this.previous = parse(previousKey == null || previousKey.isBlank() ? DEVELOPMENT_KEY : previousKey,
+                "filemanagement.s3-api.previous-secret-encryption-key");
+    }
+
+    private static SecretKeySpec parse(String base64Key, String name) {
+        if (base64Key == null || base64Key.isBlank()) {
+            return null;
+        }
+        byte[] bytes;
+        try {
+            bytes = Base64.getDecoder().decode(base64Key.trim());
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException(name + " is not base64");
+        }
+        if (bytes.length != 32) {
+            throw new IllegalStateException(name + " must be 32 bytes (base64 of"
+                    + " 32 random bytes: openssl rand -base64 32); it is " + bytes.length);
+        }
+        return new SecretKeySpec(bytes, "AES");
     }
 
     /** Whether S3 keys can be made and used here: the master key is set. */
@@ -76,6 +114,19 @@ public class S3SecretCipher {
 
     public String decrypt(String stored, String keyId) {
         requireConfigured();
+        return open(stored, keyId, key).or(() -> open(stored, keyId, previous))
+                // A different master key, or a tampered row: not a secret this installation made.
+                .orElseThrow(() -> new IllegalStateException("the S3 secret of key " + keyId
+                        + " does not decrypt with this master key"));
+    }
+
+    /** The secret sealed again under the current key, or empty when it is already; refused as {@link #decrypt} refuses. */
+    Optional<String> resealed(String stored, String keyId) {
+        requireConfigured();
+        return open(stored, keyId, key).isPresent() ? Optional.empty() : Optional.of(encrypt(decrypt(stored, keyId), keyId));
+    }
+
+    private static Optional<String> open(String stored, String keyId, SecretKeySpec key) {
         if (stored == null || !stored.startsWith(FORMAT)) {
             throw new IllegalStateException("not an encrypted S3 secret");
         }
@@ -84,10 +135,9 @@ public class S3SecretCipher {
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(TAG_BITS, in, 0, NONCE_BYTES));
             cipher.updateAAD(keyId.getBytes(StandardCharsets.UTF_8));
-            return new String(cipher.doFinal(in, NONCE_BYTES, in.length - NONCE_BYTES), StandardCharsets.UTF_8);
+            return Optional.of(new String(cipher.doFinal(in, NONCE_BYTES, in.length - NONCE_BYTES), StandardCharsets.UTF_8));
         } catch (GeneralSecurityException | IllegalArgumentException e) {
-            // A different master key, or a tampered row: not a secret this installation made.
-            throw new IllegalStateException("the S3 secret of key " + keyId + " does not decrypt with this master key");
+            return Optional.empty();
         }
     }
 

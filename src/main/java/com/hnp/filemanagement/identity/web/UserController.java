@@ -381,7 +381,8 @@ public class UserController {
     //SAVE_UPDATED_USER
     @PreAuthorize("hasAuthority('SAVE_UPDATED_USER') || hasAuthority('ADMIN')")
     @PostMapping("{userId}")
-    public String saveupdatedUser(@AuthenticationPrincipal UserDetailsImpl userDetails, @ModelAttribute @Validated(UpdateValidation.class) UserDTO userDTO, BindingResult bindingResult,
+    public String saveupdatedUser(@AuthenticationPrincipal UserDetailsImpl userDetails, @PathVariable("userId") int userId,
+                                  @ModelAttribute @Validated(UpdateValidation.class) UserDTO userDTO, BindingResult bindingResult,
                                   Model model) {
         int principalId = userDetails.getId();
         globalGeneralLogging.detail("save updated user id=" + userDTO.getId());
@@ -390,7 +391,11 @@ public class UserController {
         boolean valid = false;
         String message = "";
 
-        if(bindingResult.hasErrors()) {
+        if (!Integer.valueOf(userId).equals(userDTO.getId())) {
+            // The address names whom the log and a proxy's rules say was changed: the form may not name another (issue 162).
+            globalGeneralLogging.detail("the form is of another user than the address, id=" + userId);
+            message = messages.get("form.unexpected");
+        } else if(bindingResult.hasErrors()) {
             message = messages.get("form.invalid");
             globalGeneralLogging.invalid(bindingResult);
         } else {

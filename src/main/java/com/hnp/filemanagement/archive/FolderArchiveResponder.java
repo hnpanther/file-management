@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.archive;
 
+import java.util.concurrent.Semaphore;
 import com.hnp.filemanagement.file.domain.DownloadChannel;
 import com.hnp.filemanagement.file.domain.FileDownloadDTO;
 import com.hnp.filemanagement.file.web.ContentDispositions;
@@ -41,10 +42,13 @@ public class FolderArchiveResponder {
     /** Exports in progress, by who receives them. */
     private final ConcurrentMap<String, Integer> receiving = new ConcurrentHashMap<>();
 
+    private final Semaphore inProgress;
+
     public FolderArchiveResponder(FolderArchiveWriter writer, DownloadAudit downloadAudit, FolderArchiveProperties properties) {
         this.writer = writer;
         this.downloadAudit = downloadAudit;
         this.properties = properties;
+        this.inProgress = new Semaphore(properties.maxConcurrent());
     }
 
     /** @param settled the export, asked for once there is room for it: a refusal costs no query */
@@ -53,19 +57,31 @@ public class FolderArchiveResponder {
         String receiver = apiKeyId != null ? "key " + apiKeyId : "user " + principalId;
         begin(receiver);
         try {
-            FolderArchive archive = settled.get();
-            response.setContentType("application/zip");
-            response.setHeader(HttpHeaders.CONTENT_DISPOSITION, ContentDispositions.attachment(archive.folderName() + ".zip"));
-            response.setHeader("X-Content-Type-Options", "nosniff");
-            response.setHeader(COMPLETE_HEADER, String.valueOf(archive.complete()));
-            response.setHeader(FILES_HEADER, String.valueOf(archive.entries().size()));
-            if (HttpMethod.HEAD.equals(method)) {
-                return;
+            if (!inProgress.tryAcquire()) {
+                throw new TooManyArchivesException(properties.maxConcurrent(), true);
             }
-            stream(archive, response);
+            try {
+                answer(settled, method, response);
+            } finally {
+                inProgress.release();
+            }
         } finally {
             receiving.computeIfPresent(receiver, (who, n) -> n == 1 ? null : n - 1);
         }
+    }
+
+    private void answer(Supplier<FolderArchive> settled, HttpMethod method, HttpServletResponse response) {
+        FolderArchive archive = settled.get();
+        response.setContentType("application/zip");
+        response.setHeader(HttpHeaders.CONTENT_DISPOSITION, ContentDispositions.attachment(archive.folderName() + ".zip"));
+        response.setHeader("X-Content-Type-Options", "nosniff");
+        response.setHeader("Content-Security-Policy", "default-src 'none'");
+        response.setHeader(COMPLETE_HEADER, String.valueOf(archive.complete()));
+        response.setHeader(FILES_HEADER, String.valueOf(archive.entries().size()));
+        if (HttpMethod.HEAD.equals(method)) {
+            return;
+        }
+        stream(archive, response);
     }
 
     private void stream(FolderArchive archive, HttpServletResponse response) {
@@ -93,7 +109,7 @@ public class FolderArchiveResponder {
         receiving.compute(receiver, (who, n) -> {
             int now = n == null ? 0 : n;
             if (now >= properties.perUser()) {
-                throw new TooManyArchivesException(properties.perUser());
+                throw new TooManyArchivesException(properties.perUser(), false);
             }
             return now + 1;
         });

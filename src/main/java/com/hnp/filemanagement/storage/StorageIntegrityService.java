@@ -405,8 +405,7 @@ public class StorageIntegrityService {
             key = StorageKey.of(rev.storageKey());
         } catch (RuntimeException e) {
             logger.error("storage integrity: revision id={} has invalid storage key={}", rev.fileDetailsId(), rev.storageKey());
-            recordFinding(runId, rev, StorageIntegrityFinding.FindingKind.READ_ERROR, null, "invalid storage key");
-            return Outcome.MISMATCH;
+            return recordFinding(runId, rev, StorageIntegrityFinding.FindingKind.READ_ERROR, null, "invalid storage key") ? Outcome.MISMATCH : Outcome.GONE;
         }
 
         String actualSha256;
@@ -415,28 +414,31 @@ public class StorageIntegrityService {
         } catch (ResourceNotFoundException e) {
             logger.error("storage integrity: MISSING bytes for fileDetails id={} (file='{}', v{}, key={})",
                     rev.fileDetailsId(), rev.fileName(), rev.version(), rev.storageKey());
-            recordFinding(runId, rev, StorageIntegrityFinding.FindingKind.MISSING, null, "stored blob not found");
-            return Outcome.MISSING;
+            return recordFinding(runId, rev, StorageIntegrityFinding.FindingKind.MISSING, null, "stored blob not found") ? Outcome.MISSING : Outcome.GONE;
         } catch (IOException | RuntimeException e) {
             logger.error("storage integrity: READ_ERROR for fileDetails id={} (file='{}', v{}, key={}): {}",
                     rev.fileDetailsId(), rev.fileName(), rev.version(), rev.storageKey(), e.getMessage());
-            recordFinding(runId, rev, StorageIntegrityFinding.FindingKind.READ_ERROR, null, truncate(e.getMessage(), 500));
-            return Outcome.MISMATCH;
+            return recordFinding(runId, rev, StorageIntegrityFinding.FindingKind.READ_ERROR, null, truncate(e.getMessage(), 500)) ? Outcome.MISMATCH : Outcome.GONE;
         }
 
         if (!rev.expectedSha256().equalsIgnoreCase(actualSha256)) {
             logger.error("storage integrity: SHA-256 MISMATCH for fileDetails id={} (file='{}', v{}, key={}): expected={}, actual={}",
                     rev.fileDetailsId(), rev.fileName(), rev.version(), rev.storageKey(), rev.expectedSha256(), actualSha256);
-            recordFinding(runId, rev, StorageIntegrityFinding.FindingKind.MISMATCH, actualSha256,
-                    "stored bytes do not match recorded SHA-256");
-            return Outcome.MISMATCH;
+            return recordFinding(runId, rev, StorageIntegrityFinding.FindingKind.MISMATCH, actualSha256,
+                    "stored bytes do not match recorded SHA-256") ? Outcome.MISMATCH : Outcome.GONE;
         }
         return Outcome.OK;
     }
 
-    private void recordFinding(int runId, RevisionSnapshot rev, StorageIntegrityFinding.FindingKind kind,
-                               String actualSha256, String detail) {
-        transactions.executeWithoutResult(status -> {
+    /** @return false when the revision was purged while its bytes were read: its bytes are gone because it is (issue 169) */
+    private boolean recordFinding(int runId, RevisionSnapshot rev, StorageIntegrityFinding.FindingKind kind,
+                                  String actualSha256, String detail) {
+        return Boolean.TRUE.equals(transactions.execute(status -> {
+            // Held against a purge until the finding that names it is written.
+            if (fileDetailsRepository.holdRow(rev.fileDetailsId()).isEmpty()) {
+                logger.info("storage integrity: revision id={} was purged meanwhile; nothing is recorded", rev.fileDetailsId());
+                return false;
+            }
             StorageIntegrityFinding finding = new StorageIntegrityFinding();
             finding.setRun(runRepository.getReferenceById(runId));
             finding.setFileDetails(fileDetailsRepository.getReferenceById(rev.fileDetailsId()));
@@ -450,7 +452,8 @@ public class StorageIntegrityService {
             finding.setDetail(truncate(detail, 500));
             finding.setDetectedAt(Instant.now(clock));
             findingRepository.save(finding);
-        });
+            return true;
+        }));
     }
 
     private String computeSha256(StorageKey key) throws IOException {
