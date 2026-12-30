@@ -79,6 +79,9 @@ class StorageSweeperTest extends DatabaseSupport {
 
     @BeforeEach
     void setUp() {
+        // Clear any leftover write-journal notes from non-transactional tests in the same JVM (issue 165).
+        journal.deleteAll();
+        journal.flush();
         Role adminRole = roleRepository.save(TestData.role("ADMIN"));
         User admin = TestData.user();
         admin.getRoles().add(adminRole);

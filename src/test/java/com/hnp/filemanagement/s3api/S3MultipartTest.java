@@ -106,6 +106,9 @@ class S3MultipartTest extends DatabaseSupport {
     @AfterEach
     void closeClients() {
         clients.forEach(S3Client::close);
+        // Failed multipart completions intentionally leave write-journal rows for StorageSweeper
+        // (issues 165, 188); clear them here so non-transactional tests never pollute later tests.
+        jdbc.update("DELETE FROM file_storage_write");
     }
 
     @Test
@@ -480,7 +483,8 @@ class S3MultipartTest extends DatabaseSupport {
         assertThat(stagedPart2).isRegularFile();
 
         // 1) Simulate truncation between receipt and completion: must refuse with InvalidPart, publish no revision,
-        //    and keep the upload open for repair.
+        //    leave a write-journal note for sweeper cleanup, and keep the upload open for repair.
+        int notesBefore = jdbc.queryForObject("SELECT count(*) FROM file_storage_write", Integer.class);
         Files.write(stagedPart2, java.util.Arrays.copyOf(part2, part2.length - 1024));
         assertThat(code(() -> complete(key, uploadId, part(1, etag1), part(2, etag2)))).isEqualTo("InvalidPart");
         assertThat(status(() -> s3.headObject(r -> r.bucket(bucket).key(key)))).isEqualTo(404);
@@ -488,6 +492,8 @@ class S3MultipartTest extends DatabaseSupport {
                 Integer.class, uploadId)).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM file_info WHERE file_name = 'repaired'",
                 Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM file_storage_write", Integer.class))
+                .as("failed write leaves a journal note for StorageSweeper").isEqualTo(notesBefore + 1);
 
         // 2) Simulate same-length corruption (keeping valid PDF header in part 1 intact): must also refuse with
         //    InvalidPart, publish no revision, and keep the upload open.
@@ -500,6 +506,8 @@ class S3MultipartTest extends DatabaseSupport {
                 Integer.class, uploadId)).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM file_info WHERE file_name = 'repaired'",
                 Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM file_storage_write", Integer.class))
+                .as("second failed write also leaves a journal note").isEqualTo(notesBefore + 2);
 
         // 3) Re-upload part 2 cleanly and complete: succeeds with the exact original bytes and SHA-256.
         String repairedEtag2 = s3.uploadPart(r -> r.bucket(bucket).key(key).uploadId(uploadId).partNumber(2),
