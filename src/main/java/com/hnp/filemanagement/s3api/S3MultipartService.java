@@ -258,7 +258,7 @@ public class S3MultipartService {
             repository.parts(upload.id(), 0, S3Xml.MAX_PARTS).forEach(part -> held.put(part.partNumber(), part));
 
             Path directory = directoryOf(uploadId);
-            List<Path> files = new ArrayList<>();
+            List<S3PartsBody.ExpectedPart> expectedParts = new ArrayList<>();
             long size = 0;
             int previous = 0;
             for (S3Xml.CompletedPart part : named) {
@@ -275,15 +275,22 @@ public class S3MultipartService {
                     // The temporary directory lost it - cleared by hand, or not kept across a restart.
                     throw new InvalidPart("part " + part.partNumber() + " is no longer on disk");
                 }
-                files.add(file);
+                expectedParts.add(new S3PartsBody.ExpectedPart(stored.partNumber(), file, stored.size(), stored.md5()));
                 size += stored.size();
             }
             if (size > upload.maxBytes()) {
                 throw new MaxUploadSizeExceededException(upload.maxBytes());
             }
             String name = key.substring(key.lastIndexOf('/') + 1);
-            S3ObjectService.Stored stored = objectService.put(bucket, key,
-                    new S3PartsBody(name, upload.contentType(), files, size), ifNoneMatch, upload.metadata(), apiKey, principalId);
+            S3PartsBody body = new S3PartsBody(name, upload.contentType(), expectedParts, size);
+            S3ObjectService.Stored stored = objectService.put(bucket, key, body, ifNoneMatch, upload.metadata(), apiKey, principalId);
+            // Every part's actual length and digest must have verified during streaming, and the stored
+            // size must equal the expected aggregate before the upload is finalised (issue 188).
+            if (!body.isVerified(expectedParts.size(), size) || stored.sizeBytes() != size) {
+                throw new InvalidPart("multipart upload " + uploadId
+                        + " failed streaming integrity verification (expected " + expectedParts.size()
+                        + " part(s), " + size + " bytes; stored " + stored.sizeBytes() + " bytes)");
+            }
             repository.delete(upload.id());
             afterCommit(() -> deleteDirectory(directory));
             logger.info("multipart upload {} completed: {} parts, {} bytes, file id={}", uploadId, named.size(), size,

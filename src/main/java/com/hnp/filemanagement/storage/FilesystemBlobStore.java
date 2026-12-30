@@ -102,6 +102,11 @@ public class FilesystemBlobStore implements CopyableStore {
             // next attempt would be refused as a duplicate of something unreadable.
             deleteQuietly(target);
             throw new StorageUnavailableException("error in saving file, check logs");
+        } catch (RuntimeException e) {
+            // A verification failure from a streaming input (e.g. corrupt staged multipart part)
+            // must also remove any partially written bytes immediately (issue 188).
+            deleteQuietly(target);
+            throw e;
         }
         return new StoredBlob(key, size, HexFormat.of().formatHex(digest.digest()).toLowerCase(Locale.ROOT));
     }

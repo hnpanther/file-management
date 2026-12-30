@@ -116,7 +116,7 @@ public class S3ObjectService {
     }
 
     /** What a stored upload answers with. */
-    public record Stored(int fileInfoId, String versionId, int version, String checksumSha256) {
+    public record Stored(int fileInfoId, String versionId, int version, String checksumSha256, long sizeBytes) {
     }
 
     /** A key split: the folders below the bucket, and - unless it names a folder - the object's name. */
@@ -213,7 +213,8 @@ public class S3ObjectService {
                 SearchKey.of(title, SearchKey.NAME_LENGTH)).orElseThrow();
         FileDetails latest = stored.getFileDetailsList().stream()
                 .max(Comparator.comparingInt(FileDetails::getVersion).thenComparing(FileDetails::getId)).orElseThrow();
-        return new Stored(stored.getId(), latest.getExternalId(), latest.getVersion(), latest.getChecksumSha256());
+        return new Stored(stored.getId(), latest.getExternalId(), latest.getVersion(), latest.getChecksumSha256(),
+                latest.getFileSize());
     }
 
     /**

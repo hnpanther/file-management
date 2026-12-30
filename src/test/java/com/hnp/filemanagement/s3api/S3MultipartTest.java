@@ -457,6 +457,67 @@ class S3MultipartTest extends DatabaseSupport {
         client.abortMultipartUpload(r -> r.bucket(bucket).key("cut.pdf").uploadId(uploadId));
     }
 
+    @Test
+    @DisplayName("staged part truncation or same-length corruption fails completion with no published revision, and re-uploading the part repairs and completes with exact original bytes (issue 188)")
+    void stagingTruncationAndCorruptionAreRefusedAndRepairable() throws Exception {
+        String key = "integrity/repaired.pdf";
+        byte[] whole = pdf(6 * 1024 * 1024 + 543, 88);
+        byte[] part1 = java.util.Arrays.copyOfRange(whole, 0, 5 * 1024 * 1024);
+        byte[] part2 = java.util.Arrays.copyOfRange(whole, 5 * 1024 * 1024, whole.length);
+
+        String uploadId = s3.createMultipartUpload(r -> r.bucket(bucket).key(key)).uploadId();
+        String etag1 = s3.uploadPart(r -> r.bucket(bucket).key(key).uploadId(uploadId).partNumber(1),
+                RequestBody.fromBytes(part1)).eTag();
+        String etag2 = s3.uploadPart(r -> r.bucket(bucket).key(key).uploadId(uploadId).partNumber(2),
+                RequestBody.fromBytes(part2)).eTag();
+
+        // Find part 2's staged file on disk.
+        String part2FileName = jdbc.queryForObject(
+                "SELECT p.file_name FROM s3_multipart_part p JOIN s3_multipart_upload u ON u.id = p.upload_id "
+                        + "WHERE u.upload_id = ? AND p.part_number = 2",
+                String.class, uploadId);
+        Path stagedPart2 = directory(uploadId).resolve(part2FileName);
+        assertThat(stagedPart2).isRegularFile();
+
+        // 1) Simulate truncation between receipt and completion: must refuse with InvalidPart, publish no revision,
+        //    and keep the upload open for repair.
+        Files.write(stagedPart2, java.util.Arrays.copyOf(part2, part2.length - 1024));
+        assertThat(code(() -> complete(key, uploadId, part(1, etag1), part(2, etag2)))).isEqualTo("InvalidPart");
+        assertThat(status(() -> s3.headObject(r -> r.bucket(bucket).key(key)))).isEqualTo(404);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM s3_multipart_upload WHERE upload_id = ?",
+                Integer.class, uploadId)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM file_info WHERE file_name = 'repaired'",
+                Integer.class)).isZero();
+
+        // 2) Simulate same-length corruption (keeping valid PDF header in part 1 intact): must also refuse with
+        //    InvalidPart, publish no revision, and keep the upload open.
+        byte[] corruptedPart2 = part2.clone();
+        corruptedPart2[corruptedPart2.length / 2] ^= 0x5A;
+        Files.write(stagedPart2, corruptedPart2);
+        assertThat(code(() -> complete(key, uploadId, part(1, etag1), part(2, etag2)))).isEqualTo("InvalidPart");
+        assertThat(status(() -> s3.headObject(r -> r.bucket(bucket).key(key)))).isEqualTo(404);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM s3_multipart_upload WHERE upload_id = ?",
+                Integer.class, uploadId)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM file_info WHERE file_name = 'repaired'",
+                Integer.class)).isZero();
+
+        // 3) Re-upload part 2 cleanly and complete: succeeds with the exact original bytes and SHA-256.
+        String repairedEtag2 = s3.uploadPart(r -> r.bucket(bucket).key(key).uploadId(uploadId).partNumber(2),
+                RequestBody.fromBytes(part2)).eTag();
+        assertThat(repairedEtag2).isEqualTo(etag2);
+
+        CompleteMultipartUploadResponse done = complete(key, uploadId, part(1, etag1), part(2, repairedEtag2));
+        byte[] downloaded = s3.getObjectAsBytes(r -> r.bucket(bucket).key(key)).asByteArray();
+        assertThat(downloaded).isEqualTo(whole);
+        assertThat(jdbc.queryForObject("SELECT checksum_sha256 FROM file_details WHERE external_id = ?",
+                String.class, done.versionId())).isEqualTo(sha256(whole));
+        assertThat(jdbc.queryForObject("SELECT file_size FROM file_details WHERE external_id = ?",
+                Long.class, done.versionId())).isEqualTo((long) whole.length);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM s3_multipart_upload WHERE upload_id = ?",
+                Integer.class, uploadId)).isZero();
+        assertThat(directory(uploadId)).doesNotExist();
+    }
+
     /** A PUT declaring all of {@code body} that sends {@code sent} bytes of it, then ends its side of the connection. */
     private static void sendCutShort(URI url, byte[] body, int sent) throws Exception {
         try (Socket socket = new Socket(url.getHost(), url.getPort())) {

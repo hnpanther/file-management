@@ -3343,7 +3343,7 @@ to the reviewed commit. The tests proposed below are acceptance criteria for fut
 | --- | --- | --- | --- |
 | P0 | 183–184 | **Fixed** (2026-12-30) | Publication of v1 extra formats enforced; search/query/filter logging masked and production log level defaults to `info`. |
 | P0 | 185–187 | **Fixed** (2026-12-30) | Revision restore checks origin holds/rules; folder move/restore/reclassification include separately binned origins; folder purge preserves class-only and ancestor-scoped class rules for surviving bin entries. |
-| P0 | 188 | Open | Verify multipart data at completion. |
+| P0 | 188 | **Fixed** (2026-12-30) | `S3PartsBody` streams per-part lengths and MD5 digests while keeping memory bounded and allowing short reads; `S3MultipartService.complete` verifies full completion and aggregate size before committing, rolling back damaged writes and keeping the upload open for repair. |
 | P0 | 189 | **Doc fixed** / Operational open | `docs/backup.md` corrected for master encryption key scope; live backup quiescing and verified restore tracking remain open. |
 | P1 | 190–194 | Open | Reconcile physical deletion, concurrent writes, administrator changes and revision identity. |
 | P1 | 195–197 | **Fixed** (2026-12-30) | `V3.46` + unified length contract enforced; format retry version bug & NPE fixed; production deployment/backup docs aligned with contract tests. |
@@ -3476,6 +3476,15 @@ Exercise manual and scheduled purge, including release after expiry and a second
 ancestor that preserves the term.
 
 ### 188. Completion trusts the recorded multipart checksums after staging — **S1** · **P0**
+
+> **Fixed** (2026-12-30, not released): `S3PartsBody` now verifies each staged part's actual byte
+> count and MD5 digest while streaming with O(1) memory, rejecting truncation, overshoot, or
+> same-length corruption with `InvalidPart` while still permitting short reads for content-type
+> header inspection. `S3MultipartService.complete` requires full streaming verification of every
+> expected part and matching stored aggregate size before removing the upload row; failures roll
+> back the revision, clean up partial storage bytes (`FilesystemBlobStore` / `S3BlobStore` /
+> `StorageWriter` journal), and keep the upload open so replacing the damaged part completes with
+> the exact original bytes. `S3PartsBodyTest`, `S3MultipartTest`.
 
 **Conditional on staging damage.** `s3api/S3MultipartService.java:196-215,264-288` records a
 part's size and digest on receipt. Completion compares supplied tags with database values and
@@ -3796,7 +3805,7 @@ The scale profile, live Windows drive, backup drill and the new scenarios above 
 that run.
 
 **Progress on the urgent batch (2026-12-30, not released):**
-* **Fixed:** P0 **183**, **184**, **185**, **186**, **187** and P1 **195**, **196**, **197** (`V3.46__Widen_extension_and_content_type.sql`, regenerated `docs/schema.md`, and automated tests in `UploadVisibilityTest`, `GlobalGeneralLoggingTest`, `SearchLoggingTest`, `RetentionTest`, `FileLengthContractTest`, `NewFileDetailsRetryTest`, and `ProductionConfigContractTest`).
+* **Fixed:** all P0 code issues **183**, **184**, **185**, **186**, **187**, **188** and P1 **195**, **196**, **197** (`V3.46__Widen_extension_and_content_type.sql`, regenerated `docs/schema.md`, and automated tests in `UploadVisibilityTest`, `GlobalGeneralLoggingTest`, `SearchLoggingTest`, `RetentionTest`, `S3PartsBodyTest`, `S3MultipartTest`, `FileLengthContractTest`, `NewFileDetailsRetryTest`, and `ProductionConfigContractTest`).
 * **Documentation corrected:** issue **189** (`docs/backup.md` updated for `FILEMANAGEMENT_S3_SECRET_ENCRYPTION_KEY` across all encrypted tables; operational backup quiescing and restore-drill tracking remain open).
 * **Usability improvement alongside this batch:** `description` on file creation (`POST /files`, `POST /api/v1/files`) and `fileDetailsDescription` on new versions/formats (`POST /files/file-info/{id}/file-details`) are now optional and normalize to empty string `""` (preserving `NOT NULL` columns and explicit description update validation).
-* **Remaining open from this review:** P0 **188** (+ operational **189**), P1 **190–194**, and P2 **198–203**.
+* **Remaining open from this review:** operational **189**, P1 **190–194**, and P2 **198–203**.
