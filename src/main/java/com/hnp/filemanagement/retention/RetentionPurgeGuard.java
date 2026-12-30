@@ -28,6 +28,11 @@ class RetentionPurgeGuard implements TrashPurgeGuard {
         return reason(protection.ofRevision(fileDetailsId));
     }
 
+    @Override
+    public Optional<String> reasonFolderEntryCannotBePurged(int entryId, String holderPath) {
+        return protection.reasonFolderPurgeWouldDropProtection(entryId, holderPath);
+    }
+
     private static Optional<String> reason(RetentionProtection.Standing standing) {
         if (standing.onHold()) {
             return Optional.of("on legal hold");

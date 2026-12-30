@@ -5,6 +5,7 @@ import com.hnp.filemanagement.audit.domain.ActionHistoryService;
 import com.hnp.filemanagement.audit.domain.EntityEnum;
 import com.hnp.filemanagement.file.domain.FileHistoryService;
 import com.hnp.filemanagement.folder.domain.Folder;
+import com.hnp.filemanagement.folder.domain.FolderClassLock;
 import com.hnp.filemanagement.folder.persistence.FolderRepository;
 import com.hnp.filemanagement.shared.exception.InvalidDataException;
 import com.hnp.filemanagement.shared.exception.ResourceNotFoundException;
@@ -67,15 +68,18 @@ public class RetentionRules {
     private final FileHistoryService fileHistoryService;
     private final RetentionTargets targets;
     private final ActionHistoryService actionHistoryService;
+    private final FolderClassLock folderClassLock;
     private final Clock clock;
 
     public RetentionRules(NamedParameterJdbcTemplate jdbc, FolderRepository folderRepository, FileHistoryService fileHistoryService,
-                          RetentionTargets targets, ActionHistoryService actionHistoryService, Clock clock) {
+                          RetentionTargets targets, ActionHistoryService actionHistoryService,
+                          FolderClassLock folderClassLock, Clock clock) {
         this.jdbc = jdbc;
         this.folderRepository = folderRepository;
         this.fileHistoryService = fileHistoryService;
         this.targets = targets;
         this.actionHistoryService = actionHistoryService;
+        this.folderClassLock = folderClassLock;
         this.clock = clock;
     }
 
@@ -105,6 +109,8 @@ public class RetentionRules {
 
     @Transactional
     public int create(Draft draft, int principalId) {
+        // Serialise rule changes with folder moves, restores, class changes, and folder purges (issue 186).
+        folderClassLock.exclusive();
         MapSqlParameterSource values = checked(draft, principalId);
         GeneratedKeyHolder key = new GeneratedKeyHolder();
         jdbc.update("""
@@ -118,6 +124,7 @@ public class RetentionRules {
 
     @Transactional
     public void update(int id, Draft draft, int principalId) {
+        folderClassLock.exclusive();
         Rule before = one(id);
         MapSqlParameterSource values = checked(draft, principalId).addValue("id", id);
         jdbc.update("""
@@ -130,6 +137,7 @@ public class RetentionRules {
 
     @Transactional
     public void delete(int id, int principalId) {
+        folderClassLock.exclusive();
         Rule before = one(id);
         jdbc.update("DELETE FROM retention_rule WHERE id = :id", Map.of("id", id));
         actionHistoryService.saveActionHistory(EntityEnum.RetentionRule, id, ActionEnum.DELETE, principalId,

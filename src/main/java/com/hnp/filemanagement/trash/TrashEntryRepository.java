@@ -56,22 +56,6 @@ public interface TrashEntryRepository extends JpaRepository<TrashEntry, Integer>
             """)
     int followOrigins(@Param("pathPrefix") String pathPrefix);
 
-    /**
-     * The other entries deleted from beneath a folder that a retention rule names, that folder being in the bin with
-     * this entry: found by the path it had in the tree, which such entries keep. A revision of a file that is purged
-     * with this entry is not one: it goes with it.
-     */
-    @Query(nativeQuery = true, value = """
-            SELECT count(*) FROM retention_rule r
-            JOIN folder f ON f.id = r.folder_id AND f.path LIKE :holderPath || '%'
-            JOIN trash_entry e ON e.id <> :entryId
-                 AND e.origin_path LIKE :originPath || substr(f.path, length(:holderPath) + 1) || '%'
-            WHERE NOT EXISTS (SELECT 1 FROM file_info i JOIN folder d ON d.id = i.folder_id
-                              WHERE i.id = e.original_file_info_id AND d.path LIKE :holderPath || '%')
-            """)
-    long countStillUnderRulesOf(@Param("entryId") int entryId, @Param("originPath") String originPath,
-                                @Param("holderPath") String holderPath);
-
     /** The revisions of these files that are in the bin - which go with them when they are purged. */
     @Query("SELECT e.id FROM TrashEntry e WHERE e.kind = com.hnp.filemanagement.trash.TrashKind.REVISION"
             + " AND e.originalFileInfoId IN :fileIds ORDER BY e.id")

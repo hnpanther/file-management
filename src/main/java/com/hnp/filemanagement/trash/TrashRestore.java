@@ -268,6 +268,9 @@ public class TrashRestore {
         FileDetails revision = fileDetailsRepository.findById(entry.getFileDetailsId()).orElseThrow(() ->
                 new IllegalStateException("recycle bin entry id=" + entry.getId() + " names revision id="
                         + entry.getFileDetailsId() + ", which is not there"));
+        // Restoring a revision drops its recycle-bin origin: refuse if an active folder hold or an
+        // unexpired retention rule on its original folder would not cover the file's current folder (issue 185).
+        retention.requireRevisionMayMoveTo(revision.getId(), filePath);
         folderQuotaService.requireRoom(file.getFolder(), revision.getFileSize(), entry.getOriginPath());
 
         int fileId = file.getId();

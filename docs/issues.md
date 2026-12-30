@@ -3342,7 +3342,7 @@ to the reviewed commit. The tests proposed below are acceptance criteria for fut
 | Priority | Issues | Status | Decision |
 | --- | --- | --- | --- |
 | P0 | 183–184 | **Fixed** (2026-12-30) | Publication of v1 extra formats enforced; search/query/filter logging masked and production log level defaults to `info`. |
-| P0 | 185–187 | Open | Preserve retention across restore, moves, class changes and purge. |
+| P0 | 185–187 | **Fixed** (2026-12-30) | Revision restore checks origin holds/rules; folder move/restore/reclassification include separately binned origins; folder purge preserves class-only and ancestor-scoped class rules for surviving bin entries. |
 | P0 | 188 | Open | Verify multipart data at completion. |
 | P0 | 189 | **Doc fixed** / Operational open | `docs/backup.md` corrected for master encryption key scope; live backup quiescing and verified restore tracking remain open. |
 | P1 | 190–194 | Open | Reconcile physical deletion, concurrent writes, administrator changes and revision identity. |
@@ -3402,6 +3402,12 @@ using synthetic markers. Assert neither plain nor URL-encoded markers occur in a
 
 ### 185. Restoring a single revision can leave the protection of its origin — **S1** · **P0**
 
+> **Fixed** (2026-12-30, not released): `RetentionProtection.requireRevisionMayMoveTo` compares the
+> binned revision's origin path (active folder holds and unexpired retention rules evaluated at that
+> revision's creation time) against the locked destination path of its live parent file, called in
+> `TrashRestore.restoreRevision` before quota, renumbering, or reattachment. Refusal leaves the bin
+> entry, bytes, and history untouched. `RetentionTest.restoringABinnedRevisionPreservesOriginProtection`.
+
 **Conditional.** A revision is in the bin, its live file has moved, and a hold or rule now covers
 the original folder. `trash/TrashRestore.java:185` compares protection for a whole file. The
 revision branch at lines 221–276 checks the current file, access, checkout, quota and number,
@@ -3418,6 +3424,13 @@ hold, then a late rule. Check refusal outside the hold or under a shorter rule, 
 adequate protection, and unchanged bytes, quota and history on refusal.
 
 ### 186. Moving or reclassifying a folder can shorten retention for earlier deletions — **S1** · **P0**
+
+> **Fixed** (2026-12-30, not released): `RetentionProtection.requireTreeMayMoveTo` (used by folder
+> move and folder restore) and `RetentionProtection.requireClassMayBecome` now include separately
+> binned entries whose origin path is rewritten or covered by the changed folder, comparing before
+> and after rules/holds at each revision's timestamp without double-counting. `RetentionRules`
+> also takes `FolderClassLock.exclusive()` so rule edits serialize cleanly with moves, restores,
+> and class changes. `RetentionTest.movingRestoringOrReclassifyingEmptySubtreeProtectsBinnedOrigins`.
 
 **Conditional.** A folder contains only files already deleted separately. A time rule now applies
 through an ancestor or class. `retention/RetentionProtection.java:165-209` tests the revisions
@@ -3436,6 +3449,15 @@ subtree, restore it elsewhere and change its class in separate tests. A reductio
 without changing paths. Equivalent protection and expired terms must still allow the operation.
 
 ### 187. Purging a class-bearing folder can remove the basis of a class rule — **S1** · **P0**
+
+> **Fixed** (2026-12-30, not released): `TrashPurgeGuard` now exposes
+> `reasonFolderEntryCannotBePurged`, implemented by `RetentionPurgeGuard` via
+> `RetentionProtection.reasonFolderPurgeWouldDropProtection` and `RetentionSql.coversExcluding`.
+> Before purging a binned folder, `TrashPurge` acquires `FolderClassLock.shared()` and verifies
+> that removing all folders in the entry will not drop an active folder legal hold or shorten an
+> unexpired folder-scoped, class-only, or ancestor-scoped class rule for any surviving bin entry
+> (releasing once expired or when a surviving ancestor preserves the term).
+> `RetentionTest.classBearingFolderCannotBePurgedWhileSurvivingBinEntriesDependOnIt`.
 
 **Conditional, follow-up to 168.** A file was binned separately before a class-only rule was
 introduced. Its now-empty folder carries the matching class. The purge guard in
@@ -3774,7 +3796,7 @@ The scale profile, live Windows drive, backup drill and the new scenarios above 
 that run.
 
 **Progress on the urgent batch (2026-12-30, not released):**
-* **Fixed:** issues **183**, **184**, **195**, **196**, and **197** (`V3.46__Widen_extension_and_content_type.sql`, regenerated `docs/schema.md`, and automated tests in `UploadVisibilityTest`, `GlobalGeneralLoggingTest`, `SearchLoggingTest`, `FileLengthContractTest`, `NewFileDetailsRetryTest`, and `ProductionConfigContractTest`).
+* **Fixed:** P0 **183**, **184**, **185**, **186**, **187** and P1 **195**, **196**, **197** (`V3.46__Widen_extension_and_content_type.sql`, regenerated `docs/schema.md`, and automated tests in `UploadVisibilityTest`, `GlobalGeneralLoggingTest`, `SearchLoggingTest`, `RetentionTest`, `FileLengthContractTest`, `NewFileDetailsRetryTest`, and `ProductionConfigContractTest`).
 * **Documentation corrected:** issue **189** (`docs/backup.md` updated for `FILEMANAGEMENT_S3_SECRET_ENCRYPTION_KEY` across all encrypted tables; operational backup quiescing and restore-drill tracking remain open).
 * **Usability improvement alongside this batch:** `description` on file creation (`POST /files`, `POST /api/v1/files`) and `fileDetailsDescription` on new versions/formats (`POST /files/file-info/{id}/file-details`) are now optional and normalize to empty string `""` (preserving `NOT NULL` columns and explicit description update validation).
-* **Remaining open from this review:** P0 **185–188** (+ operational **189**), P1 **190–194**, and P2 **198–203**.
+* **Remaining open from this review:** P0 **188** (+ operational **189**), P1 **190–194**, and P2 **198–203**.

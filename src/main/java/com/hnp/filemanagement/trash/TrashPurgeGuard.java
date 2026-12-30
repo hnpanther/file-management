@@ -20,4 +20,12 @@ public interface TrashPurgeGuard {
      * referenced by an external module and must not be permanently purged.
      */
     Optional<String> reasonRevisionCannotBePurged(int fileDetailsId);
+
+    /**
+     * Returns a human-readable refusal reason if purging the binned folder entry (removing all folders
+     * beneath {@code holderPath}) would break a guard or retention basis for surviving entries (issue 187).
+     */
+    default Optional<String> reasonFolderEntryCannotBePurged(int entryId, String holderPath) {
+        return Optional.empty();
+    }
 }

@@ -12,6 +12,7 @@ import com.hnp.filemanagement.file.persistence.FileDetailsRepository;
 import com.hnp.filemanagement.file.persistence.FileInfoRepository;
 import com.hnp.filemanagement.folder.domain.Folder;
 import com.hnp.filemanagement.folder.domain.FolderAccessService;
+import com.hnp.filemanagement.folder.domain.FolderClassLock;
 import com.hnp.filemanagement.folder.persistence.FolderRepository;
 import com.hnp.filemanagement.shared.exception.DependencyResourceException;
 import com.hnp.filemanagement.shared.exception.ResourceNotFoundException;
@@ -76,6 +77,7 @@ public class TrashPurge {
     private final FileInfoRepository fileInfoRepository;
     private final FileDetailsRepository fileDetailsRepository;
     private final FolderAccessService folderAccessService;
+    private final FolderClassLock folderClassLock;
     private final FileService fileService;
     private final FileHistoryService fileHistoryService;
     private final ActionHistoryService actionHistoryService;
@@ -87,15 +89,17 @@ public class TrashPurge {
 
     public TrashPurge(TrashEntryRepository entries, FolderRepository folderRepository,
                       FileInfoRepository fileInfoRepository, FileDetailsRepository fileDetailsRepository,
-                      FolderAccessService folderAccessService, FileService fileService,
-                      FileHistoryService fileHistoryService, ActionHistoryService actionHistoryService,
-                      BlobStore blobStore, TransactionTemplate transactions, TrashProperties properties, Clock clock,
+                      FolderAccessService folderAccessService, FolderClassLock folderClassLock,
+                      FileService fileService, FileHistoryService fileHistoryService,
+                      ActionHistoryService actionHistoryService, BlobStore blobStore,
+                      TransactionTemplate transactions, TrashProperties properties, Clock clock,
                       List<TrashPurgeGuard> purgeGuards) {
         this.entries = entries;
         this.folderRepository = folderRepository;
         this.fileInfoRepository = fileInfoRepository;
         this.fileDetailsRepository = fileDetailsRepository;
         this.folderAccessService = folderAccessService;
+        this.folderClassLock = folderClassLock;
         this.fileService = fileService;
         this.fileHistoryService = fileHistoryService;
         this.actionHistoryService = actionHistoryService;
@@ -197,6 +201,10 @@ public class TrashPurge {
             purged = purgeRevision(entry, origin, principalId, detail, removal);
         } else {
             Folder holder = folderRepository.findById(entry.getHolderFolderId()).orElseThrow();
+            if (entry.getKind() == TrashKind.FOLDER) {
+                // Co-ordinate with concurrent class/rule edits while deciding whether purging these folders drops protection.
+                folderClassLock.shared();
+            }
             List<Integer> fileIds = fileInfoRepository.findIdsBySubtree(holder.getPath());
             requireNoRuleStillNeeded(entry, holder);
             for (Integer fileId : fileIds) {
@@ -238,13 +246,19 @@ public class TrashPurge {
     }
 
     /**
-     * A retention rule of a folder goes with the folder when it is purged - and it may still keep files deleted from
-     * that folder before the folder itself was, each with an entry of its own (issue 168). So the folder waits for them.
+     * A retention rule (folder-scoped, class-only, or ancestor-scoped class rule) or active folder
+     * legal hold may still depend on a folder inside this binned folder for files deleted earlier
+     * into their own bin entries (issues 168, 187). So the folder waits until those protections
+     * expire or are preserved by surviving ancestors.
      */
     private void requireNoRuleStillNeeded(TrashEntry entry, Folder holder) {
-        if (entries.countStillUnderRulesOf(entry.getId(), entry.getOriginPath(), holder.getPath()) > 0) {
-            throw new DependencyResourceException("cannot purge recycle bin entry id=" + entry.getId() + ": a retention rule"
-                    + " names a folder in it, and files deleted from that folder are still in the bin");
+        if (entry.getKind() != TrashKind.FOLDER) {
+            return;
+        }
+        for (TrashPurgeGuard guard : purgeGuards) {
+            guard.reasonFolderEntryCannotBePurged(entry.getId(), holder.getPath()).ifPresent(reason -> {
+                throw new DependencyResourceException("cannot purge recycle bin entry id=" + entry.getId() + ": " + reason);
+            });
         }
     }
 

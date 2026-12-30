@@ -9,6 +9,7 @@ import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Optional;
 
 /**
  * What must not be deleted yet, and what refuses it (roadmap 13.5). Asked by {@code Trash} for every delete, by
@@ -156,35 +157,159 @@ public class RetentionProtection {
      * @throws RetainedException it would
      */
     public void requireFileMayMoveTo(int fileInfoId, String targetPath) {
-        requireStays("d.id = (SELECT folder_id FROM file_info WHERE id = :id)", "CAST(:target AS varchar)", "f.id = :id",
+        requireStays(
+                """
+                SELECT d.id, %s AS before, CAST(:target AS varchar) AS after
+                FROM folder d
+                WHERE d.id = (SELECT folder_id FROM file_info WHERE id = :id)
+                """.formatted(RetentionSql.placeOf("d")),
+                "f.id = :id",
                 new MapSqlParameterSource("id", fileInfoId).addValue("target", targetPath), -1, null,
                 "file id=" + fileInfoId);
     }
 
-    /** {@link #requireFileMayMoveTo} for a folder with everything beneath it: its path now, and the one it would have. */
+    /**
+     * Refuses restoring a single revision to a folder where an active folder legal hold or an
+     * unexpired retention rule covering its current place (its recycle-bin origin) would no longer
+     * reach it (issue 185). A hold naming the file itself stays with it.
+     *
+     * @throws RetainedException it would
+     */
+    public void requireRevisionMayMoveTo(int fileDetailsId, String targetPath) {
+        requireStays(
+                """
+                SELECT d.id, %s AS before, CAST(:target AS varchar) AS after
+                FROM folder d
+                WHERE d.id = (SELECT g.folder_id FROM file_info g JOIN file_details w ON w.file_info_id = g.id WHERE w.id = :id)
+                """.formatted(RetentionSql.placeOf("d")),
+                "v.id = :id",
+                new MapSqlParameterSource("id", fileDetailsId).addValue("target", targetPath), -1, null,
+                "revision id=" + fileDetailsId);
+    }
+
+    /**
+     * {@link #requireFileMayMoveTo} for a folder with everything beneath it — including separately
+     * binned entries whose {@code origin_folder_id} sits in the moving or restoring subtree and
+     * whose {@code origin_path} {@code TrashEntryRepository.followOrigins} will rewrite (issue 186).
+     */
     public void requireTreeMayMoveTo(int folderId, String path, String newPath) {
-        requireStays("d.path LIKE :prefix || '%'", "CAST(:target AS varchar) || substr(d.path, :length + 1)", "true",
+        String place = RetentionSql.placeOf("d");
+        String movedQuery = """
+                SELECT d.id, %1$s AS before, CAST(:target AS varchar) || substr(d.path, :length + 1) AS after
+                FROM folder d
+                WHERE d.path LIKE :prefix || '%%'
+                UNION ALL
+                SELECT d.id, %1$s AS before,
+                       CAST(:target AS varchar) || substr(ofo.path, :length + 1) || substr(d.path, 2) AS after
+                FROM folder ofo
+                JOIN trash_entry e ON e.origin_folder_id = ofo.id
+                JOIN folder d ON d.path LIKE '/0/' || e.holder_folder_id || '/%%'
+                WHERE ofo.path LIKE :prefix || '%%'
+                  AND d.path NOT LIKE :prefix || '%%'
+                """.formatted(place);
+        requireStays(movedQuery, "true",
                 new MapSqlParameterSource("prefix", path).addValue("target", newPath).addValue("length", path.length()),
                 -1, null, "folder id=" + folderId);
     }
 
     /**
-     * Refuses another class - or none - on a folder while a rule of the class it has still keeps a file beneath it.
+     * Refuses another class - or none - on a folder while a rule of the class it has still keeps a
+     * file beneath it, including files and revisions previously deleted from beneath it into the
+     * recycle bin (issue 186).
      *
      * @throws RetainedException one does
      */
     public void requireClassMayBecome(int folderId, String path, Integer newClassId) {
-        requireStays("d.path LIKE :prefix || '%'", "d.path", "true", new MapSqlParameterSource("prefix", path), folderId, newClassId,
+        String place = RetentionSql.placeOf("d");
+        String movedQuery = """
+                SELECT d.id, %1$s AS before, %1$s AS after
+                FROM folder d
+                WHERE d.path LIKE :prefix || '%%'
+                UNION ALL
+                SELECT d.id, %1$s AS before, %1$s AS after
+                FROM trash_entry e
+                JOIN folder d ON d.path LIKE '/0/' || e.holder_folder_id || '/%%'
+                WHERE %2$s
+                  AND d.path NOT LIKE :prefix || '%%'
+                """.formatted(place, RetentionSql.on("e.origin_path", ":changed"));
+        requireStays(movedQuery, "true", new MapSqlParameterSource("prefix", path), folderId, newClassId,
                 "folder id=" + folderId);
     }
 
-    private void requireStays(String folders, String after, String files, MapSqlParameterSource parameters, int changed,
+    /**
+     * Checks whether permanently purging a binned folder entry (removing every folder under
+     * {@code holderPath}) would drop an active legal hold or shorten an unexpired retention rule —
+     * folder-scoped, class-only, or ancestor-scoped class rule — for any surviving recycle-bin
+     * entry (issues 168, 187). Returns empty when every surviving entry either has already expired
+     * or keeps an equal-or-longer term through surviving ancestors.
+     */
+    Optional<String> reasonFolderPurgeWouldDropProtection(int entryId, String holderPath) {
+        if (nothingIsKept()) {
+            return Optional.empty();
+        }
+        String excluded = "SELECT id FROM purged_folders";
+        String sql = """
+                WITH purged_folders AS MATERIALIZED (
+                    SELECT id FROM folder WHERE path LIKE :holderPath || '%%'
+                ),
+                affected AS MATERIALIZED (
+                    SELECT DISTINCT d.id, %s AS path
+                    FROM trash_entry e
+                    JOIN folder d ON d.path LIKE '/0/' || e.holder_folder_id || '/%%'
+                    WHERE e.id <> :entryId
+                      AND NOT EXISTS (
+                          SELECT 1 FROM file_info fi
+                          JOIN folder fd ON fd.id = fi.folder_id
+                          WHERE fi.id = e.original_file_info_id AND fd.path LIKE :holderPath || '%%'
+                      )
+                      AND EXISTS (
+                          SELECT 1 FROM purged_folders pf
+                          WHERE strpos(e.origin_path, '/' || pf.id || '/') > 0
+                      )
+                ),
+                months AS MATERIALIZED (
+                    SELECT a.id,
+                           (SELECT max(r.keep_months) FROM retention_rule r WHERE %s) AS before_months,
+                           (SELECT max(r.keep_months) FROM retention_rule r WHERE %s) AS after_months
+                    FROM affected a
+                )
+                SELECT EXISTS (
+                           SELECT 1 FROM legal_hold_item i
+                           JOIN legal_hold h ON h.id = i.hold_id AND h.released_at IS NULL
+                           JOIN purged_folders pf ON i.folder_id = pf.id
+                       ) AS folder_held,
+                       (SELECT max(%s) FROM months m
+                        JOIN file_info fi ON fi.folder_id = m.id
+                        JOIN file_details v ON v.file_info_id = fi.id
+                        WHERE m.before_months > coalesce(m.after_months, 0)) AS until
+                """.formatted(
+                RetentionSql.placeOf("d"),
+                RetentionSql.covers("r", "a.path"),
+                RetentionSql.coversExcluding("r", "a.path", excluded),
+                RetentionSql.until("v", "m.before_months"));
+        MapSqlParameterSource params = new MapSqlParameterSource("entryId", entryId)
+                .addValue("holderPath", holderPath);
+        Instant now = Instant.now(clock);
+        return jdbc.queryForObject(sql, params, (rs, n) -> {
+            if (rs.getBoolean("folder_held")) {
+                return Optional.of("a folder in it is on legal hold");
+            }
+            Timestamp until = rs.getTimestamp("until");
+            if (until != null && until.toInstant().isAfter(now)) {
+                return Optional.of("a retention rule covering surviving recycle bin entries until "
+                        + until.toInstant() + " depends on a folder in it");
+            }
+            return Optional.empty();
+        });
+    }
+
+    private void requireStays(String movedQuery, String files, MapSqlParameterSource parameters, int changed,
                               Integer newClass, String what) {
         if (nothingIsKept()) {
             return;
         }
         String sql = """
-                WITH moved AS MATERIALIZED (SELECT d.id, %s AS before, %s AS after FROM folder d WHERE %s),
+                WITH moved AS MATERIALIZED (%s),
                 months AS MATERIALIZED (
                     SELECT m.id, (SELECT max(r.keep_months) FROM retention_rule r WHERE %s) AS before,
                            (SELECT max(r.keep_months) FROM retention_rule r WHERE %s) AS after
@@ -194,7 +319,7 @@ public class RetentionProtection {
                        (SELECT max(%s) FROM months m JOIN file_info f ON f.folder_id = m.id
                                JOIN file_details v ON v.file_info_id = f.id
                         WHERE m.before > coalesce(m.after, 0) AND %s) AS until
-                """.formatted(RetentionSql.placeOf("d"), after, folders, RetentionSql.covers("r", "m.before"),
+                """.formatted(movedQuery, RetentionSql.covers("r", "m.before"),
                 RetentionSql.wouldCover("r", "m.after"), RetentionSql.on("m.before", "i.folder_id"),
                 RetentionSql.on("m.after", "i.folder_id"), RetentionSql.until("v", "m.before"), files);
         parameters.addValue("changed", changed).addValue("newClass", newClass, Types.INTEGER);

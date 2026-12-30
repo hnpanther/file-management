@@ -41,6 +41,19 @@ final class RetentionSql {
         return covers(r, path, "CASE WHEN a.id = :changed THEN CAST(:newClass AS integer) ELSE a.class_id END");
     }
 
+    /**
+     * {@link #covers} after permanently removing every folder returned by {@code excludedSubquery}
+     * (and any folder-scoped rule whose {@code folder_id} is among them), used to verify whether
+     * purging a binned folder removes the only basis of a surviving bin entry's retention (issue 187).
+     */
+    static String coversExcluding(String r, String path, String excludedSubquery) {
+        return "(" + r + ".folder_id IS NULL OR (" + on(path, r + ".folder_id")
+                + " AND " + r + ".folder_id NOT IN (" + excludedSubquery + ")))"
+                + " AND (" + r + ".class_id IS NULL OR EXISTS ("
+                + "SELECT 1 FROM folder a WHERE a.id = ANY(CAST(string_to_array(btrim(" + path + ", '/'), '/') AS integer[]))"
+                + " AND a.id NOT IN (" + excludedSubquery + ") AND a.class_id = " + r + ".class_id))";
+    }
+
     private static String covers(String r, String path, String classOfA) {
         return "(" + r + ".folder_id IS NULL OR " + on(path, r + ".folder_id") + ") AND (" + r + ".class_id IS NULL OR EXISTS ("
                 + "SELECT 1 FROM folder a WHERE a.id = ANY(CAST(string_to_array(btrim(" + path + ", '/'), '/') AS integer[])) AND "
