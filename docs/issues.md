@@ -3325,3 +3325,401 @@ Two for each person, and no limit for all: enough people held every thread the p
 > **Fixed** (2026-12-27, not released): a name Windows keeps for a device, or that ends in a dot or a space, is changed; a file named as a folder beside it gets a number; `_INCOMPLETE.txt` is kept free only when
 > it is written; `Profiles` is not exported, nor offered; a size limit of nothing stops the start; the path is logged without control characters; and the answer carries
 > a content security policy. `FolderArchiveTest`.
+
+## Review of publication, recovery and load (2026-12-30)
+
+**Open at `d7832f7`**. The numbers below continue the catalogue. Priority is the proposed order
+of work. **P0** means check before release or the next affected operation, **P1** the next
+correctness and reliability work, and **P2** the next capacity and operations work. Severity
+uses the legend at the top. A follow-up names the earlier issue so its completed work stays
+distinguishable from the part still at risk.
+
+These are source findings. A *conditional* entry describes the circumstances to verify in an
+isolated test. No production incident, actual disclosure, lost object or measured throughput is
+inferred. Java paths below start at `src/main/java/com/hnp/filemanagement/`. Line numbers refer
+to the reviewed commit. The tests proposed below are acceptance criteria for future fixes.
+
+| Priority | Issues | Decision |
+| --- | --- | --- |
+| P0 | 183–184 | Check publication and the data written to logs before exposing the service. |
+| P0 | 185–187 | Preserve retention across restore, moves, class changes and purge. |
+| P0 | 188–189 | Verify multipart data at completion and prove a backup can restore the referenced bytes. |
+| P1 | 190–194 | Reconcile physical deletion, concurrent writes, administrator changes and revision identity. |
+| P1 | 195–197 | Align field sizes, correct form retries and make deployment settings consistent. |
+| P2 | 198–203 | Bound work and memory, measure integrity coverage and make audit gaps visible. |
+
+### 183. An additional format of version one inherits publication — **S1** · **P0**
+
+**What happens.** The fix for issue 152 distinguishes initial publication from subsequent uploads
+by `version > 1` in `file/domain/FileService.java:602-607`. An additional format of the first
+version is also numbered one (`createNewFormatFileDetails`, lines 496–525). Its row is therefore
+active even when its author cannot publish. If the parent is public, both state checks in
+`file/persistence/FileDetailsRepository.java:33-40` pass. The audience depends on the public
+files setting. `UploadVisibilityTest.aNewVersionOfAPublicFile` covers versions two and three.
+
+**Fix.** Pass the operation explicitly. Only initial creation should use the already authorised
+publication decision. Apply the publication policy to every subsequent format and version,
+including version one. Preserve the existing APEX creation contract. Review existing public
+formats against their history before changing any visibility in bulk.
+
+**Verify.** Extend the visibility tests across initial upload, additional format and new version,
+with and without publishing permission. Assert the stored state, public listing and download,
+including continued availability of the previously approved format.
+
+### 184. Search text is persisted in application logs — **S1** · **P0**
+
+**What happens.** `src/main/resources/logback-spring.xml:40-45` sets the application package to
+DEBUG. `shared/web/GlobalGeneralLogging.java:51-58,75-116` masks selected parameters but omits
+`search` and `query`. The detail message also includes raw text independently of URL masking.
+See `identity/web/UserController.java:92,502`, `file/web/FileController.java:129,336,436`,
+`folder/web/FolderResource.java:139` and `folder/web/FileTreeResource.java:70`. A person's name,
+identifier or document search can persist in console output, rolling logs and their backups.
+This is a separate data path from the form validation fixed in issue 92.
+
+**Fix.** Set an explicit production log level. Record route templates, operation, necessary IDs
+and result counts. Omit free text in both path and detail logging, including error paths. Review
+access and retention for existing copies. See [OWASP logging guidance](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html#data-to-exclude).
+
+**Verify.** Capture DEBUG output in tests of normal search, Excel export and rejected searches
+using synthetic markers. Assert neither plain nor URL-encoded markers occur in any log event.
+
+### 185. Restoring a single revision can leave the protection of its origin — **S1** · **P0**
+
+**Conditional.** A revision is in the bin, its live file has moved, and a hold or rule now covers
+the original folder. `trash/TrashRestore.java:185` compares protection for a whole file. The
+revision branch at lines 221–276 checks the current file, access, checkout, quota and number,
+then reattaches the revision without comparing protection. Removing the bin entry removes the
+origin used by `retention/RetentionSql.java:21-26`. The restored revision could become deletable
+earlier than [the retention contract](access.md#retention-and-legal-hold) permits.
+
+**Fix.** Before renumbering or reattaching, compare the effective original protections and the
+locked destination for that revision and its creation time. Preserve each applicable hold and
+the longest unexpired retention. Leave the bin entry intact on refusal.
+
+**Verify.** Extend `RetentionTest.aRevisionInTheBin` with a moved parent file and a late folder
+hold, then a late rule. Check refusal outside the hold or under a shorter rule, success under
+adequate protection, and unchanged bytes, quota and history on refusal.
+
+### 186. Moving or reclassifying a folder can shorten retention for earlier deletions — **S1** · **P0**
+
+**Conditional.** A folder contains only files already deleted separately. A time rule now applies
+through an ancestor or class. `retention/RetentionProtection.java:165-209` tests the revisions
+physically joined to folders in the subtree. Separately binned revisions are under `/0/`.
+A move can then rewrite their `origin_path` through `folder/domain/FolderService.java:605-615`
+and `trash/TrashEntryRepository.java:53-57`. A class change can change the matching ancestors
+even with the same path. A later purge can see a shorter term. The quota calculation in issue
+166 already recognises that separately binned bytes belong to the origin.
+
+**Fix.** Include affected bin origins in the before/after comparison for moves, folder restores
+and class changes. Use each affected revision's timestamp. Serialise the comparison with the
+origin rewrite and rule changes. Avoid counting a revision twice.
+
+**Verify.** Start with an otherwise empty subtree and a still-protected bin entry. Move the
+subtree, restore it elsewhere and change its class in separate tests. A reduction must fail
+without changing paths. Equivalent protection and expired terms must still allow the operation.
+
+### 187. Purging a class-bearing folder can remove the basis of a class rule — **S1** · **P0**
+
+**Conditional, follow-up to 168.** A file was binned separately before a class-only rule was
+introduced. Its now-empty folder carries the matching class. The purge guard in
+`trash/TrashPurge.java:244-249` uses `trash/TrashEntryRepository.java:64-73`, which joins
+`folder.id = retention_rule.folder_id`. A class-only rule has no folder ID. Purging that folder
+can remove the only class evidence used by `retention/RetentionSql.java:44-47`. The origin
+foreign key becomes null on deletion ([schema](schema.md#trash_entry)). A later purge may find
+the file unprotected even though the rule still exists.
+
+**Fix.** Before physically removing any folder in the tree, evaluate surviving bin entries
+against the classes that would disappear, including rules scoped to a surviving ancestor.
+Defer removal while needed or persist sufficient evidence to enforce the remaining term.
+
+**Verify.** Extend the issue 168 test with a class-only rule and a class scoped to an ancestor.
+Exercise manual and scheduled purge, including release after expiry and a second matching
+ancestor that preserves the term.
+
+### 188. Completion trusts the recorded multipart checksums after staging — **S1** · **P0**
+
+**Conditional on staging damage.** `s3api/S3MultipartService.java:196-215,264-288` records a
+part's size and digest on receipt. Completion compares supplied tags with database values and
+checks that the files exist. `s3api/S3PartsBody.java:57-88` streams the paths without checking
+the staged bytes against those values. `file/domain/FileService.java:1324-1329` adopts a
+different stored size after a warning. A truncated part, or a same-length change that leaves
+the type recognisable, can become a successful revision whose new checksum describes the
+damaged bytes. Subsequent scrubbing would agree with that new checksum.
+
+**Fix.** Verify actual per-part lengths and digests while streaming the complete body to
+storage. Require all expected parts to finish and the aggregate size to match before committing.
+On disagreement roll back the revision, keep the upload available for repair and use the write
+journal to clean up incomplete output. Keep memory bounded and allow short reads for type checks.
+
+**Verify.** In a test storage root, simulate truncation and same-length corruption between
+receipt and completion. Neither should publish a revision. Replacing the affected part must
+allow completion with exactly the original bytes. Include a large valid upload.
+
+### 189. A successful live backup can still miss a referenced object — **S1** · **P0**
+
+**Conditional, already cautioned in [backup.md](backup.md).** The dump precedes the file
+archive or S3 sync. Purging an object between them can leave a valid dump and individually
+valid archives with a missing revision. `monitoring/check/BackupCheck.java:62-81` reports
+freshness. A recent manifest cannot establish cross-store consistency. Recovery also depends
+on retaining the right generation of the master key for the encrypted columns listed in
+`identity/domain/SecretResealer.java:27-35`, including webhook and notification settings even
+where the S3 API is unused.
+
+**Fix.** Quiesce destructive operations for the capture or use snapshots and retained object
+versions aligned to the database recovery point. Keep the corresponding secret generations in
+separate protected custody. Track the most recent *verified restore* independently of freshness.
+
+**Verify.** Restore into an isolated database and storage prefix with outbound integrations off.
+Reconcile every referenced key, byte count and available checksum, count missing checksums,
+check that settings open without printing them and record recovery time. Include a purge during
+capture in a drill. A missing object must fail verification even with valid archive hashes.
+
+### 190. Physical deletion has no durable retry after purge commits — **S2** · **P1**
+
+**What happens.** `trash/TrashPurge.java:216-236,315-346` removes the database entries and
+schedules deletion of keys and directories in an in-memory `afterCommit` callback. A crash
+after commit can lose the work altogether. A storage exception leaves a log message and the
+bytes behind. Normal browsing loses the reference, but storage usage and erasure records can
+disagree. `storage/StorageSweeper.java:100-140` settles unfinished writes only.
+
+**Fix.** Persist deletion work alongside the purge transaction. Have a bounded worker verify
+ownership and absence of live references, delete idempotently, retry transient failures and
+alert on overdue work. Distinguish logical purge from verified physical removal, and document
+how bucket version retention and backups affect erasure.
+
+**Verify.** Interrupt processing after commit, restart with the store unavailable, then recover.
+Check eventual removal, safe replay, no removal on rollback and survival of unrelated keys.
+
+### 191. The folder used at upload completion may have moved — **S1** · **P1**
+
+**Conditional, follow-up to 166–167.** In `file/domain/FileService.java:282-339,834-840,1315-1335`
+the folder, access decision, tags and initial quota check precede storage I/O. The final
+`holdLiveFolder` reads a locked path but only checks whether it is in the bin. A concurrent
+move to another live parent can finish in the meantime. `FolderQuotaService.java:90-110,142-147`
+then uses the previously loaded folder path to select quota ancestors. The upload can be
+charged against the wrong limits or retain old tags. The file restore branch also reads a
+destination before locking and discards a changed live path (`trash/TrashRestore.java:170-193`).
+
+**Fix.** Compare the initial path and relevant folder state with freshly loaded state under the
+final lock. On change, abort cleanly for a retry or recompute authorisation, quota, metadata
+policy, tags and routing for the committed location. Avoid holding a subtree lock across
+storage I/O. See [PostgreSQL row lock conflicts](https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-ROWS).
+
+**Verify.** Pause a test writer after the first check, commit a move under a different quota and
+resume. Check either clean rollback including bytes or correct destination accounting and tags.
+Exercise a concurrent restore into a moving folder too.
+
+### 192. Two account changes can leave no enabled administrator — **S1** · **P1**
+
+**Conditional, follow-up to 91.** `identity/domain/UserService.java:238-267,334-356,505-510`
+checks for another enabled administrator before removing a role or disabling an account.
+`identity/persistence/UserRepository.java:115-119` counts other holders. Two concurrent changes
+to different accounts can each count the other before either commits. Each operation passes
+the single-request guard. This could leave the installation without an enabled administrator.
+
+**Fix.** Serialise changes affecting enabled ADMIN membership on a common transaction lock,
+such as the fixed role row. Reload membership and enabled status after acquiring it, then
+authorise, check and mutate in the same transaction. Use one lock order for both paths.
+
+**Verify.** Extend `AdministratorAccountTest` with two independent committed transactions.
+Cover two disables, two demotions and one of each. At least one enabled administrator must
+remain, and only committed changes should appear in history.
+
+### 193. A new retention decision can race with the final purge check — **S1** · **P1**
+
+**Conditional.** `trash/TrashPurge.java:116-121,160-162,191-219,251-270` locks the trash row
+and asks the guards before deleting. `retention/LegalHolds.java:134-157` locks the hold being
+edited, and `retention/RetentionRules.java:106-135` modifies rule rows. Neither shares a
+decision lock with purge. A rule or hold on a live origin can commit after the last guard read
+but before the deletion commits. Under [READ COMMITTED](https://www.postgresql.org/docs/current/transaction-iso.html#XACT-READ-COMMITTED)
+an earlier read does not protect the decision against that later write.
+
+**Fix.** Define the order in which protection and destruction take effect. Use a shared
+transaction lock for decisions and an exclusive one for policy changes, or an equivalent
+scoped protocol covering ancestors and class rules. Re-evaluate under that lock and release
+it before physical I/O. Include disposal and moves in the protocol.
+
+**Verify.** Coordinate two transactions at the guard boundary. A protection committed first
+must preserve the row and its bytes. The reverse order must have an explicit, auditable
+outcome. Cover both manual and nightly purge.
+
+### 194. A format can take its reference and metadata from different revisions — **S2** · **P1**
+
+**What happens.** `file/domain/FileService.java:460-464,496-525,617-619` inherits metadata from
+the newest revision when no document is supplied, even for an additional format of an older
+version. It checks the reference revision by name and version without checking its parent
+file ID. File titles are only unique within a folder. The form also starts from current file
+metadata (`file/web/FileController.java:511-527`). This can associate a historical format with
+a newer document's fields or accept an unrelated same-named reference.
+
+**Fix.** Resolve the reference by file ID, revision ID and version together. Make the URL and
+bound file agree. For an added format, default to the selected revision's metadata, subject to
+current form validation. Keep latest-version inheritance for a new version. Document any
+intentional override.
+
+**Verify.** Use two files with the same title in different folders and two versions with
+different metadata. Reject a mismatched reference before writing. Verify the form and service
+agree when adding a format to the older version.
+
+### 195. Accepted names and extensions do not fit every destination column — **S2** · **P1**
+
+**What happens.** `file/domain/ContentKindService.java:53` allows 16 characters for an extension.
+`shared/validation/ValidationUtil.java:49-59` checks spelling, and
+`file/domain/FileService.java:405-415` uses that result. The [catalogue](schema.md#content_kind)
+allows 16 but [file_details](schema.md#file_details) and [file_history](schema.md#file_history)
+allow 10. A full revision name is limited to 100 characters. A title that fits on its own can
+overflow with the dot and extension. `trash/TrashRestore.java:202-216` checks a replacement title
+with a dummy one-letter extension. These mismatches can turn a valid-looking request into a
+database refusal.
+
+**Fix.** Define one length contract for the catalogue, title, actual full name, history and
+storage. Check every affected format before writing or restoring. Return a specific validation
+message. If retaining the longer catalogue limit, widen all dependent columns in a new Flyway
+migration and update mappings and generated schema documentation.
+
+**Verify.** Test extensions of 10, 11 and 16 characters and full names of 100 and 101 characters,
+including Persian names, custom kinds, history and restore. A refusal must leave no new blob.
+
+### 196. A failed format upload changes the version on retry — **S2** · **P1**
+
+**What happens.** `file/web/FileController.java:565-611` subtracts one from the submitted version
+on binding and service failures. `templates/file-management/files/new-file-details.html:77-79`
+adds it back only for a new version. For a new format, version one becomes zero while the
+reference revision stays the same. A corrected retry can fail the version check again. A
+missing or unbound version can also be null when the failure branch subtracts one.
+
+**Fix.** Keep the submitted DTO intact. Compute a separate display value for each mode from
+the selected revision or current file. Handle a missing number without arithmetic on null.
+
+**Verify.** In MockMvc, reject the first upload for a bad name, duplicate format, lock or quota.
+Correct the problem and resubmit the rendered form. Assert the original number, a successful
+retry and a useful response for a missing number.
+
+### 197. Deployment instructions disagree on folder enforcement and recovery — **S2** · **P1**
+
+**What happens.** `src/main/resources/application.properties:1,422` defaults to the local
+profile with folder enforcement on. `deploy/app/.env.example` selects production and enables
+enforcement. [The sample environment](deployment.md#one-decision-to-make-deliberately-folder-access)
+includes an explicit override to false for an initial installation (line 410).
+`docs/arch.md:1103` describes false as the default. Copying that override into a live service
+makes ordinary users unrestricted at the folder layer (`folder/domain/FolderAccessService.java:74-93`).
+Endpoint permissions still apply and API keys keep their own grants. Actual host values are unknown.
+
+**Fix.** Make production examples agree on `prod` and enabled folder enforcement. Isolate any
+deliberate initial exception, make it time-limited and alert on it. Also correct the recovery
+description in `docs/backup.md:333,486,523`. The sweeper reads journal entries, so arbitrary
+extra objects require explicit reconciliation. Keep drill prefixes separate in all cases.
+
+**Verify.** Add a configuration contract test for production examples. Verify effective
+settings and a restricted account's expected scope on an isolated deployment. Include an
+unreferenced object without a journal row in a recovery drill.
+
+### 198. Slow storage and Word generation occupy database connections — **S2** · **P2**
+
+**Conditional on load, remaining work from 110 and 170.** The separate journal pool in
+`storage/JournalConnections.java:34-42,70-92` addresses the original second-connection deadlock.
+`file/domain/FileService.java:257-258,338,487,1315-1335` still holds an application transaction
+during the write. `ims/document/domain/ImsControlledDocumentService.java:1536` locks the
+document before reading and rendering Word content. A slow store can tie up the main pool
+(default 20) and delay unrelated requests. No saturation time was measured in this review.
+
+**Fix.** Bound concurrent expensive work. Stage immutable input and render outside the long
+transaction, then lock and recheck version, access, reservation, quota and signature inputs in
+a short commit phase. Preserve journal recovery, history, events and rollback cleanup.
+
+**Verify.** With a small pool and deliberately delayed test storage, measure pending connections,
+lock wait, unrelated page latency and duplicate submissions. Change the document while a copy
+is rendering and ensure a stale copy cannot be published.
+
+### 199. A long run of protected entries makes nightly purge repeatedly scan its prefix — **S2** · **P2**
+
+**Conditional on backlog, follow-up to 174.** `trash/TrashPurge.java:142-181` requests page
+zero with a limit increased by the number already skipped. Protected entries restore the budget
+and accumulate in a set. Each new read can fetch the same protected IDs again. A large held
+prefix therefore creates roughly quadratic row traffic in batches. Lines 199–218 and 251–270
+also check guards one file and revision at a time. A single folder can represent many files.
+
+**Fix.** Page by the existing stable order `(deleted_at, id)` with a fixed cutoff. Cap examined
+work and elapsed time independently from successful purges. Remember progress across runs so
+held entries cannot starve later ones. Batch guard queries while preserving the final protection
+check. Move storage deletion to the durable worker in issue 190.
+
+**Verify.** Seed a long protected prefix followed by eligible entries. Measure rows fetched,
+statement count and memory as the prefix doubles. Confirm eligible rows progress and held
+entries are reconsidered after release.
+
+### 200. Folder webhook delivery can queue unbounded work and strand pending rows — **S2** · **P2**
+
+**Conditional on slow receivers or worker failure, follow-up to 174.**
+`webhook/FolderWebhookDispatcher.java:84-124` uses four workers with an
+[unbounded task queue](https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/concurrent/Executors.html).
+At startup `FileWebhookResponseRepository.findPendingIds` loads the entire pending list.
+A failure outside the normal outcome handling is logged by the worker. A pending row can
+wait until the next startup. Jobs carry IDs, so backlog size and age matter more than file size.
+
+**Fix.** Let the database hold the backlog. Periodically claim a bounded page with a lease,
+limit executor capacity, recover expired claims and measure oldest pending age. Keep a stable
+delivery ID for receiver deduplication. Never make a committed upload look failed because
+submission to the executor was refused.
+
+**Verify.** Test slow receivers, more jobs than queue slots, a failed outcome write and a restart.
+Check bounded memory, visible terminal failures, recovery without another restart and safe replay.
+
+### 201. IMS Excel exports still materialise the full input and output — **S2** · **P2**
+
+**Conditional on result size, follow-up to 174.** `ims/core/domain/ImsExcelExportService.java:48-99`
+builds complete DTO and row lists. In the template export the search filters the first sheet,
+while the second includes all submissions visible to that user through
+`ims/document/domain/ImsFormTemplateService.java:208-220` with `Limit.unlimited()`.
+`shared/util/ExcelWorkbookBuilder.java:40,66-119` uses a streaming workbook, but the result is
+buffered and copied to a byte array. Large simultaneous exports still occupy heap and temporary
+disk. A narrowly filtered workbook can also contain unrelated, authorised submissions.
+
+**Fix.** Decide and label the second sheet's scope, or apply the same template selection.
+Page projections in a stable order and write rows incrementally. Bound simultaneous exports,
+row counts and temporary storage. Stream the result or serve a completed temporary file.
+Close the workbook even when populating a sheet fails before `toBytes()`.
+
+**Verify.** Compare both sheets with the documented scope and permissions. Test large results,
+concurrent exports, cancellation and a row-writing failure. Check heap bounds and temporary
+file cleanup.
+
+### 202. Storage integrity checks can leave older revisions unchecked indefinitely — **S2** · **P2**
+
+**Conditional on growth.** `src/main/resources/application.properties:472-475` leaves scheduled
+verification off by default. When enabled with the supplied limits, a daily run checks at most
+100 × 50 = 5,000 candidates. `storage/StorageIntegrityService.java:265-339,378-400` advances by
+ID until the end, then wraps. If the backlog never drains, older rows get no second pass.
+A stop can also be recorded as COMPLETED with a note, and missing reference checksums count
+as skipped. A completed window alone gives no bound on the age of the last full verification.
+
+**Fix.** Capture a high-water ID per pass. Track completed passes, interruption, skipped
+checksums and the oldest unverified age separately. Alert when progress misses the chosen
+coverage interval and size the scan budget against actual ingest and bytes read.
+
+**Verify.** Continuously append more than one window per run. Confirm a fixed pass finishes,
+old rows are revisited, skipped rows remain visible and an interruption resumes without
+silently skipping the rest of the last short batch.
+
+### 203. Download counts can omit events even after a retry — **S2** · **P2**
+
+**Conditional on overload or database failure.** The non-blocking design in
+`docs/arch.md` deliberately tolerates loss. `file/domain/DownloadRecorder.java:102-126` marks
+an event as seen before `queue.offer` succeeds. A full queue can drop it and then suppress
+a repeat after capacity recovers. Lines 134–168 drain batches and discard them on a transient
+database error. These numbers cannot prove a complete audit trail or successful transfer.
+
+**Fix.** Make duplicate admission and queue acceptance consistent. Expose dropped and failed
+counts and time ranges to report readers and monitoring. Keep downloads independent of the
+database. If complete accounting is required, use bounded durable asynchronous delivery with
+idempotent event IDs and an explicit policy for a full spool.
+
+**Verify.** Fill the queue, reject a synthetic event, free capacity and repeat it inside the
+window. Assert one accepted event. Exercise simultaneous repeats and database interruption,
+checking both report completeness indicators and uninterrupted downloads.
+
+**Verification of the reviewed baseline.** The ordinary offline Maven verification with
+Docker completed successfully on 2026-12-30. Surefire reported 1,955 tests, 1,954 passed,
+zero failures or errors and one skipped (`WebDavWindowsTest` requires `dav.windows`).
+The scale profile, live Windows drive, backup drill and the new scenarios above were outside
+that run. No application code was changed by this review.
