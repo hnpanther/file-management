@@ -126,7 +126,7 @@ public class FileController {
     @GetMapping("file-info/export.xlsx")
     public ResponseEntity<byte[]> exportFilesExcel(@AuthenticationPrincipal UserDetailsImpl userDetails,
                                                    @RequestParam(name = "search", required = false) String search) {
-        globalGeneralLogging.detail("export files excel search=" + search);
+        globalGeneralLogging.detail("export files excel" + (search == null || search.isBlank() ? "" : " (filtered)"));
         return com.hnp.filemanagement.shared.util.ExcelWorkbookBuilder.toResponse(
                 fileExcelExportService.exportFileList(search, userDetails.getId()),
                 "files.xlsx");
@@ -190,6 +190,7 @@ public class FileController {
                 case "multipartFile" -> messages.get("field.chooseFile");
                 case "description", "fileDetailsDescription" -> messages.get("field.description");
                 case "fileName" -> messages.get("field.fileTitle");
+                case "version" -> messages.get("field.version");
                 default -> null;
             };
             if (label == null) {
@@ -333,7 +334,8 @@ public class FileController {
                                    @RequestParam(name = "page-number", required = false) Integer pageNumber,
                                    @RequestParam(name = "search", required = false) String search) {
 
-        globalGeneralLogging.detail("all public files, pageSize=" + pageSize + ",pageNumber=" + pageNumber + ",search=" + search);
+        globalGeneralLogging.detail("all public files, pageSize=" + pageSize + ",pageNumber=" + pageNumber
+                + (search == null || search.isBlank() ? "" : ", filtered=true"));
 
         pageSize = PageRequests.size(pageSize, defaultPageSize);
         pageNumber = PageRequests.number(pageNumber);
@@ -433,7 +435,8 @@ public class FileController {
 
         int principalId = userDetails.getId();
         FileOrder order = FileOrder.of(sort);
-        globalGeneralLogging.detail("all file info, pageSize=" + pageSize + ",pageNumber=" + pageNumber + ",search=" + search);
+        globalGeneralLogging.detail("all file info, pageSize=" + pageSize + ",pageNumber=" + pageNumber
+                + (search == null || search.isBlank() ? "" : ", filtered=true"));
 
         pageSize = PageRequests.size(pageSize, defaultPageSize);
         pageNumber = PageRequests.number(pageNumber);
@@ -508,14 +511,11 @@ public class FileController {
 
         FileInfoDTO fileInfoDTO = fileService.getFileInfoDtoWithFileDetails(fileInfoId, principalId);
         int lastVersion = fileInfoDTO.getLastVersion();
+        int displayVersion = type.equals("version") ? lastVersion + 1 : version;
         FileUploadDTO fileUploadDTO = new FileUploadDTO();
         fileUploadDTO.setFileName(fileInfoDTO.getFileName());
         fileUploadDTO.setFileId(fileInfoDTO.getId());
-        if(type.equals("version")) {
-            fileUploadDTO.setVersion(lastVersion);
-        } else {
-            fileUploadDTO.setVersion(version);
-        }
+        fileUploadDTO.setVersion(displayVersion);
 
         fileUploadDTO.setType(type);
         fileUploadDTO.setFileDetailsId(fileDetailsId);
@@ -529,7 +529,8 @@ public class FileController {
 
         model.addAttribute("file", fileUploadDTO);
         model.addAttribute("lock", fileLockService.statusOf(fileInfoId, principalId));
-        model.addAttribute("lastVersion", fileUploadDTO.getVersion());
+        model.addAttribute("lastVersion", lastVersion);
+        model.addAttribute("displayVersion", displayVersion);
         model.addAttribute("pageType", type);
         model.addAttribute("showMessage", showMessage);
         model.addAttribute("valid", valid);
@@ -543,12 +544,21 @@ public class FileController {
     //SAVE_NEW_FILE_DETAILS
     @PreAuthorize("hasAuthority('SAVE_NEW_FILE_DETAILS') || hasAuthority('ADMIN')")
     @PostMapping("file-info/{fileInfoId}/file-details")
-    public String createNewFileDetails(@AuthenticationPrincipal UserDetailsImpl userDetails, @ModelAttribute @Validated(InsertValidation.class) FileUploadDTO fileUploadDTO,
+    public String createNewFileDetails(@AuthenticationPrincipal UserDetailsImpl userDetails,
+                                       @PathVariable("fileInfoId") int fileInfoId,
+                                       @ModelAttribute @Validated(InsertValidation.class) FileUploadDTO fileUploadDTO,
                                        BindingResult bindingResult,
                                        Model model) {
 
         int principalId = userDetails.getId();
-        globalGeneralLogging.detail("save new file details, fileId=" + fileUploadDTO.getFileId()
+        if (fileUploadDTO.getFileId() == null) {
+            fileUploadDTO.setFileId(fileInfoId);
+        } else if (!fileUploadDTO.getFileId().equals(fileInfoId)) {
+            throw new InvalidDataException("fileId does not match path variable, fileId="
+                    + fileUploadDTO.getFileId() + ", path=" + fileInfoId);
+        }
+
+        globalGeneralLogging.detail("save new file details, fileId=" + fileInfoId
                 + ", type=" + fileUploadDTO.getType() + ", version=" + fileUploadDTO.getVersion());
 
         if(fileUploadDTO.getType() == null || !(fileUploadDTO.getType().equals("format") || fileUploadDTO.getType().equals("version"))) {
@@ -566,33 +576,33 @@ public class FileController {
         String fileNameWithoutExtension = uploaded == null || uploaded.getOriginalFilename() == null
                 ? null : FileNames.withoutExtension(uploaded.getOriginalFilename());
         fileUploadDTO.setFileNameWithoutExtension(fileNameWithoutExtension);
-        if(bindingResult.hasErrors() || !java.util.Objects.equals(fileNameWithoutExtension, fileUploadDTO.getFileName())) {
+        if (bindingResult.hasErrors() || fileUploadDTO.getVersion() == null
+                || !java.util.Objects.equals(fileNameWithoutExtension, fileUploadDTO.getFileName())) {
             // A new version or format carries the file's own name: say which name, rather than
-            // that something somewhere was wrong.
-            message = bindingResult.hasErrors()
-                    ? bindingMessage(bindingResult)
-                    : messages.get("upload.invalid.versionName",
-                            fileUploadDTO.getMultipartFile().getOriginalFilename(), fileUploadDTO.getFileName());
-            fileUploadDTO.setVersion(fileUploadDTO.getVersion() -1);
+            // that something somewhere was wrong. Keep the submitted DTO intact (issue 196).
+            if (bindingResult.hasErrors()) {
+                message = bindingMessage(bindingResult);
+            } else if (fileUploadDTO.getVersion() == null) {
+                message = messages.get("upload.invalid.versionMissing");
+            } else {
+                message = messages.get("upload.invalid.versionName",
+                        uploaded == null ? "" : uploaded.getOriginalFilename(), fileUploadDTO.getFileName());
+            }
             globalGeneralLogging.invalid(bindingResult);
         } else {
             try {
                 fileService.createNewFileDetails(fileUploadDTO, principalId);
                 valid = true;
             } catch (QuotaExceededException e) {
-                fileUploadDTO.setVersion(fileUploadDTO.getVersion() -1);
                 globalGeneralLogging.detail("QuotaExceededException:" + e.getMessage());
                 message = quotaExceededMessage(e);
             } catch (InvalidDataException e) {
-                fileUploadDTO.setVersion(fileUploadDTO.getVersion() -1);
                 globalGeneralLogging.detail("InvalidDataException:" + e.getMessage());
                 message = reasonOf(e);
             } catch (DuplicateResourceException e) {
-                fileUploadDTO.setVersion(fileUploadDTO.getVersion() -1);
                 globalGeneralLogging.detail("DuplicateResourceException:" + e.getMessage());
                 message = messages.get("fileDetails.duplicate");
             } catch (FileLockedException e) {
-                fileUploadDTO.setVersion(fileUploadDTO.getVersion() - 1);
                 globalGeneralLogging.detail("FileLockedException:" + e.getMessage());
                 message = e.getMessageCode()
                         .map(code -> messages.get(code, e.getMessageArguments()))
@@ -601,11 +611,17 @@ public class FileController {
 
         }
 
+        FileInfoDTO liveFile = fileService.getFileInfoDtoWithFileDetails(fileInfoId, principalId);
+        if (fileUploadDTO.getFileName() == null || fileUploadDTO.getFileName().isBlank()) {
+            fileUploadDTO.setFileName(liveFile.getFileName());
+        }
+        int displayVersion = resolveDisplayVersion(fileUploadDTO, liveFile);
+
         model.addAttribute("file", fileUploadDTO);
-        model.addAttribute("metadataForm", metadataForms.ofFilesIn(
-                fileService.getFileInfoDtoWithFileDetails(fileUploadDTO.getFileId(), principalId).getFolderId()).orElse(null));
-        model.addAttribute("lock", fileLockService.statusOf(fileUploadDTO.getFileId(), principalId));
-        model.addAttribute("lastVersion", fileUploadDTO.getVersion());
+        model.addAttribute("metadataForm", metadataForms.ofFilesIn(liveFile.getFolderId()).orElse(null));
+        model.addAttribute("lock", fileLockService.statusOf(fileInfoId, principalId));
+        model.addAttribute("lastVersion", liveFile.getLastVersion());
+        model.addAttribute("displayVersion", displayVersion);
         model.addAttribute("pageType", fileUploadDTO.getType());
         model.addAttribute("showMessage", showMessage);
         model.addAttribute("valid", valid);
@@ -614,5 +630,26 @@ public class FileController {
 
 
         return "file-management/files/new-file-details.html";
+    }
+
+    /**
+     * Computes the version number shown on the new-version / new-format form without mutating the
+     * submitted DTO or doing arithmetic on a null version (issue 196).
+     */
+    private static int resolveDisplayVersion(FileUploadDTO submitted, FileInfoDTO liveFile) {
+        if ("version".equals(submitted.getType())) {
+            return liveFile.getLastVersion() + 1;
+        }
+        if (submitted.getVersion() != null) {
+            return submitted.getVersion();
+        }
+        if (submitted.getFileDetailsId() != null && liveFile.getFileDetailsDTOS() != null) {
+            for (FileDetailsDTO details : liveFile.getFileDetailsDTOS()) {
+                if (submitted.getFileDetailsId().equals(details.getId()) && details.getVersion() != null) {
+                    return details.getVersion();
+                }
+            }
+        }
+        return liveFile.getLastVersion();
     }
 }

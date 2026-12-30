@@ -389,7 +389,7 @@ public class S3Controller {
      * A bucket the key cannot see is a 404, as for an object.
      */
     private ResponseEntity<String> bucket(UserDetailsImpl userDetails, String bucket, HttpServletRequest request) {
-        globalGeneralLogging.detail("s3 bucket request bucket=" + bucket + ", query=" + request.getQueryString());
+        globalGeneralLogging.detail("s3 bucket request bucket=" + bucket);
         objectService.requireBucket(bucket, userDetails.getId());
         if ("HEAD".equals(request.getMethod())) {
             return ResponseEntity.ok().header("x-amz-bucket-region", REGION).build();

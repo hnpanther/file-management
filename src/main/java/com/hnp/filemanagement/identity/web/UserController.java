@@ -89,7 +89,7 @@ public class UserController {
     @PreAuthorize("hasAuthority('GET_ALL_USER_PAGE') || hasAuthority('ADMIN')")
     @GetMapping("/export.xlsx")
     public ResponseEntity<byte[]> exportUsersExcel(@RequestParam(name = "search", required = false) String search) {
-        globalGeneralLogging.detail("export users excel search=" + search);
+        globalGeneralLogging.detail("export users excel" + (search == null || search.isBlank() ? "" : " (filtered)"));
         return ExcelWorkbookBuilder.toResponse(userExcelService.exportUsers(search), "users.xlsx");
     }
 
@@ -499,7 +499,8 @@ public class UserController {
                                   @RequestParam(name = "search", required = false) String search,
                                   @RequestParam(name = "page-size", required = false) Integer pageSize,
                                   @RequestParam(name = "page-number", required = false) Integer pageNumber) {
-        globalGeneralLogging.detail("page of all user, search=" + search + ",pageSize=" + pageSize + ",pageNumber=" + pageNumber);
+        globalGeneralLogging.detail("page of all user, pageSize=" + pageSize + ",pageNumber=" + pageNumber
+                + (search == null || search.isBlank() ? "" : ", filtered=true"));
 
 
         pageSize = PageRequests.size(pageSize, defaultPageSize);

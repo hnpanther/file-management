@@ -7,6 +7,7 @@
          (filemanagement.log.path / FILEMANAGEMENT_LOG_PATH) instead of being a path baked
          into the build. -->
     <springProperty scope="context" name="LOG_PATH" source="filemanagement.log.path" defaultValue="./logs"/>
+    <springProperty scope="context" name="APP_LOG_LEVEL" source="filemanagement.log.level" defaultValue="info"/>
     <property name="LOG_FILE_NAME" value="app_log"/>
 
     <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
@@ -42,6 +43,6 @@
         <appender-ref ref="CONSOLE"/>
     </root>
 
-    <logger name="com.hnp.filemanagement" level="debug"/>
+    <logger name="com.hnp.filemanagement" level="${APP_LOG_LEVEL}"/>
 
 </configuration>

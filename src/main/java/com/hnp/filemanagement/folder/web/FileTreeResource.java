@@ -67,7 +67,7 @@ public class FileTreeResource {
     public ResponseEntity<List<TreeSearchHitDTO>> search(@AuthenticationPrincipal UserDetailsImpl userDetails,
                                                           @RequestParam("query") String query) {
 
-        globalGeneralLogging.detail("search tree for query=" + query);
+        globalGeneralLogging.detail("search tree");
 
         return ResponseEntity.ok(fileTreeService.search(query, userDetails.getId()));
     }

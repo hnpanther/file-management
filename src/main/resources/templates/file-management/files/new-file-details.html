@@ -40,9 +40,12 @@
 
                 <div class="form-grid">
                     <div class="form-group">
-                        <label for="fileDetailsDescription" th:text="#{field.description}">توضیحات</label>
+                        <label for="fileDetailsDescription">
+                            <span th:text="#{field.description}">توضیحات</span>
+                            <span class="text-ink-500 text-xs font-normal" th:text="#{shareLink.optional}">(اختیاری)</span>
+                        </label>
                         <input id="fileDetailsDescription" dir="rtl" type="text" class="form-control"
-                               th:field="*{fileDetailsDescription}" th:disabled="${lockedByOther}" required>
+                               th:field="*{fileDetailsDescription}" th:disabled="${lockedByOther}">
                     </div>
                     <div class="form-group">
                         <label for="fileName" th:text="#{field.fileTitle}">عنوان فایل</label>
@@ -76,7 +79,7 @@
                     <div class="form-group">
                         <label for="version" th:text="${#strings.equals(pageType, 'version')} ? #{file.newVersion} : #{field.version}">نسخه</label>
                         <input id="version" name="version" dir="ltr" type="text" class="form-control technical"
-                               th:value="${#strings.equals(pageType, 'version') ? lastVersion + 1 : lastVersion}" readonly>
+                               th:value="${displayVersion}" readonly>
                     </div>
                     <!-- The new revision's metadata (roadmap 12.2); left empty, it takes the file's current. -->
                     <div class="form-group md:col-span-2">

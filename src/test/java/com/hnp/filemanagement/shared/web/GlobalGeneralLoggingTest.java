@@ -87,4 +87,19 @@ class GlobalGeneralLoggingTest {
                 .as("a search term may be personal, wherever it is typed (2.15.0)").isEqualTo("/files/explorer?folder=5&q=***");
         assertThat(GlobalGeneralLogging.maskSecrets("/share/abc?metadata=x")).isEqualTo("/share/***?metadata=***");
     }
+
+    @Test
+    @DisplayName("search, query, and filter parameters are masked in any case and encoding, leaving pagination and sort intact (issue 184)")
+    void masksSearchQueryAndFilterParameters() {
+        assertThat(GlobalGeneralLogging.maskSecrets("/files/file-info?page-size=30&search=0012345678&sort=name"))
+                .isEqualTo("/files/file-info?page-size=30&search=***&sort=name");
+        assertThat(GlobalGeneralLogging.maskSecrets("/files/public-files?Search=%D8%B3%D8%B1%DB%8C"))
+                .isEqualTo("/files/public-files?Search=***");
+        assertThat(GlobalGeneralLogging.maskSecrets("/resource/folders/search?query=secret-code&folderId=12"))
+                .isEqualTo("/resource/folders/search?query=***&folderId=12");
+        assertThat(GlobalGeneralLogging.maskSecrets("/resource/files/tree/search?QUERY=alice"))
+                .isEqualTo("/resource/files/tree/search?QUERY=***");
+        assertThat(GlobalGeneralLogging.maskSecrets("/resource/folders/children?folderId=5&filter=confidential&page=0"))
+                .isEqualTo("/resource/folders/children?folderId=5&filter=***&page=0");
+    }
 }

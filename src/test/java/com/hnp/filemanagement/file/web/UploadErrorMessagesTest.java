@@ -122,27 +122,72 @@ class UploadErrorMessagesTest extends DatabaseSupport {
     }
 
     @Test
-    @DisplayName("a missing description names the field")
+    @DisplayName("a missing file names the field")
     void aMissingFieldIsNamed() throws Exception {
-        String page = upload("a.txt", "text".getBytes(StandardCharsets.UTF_8), folderId, null);
-
-        assertThat(page).contains("این موارد را کامل کنید")   // "این موارد را کامل کنید"
-                .contains("توضیحات")   // "توضیحات"
-                .doesNotContain(GENERIC);
-    }
-
-    @Test
-    @DisplayName("two missing fields are named together, separated as Persian is written")
-    void twoMissingFieldsAreListed() throws Exception {
         String page = mockMvc.perform(multipart("/files").param("folderId", String.valueOf(folderId))
                         .with(user(principal(PermissionEnum.SAVE_NEW_FILE))).with(csrf()))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
 
+        assertThat(page).contains("این موارد را کامل کنید")   // "این موارد را کامل کنید"
+                .contains("فایل موردنظر")   // "فایل موردنظر"
+                .doesNotContain(GENERIC);
+    }
+
+    @Test
+    @DisplayName("description is optional when creating a file or adding a version/format via web form or v1 API")
+    void descriptionIsOptionalOnCreateAndNewRevision() throws Exception {
+        String webPage = upload("no-desc-web.txt", "web content".getBytes(StandardCharsets.UTF_8), folderId, null);
+        assertThat(webPage).contains("id=\"success_message\"").doesNotContain(GENERIC);
+        var savedWeb = fileInfoRepository.findByFolderIdAndFileName(folderId, "no-desc-web").orElseThrow();
+        assertThat(savedWeb.getDescription()).isEmpty();
+
+        mockMvc.perform(multipart("/api/v1/files")
+                        .file(new MockMultipartFile("multipartFile", "no-desc-api.txt", "text/plain",
+                                "api content".getBytes(StandardCharsets.UTF_8)))
+                        .param("folderId", String.valueOf(folderId))
+                        .with(user(principal(PermissionEnum.API_SAVE_NEW_FILE))).accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk());
+        var savedApi = fileInfoRepository.findByFolderIdAndFileName(folderId, "no-desc-api").orElseThrow();
+        assertThat(savedApi.getDescription()).isEmpty();
+
+        int firstRevisionId = savedWeb.getFileDetailsList().getFirst().getId();
+        String versionPage = mockMvc.perform(multipart("/files/file-info/{id}/file-details", savedWeb.getId())
+                        .file(new MockMultipartFile("multipartFile", "no-desc-web.txt", "text/plain",
+                                "v2 content".getBytes(StandardCharsets.UTF_8)))
+                        .param("fileId", String.valueOf(savedWeb.getId()))
+                        .param("fileDetailsId", String.valueOf(firstRevisionId))
+                        .param("fileName", "no-desc-web")
+                        .param("version", "2")
+                        .param("type", "version")
+                        .with(user(principal(PermissionEnum.SAVE_NEW_FILE_DETAILS))).with(csrf()))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(versionPage).contains("id=\"success_message\"").doesNotContain(GENERIC);
+    }
+
+    @Test
+    @DisplayName("two missing fields are named together, separated as Persian is written")
+    void twoMissingFieldsAreListed() throws Exception {
+        FileInfoDTO request = new FileInfoDTO();
+        request.setFolderId(folderId);
+        request.setMultipartFile(new MockMultipartFile("multipartFile", "pair.txt", "text/plain",
+                "seed".getBytes(StandardCharsets.UTF_8)));
+        FileDetailsDTO first = fileService.createNewFile(request, uploaderId, FileService.PRIVATE);
+
+        String page = mockMvc.perform(multipart("/files/file-info/{id}/file-details", first.getFileInfoId())
+                        .param("fileId", String.valueOf(first.getFileInfoId()))
+                        .param("fileDetailsId", String.valueOf(first.getId()))
+                        .param("fileName", "pair")
+                        .param("type", "version")
+                        .with(user(principal(PermissionEnum.SAVE_NEW_FILE_DETAILS))).with(csrf()))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
         assertThat(page)
                 .contains("فایل موردنظر")   // "فایل موردنظر"
-                .contains("توضیحات")                              // "توضیحات"
-                .containsPattern("ت، ف|ر، ت")                            // "توضیحات، فایل…" or "…موردنظر، توضیحات"
+                .contains("نسخه")           // "نسخه"
+                .contains("، ")
                 .doesNotContain(GENERIC);
     }
 

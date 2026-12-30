@@ -6,6 +6,7 @@ import com.hnp.filemanagement.audit.domain.EntityEnum;
 import com.hnp.filemanagement.shared.exception.DuplicateResourceException;
 import com.hnp.filemanagement.shared.exception.InvalidDataException;
 import com.hnp.filemanagement.shared.exception.ResourceNotFoundException;
+import com.hnp.filemanagement.shared.validation.ValidationUtil;
 import com.hnp.filemanagement.file.persistence.ContentKindRepository;
 import com.hnp.filemanagement.file.persistence.UploadPolicyRepository;
 import com.hnp.filemanagement.identity.persistence.UserRepository;
@@ -50,8 +51,9 @@ public class ContentKindService {
 
     private static final Logger logger = LoggerFactory.getLogger(ContentKindService.class);
 
-    private static final Pattern EXTENSION = Pattern.compile("[a-z0-9]{1,16}");
+    private static final Pattern EXTENSION = Pattern.compile("[a-z0-9]{1," + ValidationUtil.MAX_EXTENSION_LENGTH + "}");
     private static final Pattern MEDIA_TYPE = Pattern.compile("[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+", Pattern.CASE_INSENSITIVE);
+    private static final int MAX_DESCRIPTION_LENGTH = 500;
     private static final int SUGGESTED_SIGNATURE_BYTES = 4;
     private static final int SHOWN_HEAD_BYTES = 32;
 
@@ -138,18 +140,27 @@ public class ContentKindService {
             throw new DuplicateResourceException("a kind for ." + extension + " already exists");
         }
         String mediaType = form.getMediaType() == null ? "" : form.getMediaType().trim().toLowerCase(Locale.ROOT);
+        if (mediaType.length() > ValidationUtil.MAX_MEDIA_TYPE_LENGTH) {
+            throw new InvalidDataException("media type must be at most " + ValidationUtil.MAX_MEDIA_TYPE_LENGTH + " characters",
+                    "contentKind.invalid.mediaTypeTooLong", ValidationUtil.MAX_MEDIA_TYPE_LENGTH);
+        }
         if (!MEDIA_TYPE.matcher(mediaType).matches()) {
             throw new InvalidDataException("media type must look like type/subtype: " + form.getMediaType());
         }
         if (ContentTypes.isBrowserActiveType(mediaType)) {
             throw new InvalidDataException(mediaType + " is something a browser would run; no kind is served as it");
         }
+        String description = form.getDescription() == null || form.getDescription().isBlank() ? null : form.getDescription().trim();
+        if (description != null && description.length() > MAX_DESCRIPTION_LENGTH) {
+            throw new InvalidDataException("description must be at most " + MAX_DESCRIPTION_LENGTH + " characters",
+                    "contentKind.invalid.descriptionTooLong", MAX_DESCRIPTION_LENGTH);
+        }
 
         ContentKind kind = new ContentKind();
         kind.setExtension(extension);
         kind.setMediaType(mediaType);
         kind.setTextOnly(form.isTextOnly());
-        kind.setDescription(form.getDescription() == null || form.getDescription().isBlank() ? null : form.getDescription().trim());
+        kind.setDescription(description);
         if (form.isTextOnly()) {
             kind.setSignatureHex(null);
             kind.setSignatureOffset(0);

@@ -27,14 +27,14 @@ import java.util.List;
  * which is why anyone holding {@code DOWNLOAD_FILE} could download every file in the system
  * ({@code docs/issues.md}, issue 14).
  *
- * <p><b>Enforcement is off by default</b>, behind {@code filemanagement.folder-access.enabled}.
- * Switching it on before any grant rows exist would empty the tree for every non-administrator at
- * once, so the order is: grant the folders on the role edit page
- * ({@code RoleService.updateFoldersOfRole}), check what each role reaches, then turn it on. With the
- * flag off, {@link #accessFor(int)} answers "unrestricted" for every <em>person</em> and the
- * behaviour is exactly what it was; with it on, access is closed until granted. Administrators are
- * unaffected either way. An API key is outside the flag: it reaches its own grants and nothing
- * else, on every route, whatever the flag says.
+ * <p><b>Enforcement is on by default in the shipped configuration</b> ({@code application.properties}
+ * sets {@code filemanagement.folder-access.enabled=true}, issue 197): access is closed until
+ * granted, so a fresh production deployment never opens every folder to non-administrators by
+ * accident. Grant the folders on the role edit page ({@code RoleService.updateFoldersOfRole}) and
+ * check what each role reaches; setting the flag to {@code false} is an explicit, time-limited
+ * override where {@link #accessFor(int)} answers "unrestricted" for every <em>person</em>.
+ * Administrators are unaffected either way. An API key is outside the flag: it reaches its own
+ * grants and nothing else, on every route, whatever the flag says.
  */
 @Service
 @Transactional(readOnly = true)

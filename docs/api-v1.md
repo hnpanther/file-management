@@ -84,7 +84,7 @@ The paths keep their parameter names, and **`{fileInfoId}` is the file's externa
 | Field | |
 |---|---|
 | `multipartFile` | the file; its name is the stored name, and must carry an extension |
-| `description` | required |
+| `description` | optional (stored as empty string when omitted) |
 | `folderId` | the folder, by number; required |
 | `public-file` | `1` or `true` to list it on the public files page, **with a key that may publish** ([below](#a-public-upload)). **Anything else, absent included, keeps it private** (since 1.7.0; before, it was public unless `0`) |
 | `metadata` | optional (2.13.0): what is known about the document that it does not say, as a JSON object - `{"contractNo":"C-5678","party":{"code":"P-1234"}}`. Checked as [Metadata](#metadata-2130) says; a document the rules refuse refuses the upload, and nothing is stored |

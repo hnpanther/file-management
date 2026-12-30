@@ -92,12 +92,11 @@ A request made with an API key **runs as the key's creator** for the record - `a
 
 ### Switched on, or not
 
-`filemanagement.folder-access.enabled` (the environment's `FILEMANAGEMENT_FOLDER_ACCESS_ENABLED`) - **off by default**.
+`filemanagement.folder-access.enabled` (the environment's `FILEMANAGEMENT_FOLDER_ACCESS_ENABLED`) - **on by default** (`true` in `application.properties` and production deployment templates, issue 197).
 
-* **Off**: every person is unrestricted; the permission is the only check (holding `DOWNLOAD_FILE` downloads every
+* **On** (default): closed until granted. A person reaches only what their grants cover. Create the role grants as `Admin` before inviting non-administrator users ([deployment.md](deployment.md#one-decision-to-make-deliberately-folder-access)).
+* **Off** (explicit override only): every person is unrestricted; the permission is the only check (holding `DOWNLOAD_FILE` downloads every
   file). API keys are *always* restricted to their own grants, whatever this says.
-* **On**: closed until granted. A person reaches only what their grants cover. Turn it on only after the grants
-  exist ([deployment.md](deployment.md#one-decision-to-make-deliberately-folder-access)).
 
 ### Where a grant comes from
 

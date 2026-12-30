@@ -136,7 +136,7 @@ public class FolderResource {
                                          @RequestParam(value = "page", defaultValue = "0") int page,
                                          @RequestParam(value = "size", defaultValue = "25") int size) {
 
-        globalGeneralLogging.detail("search folders for query=" + query + ", within folderId=" + folderId);
+        globalGeneralLogging.detail("search folders within folderId=" + folderId + ", page=" + page + ", size=" + size);
 
         return folderContentService.search(query, folderId, FileOrder.of(sort), page, size, userDetails.getId());
     }

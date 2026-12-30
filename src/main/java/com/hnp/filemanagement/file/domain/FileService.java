@@ -292,12 +292,14 @@ public class FileService {
             throw new DuplicateResourceException("file with name=" + name + " already exists in folder id=" + folder.getId());
         }
 
+        String description = fileInfoDTO.getDescription() == null ? "" : fileInfoDTO.getDescription();
+
         FileInfo fileInfo = new FileInfo();
         fileInfo.setExternalId(newExternalId());
         fileInfo.setFileName(name);
         fileInfo.setCodeName(name);
         fileInfo.setFileNameDescription(name);
-        fileInfo.setDescription(fileInfoDTO.getDescription());
+        fileInfo.setDescription(description);
         fileInfo.setEnabled(1);
         fileInfo.setState(publicFile == PUBLIC ? STATE_ACTIVE : STATE_DISABLED);
         fileInfo.setLastVersion(1);
@@ -320,7 +322,7 @@ public class FileService {
         // (StorageLayout), and IDENTITY assigns it only at insert. Transient here, so this is a persist.
         fileInfoRepository.save(fileInfo);
 
-        FileDetails fileDetails = newFileDetails(fileInfo, multipartFile, 1, "V1", fileInfoDTO.getDescription(), principalId);
+        FileDetails fileDetails = newFileDetails(fileInfo, multipartFile, 1, "V1", description, principalId, true);
         fileDetails.setMetadata(MetadataDocument.columnOf(metadata));
         fileInfo.addFileDetails(fileDetails);
         // Saved explicitly rather than left to the cascade, because the audit row below needs
@@ -399,8 +401,9 @@ public class FileService {
 
     /**
      * The name the upload came with, if it can be stored: a safe path segment with an extension
-     * ({@link ValidationUtil#checkCorrectFileName}). "No file chosen" and "a name that cannot be
-     * stored" are told apart, because they are fixed in two different ways.
+     * ({@link ValidationUtil#checkCorrectFileName}) that fits every destination column (issue 195).
+     * "No file chosen", an unsafe name, and an over-long name or extension are told apart, because
+     * they are fixed in different ways.
      */
     private static String requireStorableName(MultipartFile multipartFile) {
         String originalFilename = multipartFile == null ? null : multipartFile.getOriginalFilename();
@@ -410,6 +413,17 @@ public class FileService {
         if (!ValidationUtil.checkCorrectFileName(originalFilename)) {
             throw new InvalidDataException("invalid file name (a separator, a forbidden character, or no extension)="
                     + originalFilename, "upload.invalid.name", originalFilename);
+        }
+        if (originalFilename.length() > ValidationUtil.MAX_FILE_NAME_LENGTH) {
+            throw new InvalidDataException("file name exceeds maximum length (" + ValidationUtil.MAX_FILE_NAME_LENGTH
+                    + "): length=" + originalFilename.length(),
+                    "upload.invalid.nameTooLong", ValidationUtil.MAX_FILE_NAME_LENGTH);
+        }
+        String extension = getFileExtension(originalFilename);
+        if (extension.length() > ValidationUtil.MAX_EXTENSION_LENGTH) {
+            throw new InvalidDataException("file extension exceeds maximum length (" + ValidationUtil.MAX_EXTENSION_LENGTH
+                    + "): length=" + extension.length(),
+                    "upload.invalid.extensionTooLong", ValidationUtil.MAX_EXTENSION_LENGTH);
         }
         return originalFilename;
     }
@@ -551,7 +565,7 @@ public class FileService {
         // stored before 2.10.0 then holds revisions of two layouts, and the deletes read each
         // revision's place off its own key (StorageLayout.fileDirectoryOf).
         FileDetails fileDetails = newFileDetails(fileInfo, fileUploadDTO.getMultipartFile(),
-                version, versionName, fileUploadDTO.getFileDetailsDescription(), principalId);
+                version, versionName, fileUploadDTO.getFileDetailsDescription(), principalId, false);
         fileDetails.setMetadata(metadata);
 
         fileInfo.addFileDetails(fileDetails);
@@ -568,9 +582,14 @@ public class FileService {
     /**
      * Builds one stored revision. Every field that all three upload paths share is set here, which
      * is the point: they used to set them separately and disagree about two of them.
+     *
+     * @param initialCreation {@code true} only when creating the file and its first revision together
+     *                        using the already-authorised initial publication decision; {@code false}
+     *                        for every subsequent format (including version 1) and new version (issue 183)
      */
     private FileDetails newFileDetails(FileInfo fileInfo, MultipartFile multipartFile, int version,
-                                       String versionName, String description, int principalId) {
+                                       String versionName, String description, int principalId,
+                                       boolean initialCreation) {
 
         // The policy first - is this kind allowed for this principal, and is the file small
         // enough - then the bytes. Every route that stores a file passes through here.
@@ -593,15 +612,16 @@ public class FileService {
         // Judged from the extension and the bytes, never taken from the client (issue 12). This is
         // the enforcement: every route that stores a file - form, v1, v2 - passes through here.
         fileDetails.setContentType(ContentTypes.detect(multipartFile));
-        fileDetails.setDescription(description);
+        fileDetails.setDescription(description == null ? "" : description);
         fileDetails.setStorageKey(storageKey);
         fileDetails.setFileSize(multipartFile.getSize());
         fileDetails.setVersion(version);
         fileDetails.setVersionName(versionName);
         fileDetails.setEnabled(1);
-        // A new version of a public file would be public at once: whoever may not publish leaves it unpublished, and the
-        // public goes on with the version before it (issue 152). A first version is the file's, asked for with it.
-        boolean publishes = version > 1 && Objects.equals(fileInfo.getState(), STATE_ACTIVE);
+        // Any subsequent format (including on version 1) or version of a public file would be public
+        // at once: whoever may not publish leaves it unpublished, and the public goes on with the
+        // previously published revision (issues 152, 183). Initial creation already authorised visibility.
+        boolean publishes = !initialCreation && Objects.equals(fileInfo.getState(), STATE_ACTIVE);
         fileDetails.setState(!publishes || RequestAuthority.holdsAny(PermissionEnum.REST_CHANGE_FILE_INFO_STATE,
                 PermissionEnum.REST_CHANGE_STATE_FILE_DETAILS, PermissionEnum.API_PUBLISH_FILE)
                 ? STATE_ACTIVE : STATE_DISABLED);

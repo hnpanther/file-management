@@ -200,6 +200,72 @@ class UploadVisibilityTest extends DatabaseSupport {
     }
 
     @Test
+    @DisplayName("an additional format of version one of a public file requires publish permission; previously published format stays public (issue 183)")
+    void anAdditionalFormatOfVersionOneRequiresPublishPermission() throws Exception {
+        // Initial public upload via APEX/API contract stays public.
+        apiUpload("policy.txt", "1");
+        int v1TxtId = revisionOf("policy");
+        int fileId = fileInfoRepository.findByFolderIdAndFileName(folderId, "policy").orElseThrow().getId();
+
+        // A user without publish permission adds a PDF format to version 1: stored unpublished.
+        MockMultipartHttpServletRequestBuilder nonPublisherFormat = multipart("/files/file-info/{id}/file-details", fileId)
+                .file(new MockMultipartFile("multipartFile", "policy.pdf", "application/pdf", TestData.bytesFor("policy.pdf")));
+        nonPublisherFormat.param("fileId", String.valueOf(fileId))
+                .param("fileDetailsId", String.valueOf(v1TxtId))
+                .param("fileName", "policy")
+                .param("fileNameWithoutExtension", "policy")
+                .param("version", "1")
+                .param("type", "format")
+                .param("fileDetailsDescription", "v1 pdf by non-publisher")
+                .with(user(principal(PermissionEnum.SAVE_NEW_FILE_DETAILS)))
+                .with(csrf());
+        mockMvc.perform(nonPublisherFormat).andExpect(status().isOk());
+
+        // A user with publish permission adds a PNG format to version 1: published immediately.
+        MockMultipartHttpServletRequestBuilder publisherFormat = multipart("/files/file-info/{id}/file-details", fileId)
+                .file(new MockMultipartFile("multipartFile", "policy.png", "image/png", TestData.bytesFor("policy.png")));
+        publisherFormat.param("fileId", String.valueOf(fileId))
+                .param("fileDetailsId", String.valueOf(v1TxtId))
+                .param("fileName", "policy")
+                .param("fileNameWithoutExtension", "policy")
+                .param("version", "1")
+                .param("type", "format")
+                .param("fileDetailsDescription", "v1 png by publisher")
+                .with(user(principal(PermissionEnum.SAVE_NEW_FILE_DETAILS, PermissionEnum.REST_CHANGE_STATE_FILE_DETAILS)))
+                .with(csrf());
+        mockMvc.perform(publisherFormat).andExpect(status().isOk());
+
+        entityManager.flush();
+        entityManager.clear();
+
+        FileInfo reloaded = fileInfoRepository.findByFolderIdAndFileName(folderId, "policy").orElseThrow();
+        assertThat(reloaded.getFileDetailsList())
+                .extracting(FileDetails::getVersion, FileDetails::getFileExtension, FileDetails::getState)
+                .containsExactlyInAnyOrder(
+                        org.assertj.core.groups.Tuple.tuple(1, "txt", PUBLIC_STATE),
+                        org.assertj.core.groups.Tuple.tuple(1, "pdf", PRIVATE_STATE),
+                        org.assertj.core.groups.Tuple.tuple(1, "png", PUBLIC_STATE));
+
+        int v1PdfId = reloaded.getFileDetailsList().stream()
+                .filter(d -> d.getVersion() == 1 && "pdf".equals(d.getFileExtension()))
+                .findFirst().orElseThrow().getId();
+        int v1PngId = reloaded.getFileDetailsList().stream()
+                .filter(d -> d.getVersion() == 1 && "png".equals(d.getFileExtension()))
+                .findFirst().orElseThrow().getId();
+
+        // Public downloads: previously published txt and publisher-added png succeed; non-publisher pdf is refused.
+        mockMvc.perform(get("/files/public-download/{id}", v1TxtId)).andExpect(status().isOk());
+        mockMvc.perform(get("/files/public-download/{id}", v1PdfId)).andExpect(status().isNotFound());
+        mockMvc.perform(get("/files/public-download/{id}", v1PngId)).andExpect(status().isOk());
+
+        // Public listing shows the published formats and hides the unpublished v1 PDF format.
+        String publicList = mockMvc.perform(get("/files/public-files").param("search", "policy"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(publicList).contains("policy.txt").contains("policy.png").doesNotContain("policy.pdf");
+    }
+
+    @Test
     @DisplayName("public-file is read the same way everywhere: 1 or true, trimmed, in any case")
     void theParameterIsReadOneWay() {
         for (String yes : List.of("1", "true", "TRUE", " True ")) {

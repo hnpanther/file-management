@@ -63,7 +63,7 @@ public class FileInfo extends AuditableEntity {
     @Column(name = "external_id", nullable = false, unique = true, length = 36)
     private String externalId;
 
-    @Column(name = "file_name", nullable = false)
+    @Column(name = "file_name", nullable = false, length = 100)
     private String fileName;
 
     /** {@code SearchKey} of {@link #fileName}; written by {@link #setFileName}. */

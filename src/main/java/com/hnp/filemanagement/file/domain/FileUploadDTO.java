@@ -18,7 +18,7 @@ public class FileUploadDTO {
     @NotNull(groups = {InsertValidation.class})
     private String fileName;
 
-    @NotNull(groups = {InsertValidation.class})
+    /** Optional description for the new version or format (stored as empty string when omitted). */
     private String fileDetailsDescription;
 
     @NotNull(groups = {InsertValidation.class})

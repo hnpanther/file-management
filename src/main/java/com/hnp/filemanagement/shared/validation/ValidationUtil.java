@@ -18,6 +18,15 @@ import java.util.Set;
  */
 public final class ValidationUtil {
 
+    /** Maximum length of a stored full revision name ({@code title + "." + extension}), matching the 100-character columns. */
+    public static final int MAX_FILE_NAME_LENGTH = 100;
+
+    /** Maximum length of a file extension without the dot, matching {@code content_kind}, {@code file_details} and {@code file_history}. */
+    public static final int MAX_EXTENSION_LENGTH = 16;
+
+    /** Maximum length of a content media type, matching {@code content_kind.media_type} and {@code file_details.content_type}. */
+    public static final int MAX_MEDIA_TYPE_LENGTH = 255;
+
     private static final String FORBIDDEN = "<>:\"|?*";
 
     /** Turn the letters after them round: {@code gpj.exe} reads as {@code exe.jpg}. The marks Persian text uses are fine. */

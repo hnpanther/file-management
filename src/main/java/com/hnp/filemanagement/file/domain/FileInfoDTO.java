@@ -24,7 +24,8 @@ public class FileInfoDTO {
 
     private String fileName;
 
-    @NotNull(groups = {InsertValidation.class, UpdateValidation.class})
+    /** Optional when creating a file (stored as empty string when omitted); required when updating description explicitly. */
+    @NotNull(groups = {UpdateValidation.class})
     private String description;
 
     private String fileNameDescription;

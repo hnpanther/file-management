@@ -37,7 +37,7 @@ These rules apply to every case:
 - **Match the major version.** Client tools (`pg_dump`, `pg_restore`, `psql`, `createdb`) must be PostgreSQL **18** to match `postgres:18.7`.
 - **Stage in `.partial` and rename atomically.** Write all files into `DEST/SET-ID.partial/`. Rename to `DEST/SET-ID/` only after `pg_restore --list`, `tar -tf`, and `SHA256SUMS` verification succeed.
 - **Coordinate a quiet window for live backups.** When backing up a running container or S3 bucket without stopping the application, `pg_dump` and file capture happen at slightly different times: a file uploaded after `pg_dump` is harmless (unreferenced), but a file deleted or purged between `pg_dump` and file capture will be missing from `files.tar`. Schedule backups outside active uploads and before the nightly recycle-bin purge (`FILEMANAGEMENT_TRASH_PURGE_CRON`, default `03:30`).
-- **Protect the S3 key master secret separately.** If the S3-compatible API (`/s3/**`) is enabled, back up `FILEMANAGEMENT_S3_SECRET_ENCRYPTION_KEY` in your host secrets vault. Without it, stored S3 API key secrets cannot be decrypted after a restore. Avoid bundling live secrets with the backup set unless the destination is encrypted and access-controlled.
+- **Protect the application master encryption key separately.** Always back up `FILEMANAGEMENT_S3_SECRET_ENCRYPTION_KEY` in your host secrets vault — even when the S3-compatible API (`/s3/**`) is disabled. It encrypts secrets stored across the database (`s3_key`, `webhook`, `folder_webhook`, `user_notification_webhook`, and `otp_setting`; see `SecretResealer`), so without the right key generation those settings cannot be decrypted after a restore. Retain previous key generations alongside older backup sets during key rotation, and avoid bundling live secrets with the backup set unless the destination is encrypted and access-controlled.
 
 <a id="prepare"></a>
 
@@ -330,7 +330,7 @@ The resulting recovery set (`db.dump`, `files.tar`, `logs.tar`, `source.txt`, `S
 
 ### Important notes for S3 storage
 
-- **Never overlap prefixes.** If you also upload completed recovery sets to an S3 backup bucket ([§6](#off-host-s3)), the backup prefix must never overlap the application's storage bucket/prefix. `StorageSweeper` deletes unreferenced objects under the application's prefix.
+- **Never overlap prefixes.** If you also upload completed recovery sets to an S3 backup bucket ([§6](#off-host-s3)), the backup prefix must never overlap the application's storage bucket/prefix. Keep recovery sets isolated from live application objects so restore/sync tools and journal cleanups cannot interfere with one another. (Note: `StorageSweeper` only settles unfinished writes recorded in the `file_storage_write` write journal — it does not scan the bucket for arbitrary unreferenced objects.)
 - **SeaweedFS metadata (`filer-db`).** If you run [deploy/seaweedfs](../deploy/seaweedfs/README.md), note that SeaweedFS keeps its own filer metadata in `filer-db`. Backing up through the S3 gateway (`aws s3 sync` above) produces a self-contained portable copy independent of SeaweedFS internals; for full SeaweedFS disaster recovery, also back up `filer-db` as documented in [deploy/seaweedfs/README.md](../deploy/seaweedfs/README.md).
 - **Large buckets.** If the bucket is too large to sync into a single nightly tarball on local disk, mirror the bucket incrementally to a separate off-host S3 bucket (with versioning / Object Lock enabled) in the same quiet window as `pg_dump`, and record the mirror timestamp in `source.txt`.
 
@@ -483,7 +483,7 @@ Grant the application service account Modify permission on `$stage`.
 
 #### S3 storage (`FILEMANAGEMENT_STORAGE_BACKEND=s3`)
 
-> **Never point a drill at the production bucket prefix.** `StorageSweeper` would delete production objects that do not exist in an older dump.
+> **Never point a drill at the production bucket prefix.** Always use an isolated drill prefix or local storage root so test writes, purges, or `StorageSweeper` journal settlements (`file_storage_write`) can never touch production objects.
 
 Unpack `files.tar` locally and either:
 - Start the drill with `FILEMANAGEMENT_STORAGE_BACKEND=filesystem` pointing at the unpacked directory (the `storage_key` paths are identical), **or**
@@ -520,8 +520,8 @@ Confirm that sampled `storage_key` files exist under the restored storage root (
 ### Step 5 — Switch back to production
 
 1. Stop writers and switch the database and storage root/prefix together.
-2. If restoring onto an S3 bucket that survived an incident (so the bucket still contains objects uploaded after the dump), start with **`FILEMANAGEMENT_STORAGE_SWEEP_ENABLED=false`** until reconciliation is complete so `StorageSweeper` does not delete post-backup objects.
-3. Restore `FILEMANAGEMENT_S3_SECRET_ENCRYPTION_KEY` from your secrets store if S3 API keys are used.
+2. If restoring onto an S3 bucket or directory that survived an incident (so it still contains objects uploaded after the dump), keep **`FILEMANAGEMENT_STORAGE_SWEEP_ENABLED=false`** while reconciling so `StorageSweeper` does not settle any `file_storage_write` journal rows captured in the dump against live storage. Because `StorageSweeper` reads `file_storage_write` journal entries only and does **not** scan for arbitrary unreferenced objects, reconcile post-backup objects explicitly against `file_details.storage_key` before re-enabling normal operations.
+3. Restore `FILEMANAGEMENT_S3_SECRET_ENCRYPTION_KEY` (the exact generation that encrypted that backup) from your secrets store — required for every encrypted column (`s3_key`, webhooks, folder webhooks, user notification webhooks, and OTP header settings), not only when the S3 API is enabled.
 4. Keep the previous database and storage copy until rollback is no longer needed.
 
 <a id="retention"></a>

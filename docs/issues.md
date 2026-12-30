@@ -3328,27 +3328,37 @@ Two for each person, and no limit for all: enough people held every thread the p
 
 ## Review of publication, recovery and load (2026-12-30)
 
-**Open at `d7832f7`**. The numbers below continue the catalogue. Priority is the proposed order
-of work. **P0** means check before release or the next affected operation, **P1** the next
-correctness and reliability work, and **P2** the next capacity and operations work. Severity
-uses the legend at the top. A follow-up names the earlier issue so its completed work stays
-distinguishable from the part still at risk.
+**Status updated 2026-12-30** (originally opened at `d7832f7`). The numbers below continue the
+catalogue. Priority is the proposed order of work. **P0** means check before release or the next
+affected operation, **P1** the next correctness and reliability work, and **P2** the next capacity
+and operations work. Severity uses the legend at the top. A follow-up names the earlier issue so
+its completed work stays distinguishable from the part still at risk.
 
 These are source findings. A *conditional* entry describes the circumstances to verify in an
 isolated test. No production incident, actual disclosure, lost object or measured throughput is
 inferred. Java paths below start at `src/main/java/com/hnp/filemanagement/`. Line numbers refer
 to the reviewed commit. The tests proposed below are acceptance criteria for future fixes.
 
-| Priority | Issues | Decision |
-| --- | --- | --- |
-| P0 | 183–184 | Check publication and the data written to logs before exposing the service. |
-| P0 | 185–187 | Preserve retention across restore, moves, class changes and purge. |
-| P0 | 188–189 | Verify multipart data at completion and prove a backup can restore the referenced bytes. |
-| P1 | 190–194 | Reconcile physical deletion, concurrent writes, administrator changes and revision identity. |
-| P1 | 195–197 | Align field sizes, correct form retries and make deployment settings consistent. |
-| P2 | 198–203 | Bound work and memory, measure integrity coverage and make audit gaps visible. |
+| Priority | Issues | Status | Decision |
+| --- | --- | --- | --- |
+| P0 | 183–184 | **Fixed** (2026-12-30) | Publication of v1 extra formats enforced; search/query/filter logging masked and production log level defaults to `info`. |
+| P0 | 185–187 | Open | Preserve retention across restore, moves, class changes and purge. |
+| P0 | 188 | Open | Verify multipart data at completion. |
+| P0 | 189 | **Doc fixed** / Operational open | `docs/backup.md` corrected for master encryption key scope; live backup quiescing and verified restore tracking remain open. |
+| P1 | 190–194 | Open | Reconcile physical deletion, concurrent writes, administrator changes and revision identity. |
+| P1 | 195–197 | **Fixed** (2026-12-30) | `V3.46` + unified length contract enforced; format retry version bug & NPE fixed; production deployment/backup docs aligned with contract tests. |
+| P2 | 198–203 | Open | Bound work and memory, measure integrity coverage and make audit gaps visible. |
 
 ### 183. An additional format of version one inherits publication — **S1** · **P0**
+
+> **Fixed** (2026-12-30, not released): `FileService.newFileDetails` now takes an explicit
+> `initialCreation` flag (`true` only from `createNewFileInternal`, `false` from
+> `persistNewVersionRow`). Every subsequent format (including on version 1) and new version of a
+> public file requires publish authority (`REST_CHANGE_FILE_INFO_STATE`,
+> `REST_CHANGE_STATE_FILE_DETAILS`, `API_PUBLISH_FILE`, or `ADMIN`) before being published;
+> otherwise the new revision is stored unpublished while previously published revisions stay
+> public. The APEX initial-upload contract (`API_PUBLISH_FILE` / `api_key.may_publish`) is
+> preserved. `UploadVisibilityTest`.
 
 **What happens.** The fix for issue 152 distinguishes initial publication from subsequent uploads
 by `version > 1` in `file/domain/FileService.java:602-607`. An additional format of the first
@@ -3367,6 +3377,13 @@ with and without publishing permission. Assert the stored state, public listing 
 including continued availability of the previously approved format.
 
 ### 184. Search text is persisted in application logs — **S1** · **P0**
+
+> **Fixed** (2026-12-30, not released): `logback-spring.xml` now reads `filemanagement.log.level`
+> (`FILEMANAGEMENT_LOG_LEVEL`, default `info`) instead of hardcoding `debug`.
+> `GlobalGeneralLogging.MASKED_PARAMETERS` masks `search`, `query`, and `filter`
+> case-insensitively alongside existing parameters, and handler `detail(...)` lines in
+> `FileController`, `UserController`, `FolderResource`, `FileTreeResource`, and `S3Controller`
+> no longer echo raw search/query strings. `GlobalGeneralLoggingTest`, `SearchLoggingTest`.
 
 **What happens.** `src/main/resources/logback-spring.xml:40-45` sets the application package to
 DEBUG. `shared/web/GlobalGeneralLogging.java:51-58,75-116` masks selected parameters but omits
@@ -3456,6 +3473,13 @@ receipt and completion. Neither should publish a revision. Replacing the affecte
 allow completion with exactly the original bytes. Include a large valid upload.
 
 ### 189. A successful live backup can still miss a referenced object — **S1** · **P0**
+
+> **Documentation corrected** (2026-12-30, not released): `docs/backup.md` now states accurately
+> that `FILEMANAGEMENT_S3_SECRET_ENCRYPTION_KEY` encrypts all database secrets listed in
+> `SecretResealer` (S3 keys, webhooks, folder webhooks, user notification webhooks, and OTP header
+> settings), not only when the S3 API is enabled, and that previous key generations must be
+> retained during rotation. Operational quiescing / snapshot consistency and verified restore
+> tracking remain open.
 
 **Conditional, already cautioned in [backup.md](backup.md).** The dump precedes the file
 archive or S3 sync. Purging an object between them can leave a valid dump and individually
@@ -3563,6 +3587,16 @@ agree when adding a format to the older version.
 
 ### 195. Accepted names and extensions do not fit every destination column — **S2** · **P1**
 
+> **Fixed** (2026-12-30, not released): `V3.46__Widen_extension_and_content_type.sql` widens
+> `file_details.file_extension` and `file_history.file_extension` to `VARCHAR(16)` and
+> `file_details.content_type` to `VARCHAR(255)` to match `content_kind` and `upload_policy_rule`,
+> with matching JPA column mappings and regenerated `docs/schema.md`. `ValidationUtil` defines the
+> single length contract (`MAX_FILE_NAME_LENGTH = 100`, `MAX_EXTENSION_LENGTH = 16`,
+> `MAX_MEDIA_TYPE_LENGTH = 255`), enforced before DB or storage writes in `FileService`,
+> `ContentKindService`, and `TrashRestore` (checking every revision's actual `title + "." + ext`
+> rather than a dummy `.x`, and checking restored revision names too) with specific Persian
+> validation messages. `FileLengthContractTest`.
+
 **What happens.** `file/domain/ContentKindService.java:53` allows 16 characters for an extension.
 `shared/validation/ValidationUtil.java:49-59` checks spelling, and
 `file/domain/FileService.java:405-415` uses that result. The [catalogue](schema.md#content_kind)
@@ -3582,6 +3616,13 @@ including Persian names, custom kinds, history and restore. A refusal must leave
 
 ### 196. A failed format upload changes the version on retry — **S2** · **P1**
 
+> **Fixed** (2026-12-30, not released): `FileController.createNewFileDetails` now binds
+> `@PathVariable("fileInfoId")`, leaves the submitted `FileUploadDTO` intact (removing all
+> `version - 1` mutations), handles null/missing `version` without arithmetic on null, and passes
+> an explicit `displayVersion` attribute to `new-file-details.html` (for `version`: live
+> `lastVersion + 1`; for `format`: the submitted version or referenced revision's version).
+> `NewFileDetailsRetryTest`.
+
 **What happens.** `file/web/FileController.java:565-611` subtracts one from the submitted version
 on binding and service failures. `templates/file-management/files/new-file-details.html:77-79`
 adds it back only for a new version. For a new format, version one becomes zero while the
@@ -3596,6 +3637,14 @@ Correct the problem and resubmit the rendered form. Assert the original number, 
 retry and a useful response for a missing number.
 
 ### 197. Deployment instructions disagree on folder enforcement and recovery — **S2** · **P1**
+
+> **Fixed** (2026-12-30, not released): `application.properties`, `deploy/app/.env.example`,
+> `docs/deployment.md` (both Linux systemd and Windows WinSW production templates), `docs/arch.md`,
+> `docs/access.md`, `FileManagementProperties`, and `FolderAccessService` now all agree on `prod`
+> with `FILEMANAGEMENT_FOLDER_ACCESS_ENABLED=true` (fail-closed), with any temporary `false`
+> migration override isolated as an explicit exception. `docs/backup.md` now accurately documents
+> that `StorageSweeper` settles `file_storage_write` journal entries only and does not scan for
+> arbitrary unreferenced objects. `ProductionConfigContractTest`.
 
 **What happens.** `src/main/resources/application.properties:1,422` defaults to the local
 profile with folder enforcement on. `deploy/app/.env.example` selects production and enables
@@ -3722,4 +3771,10 @@ checking both report completeness indicators and uninterrupted downloads.
 Docker completed successfully on 2026-12-30. Surefire reported 1,955 tests, 1,954 passed,
 zero failures or errors and one skipped (`WebDavWindowsTest` requires `dav.windows`).
 The scale profile, live Windows drive, backup drill and the new scenarios above were outside
-that run. No application code was changed by this review.
+that run.
+
+**Progress on the urgent batch (2026-12-30, not released):**
+* **Fixed:** issues **183**, **184**, **195**, **196**, and **197** (`V3.46__Widen_extension_and_content_type.sql`, regenerated `docs/schema.md`, and automated tests in `UploadVisibilityTest`, `GlobalGeneralLoggingTest`, `SearchLoggingTest`, `FileLengthContractTest`, `NewFileDetailsRetryTest`, and `ProductionConfigContractTest`).
+* **Documentation corrected:** issue **189** (`docs/backup.md` updated for `FILEMANAGEMENT_S3_SECRET_ENCRYPTION_KEY` across all encrypted tables; operational backup quiescing and restore-drill tracking remain open).
+* **Usability improvement alongside this batch:** `description` on file creation (`POST /files`, `POST /api/v1/files`) and `fileDetailsDescription` on new versions/formats (`POST /files/file-info/{id}/file-details`) are now optional and normalize to empty string `""` (preserving `NOT NULL` columns and explicit description update validation).
+* **Remaining open from this review:** P0 **185–188** (+ operational **189**), P1 **190–194**, and P2 **198–203**.

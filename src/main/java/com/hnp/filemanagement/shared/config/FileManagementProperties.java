@@ -128,9 +128,11 @@ public record FileManagementProperties(
     }
 
     /**
-     * @param enabled false leaves a person's folder grants unenforced - the state every
-     *                installation starts in, so that grants can be created before they bite.
-     *                API keys are scoped whatever this says
+     * @param enabled whether a person's folder grants are enforced. The shipped
+     *                {@code application.properties} sets this to {@code true} (fail-closed, issue 197);
+     *                explicitly setting {@code false} leaves folder grants unenforced (only for a
+     *                temporary initial migration or tests that omit the property). API keys are
+     *                always scoped to their own grants whatever this says.
      */
     public record FolderAccess(Boolean enabled) {
         public FolderAccess {

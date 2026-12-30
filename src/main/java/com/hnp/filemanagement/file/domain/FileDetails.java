@@ -43,7 +43,7 @@ import org.hibernate.type.SqlTypes;
 @Setter
 public class FileDetails extends AuditableEntity {
 
-    @Column(name = "file_name", nullable = false)
+    @Column(name = "file_name", nullable = false, length = 100)
     private String fileName;
 
     /** {@code SearchKey} of {@link #fileName}; written by {@link #setFileName}. */
@@ -55,10 +55,10 @@ public class FileDetails extends AuditableEntity {
     @Column(name = "external_id", nullable = false, unique = true, length = 36)
     private String externalId;
 
-    @Column(name = "file_extension", nullable = false)
+    @Column(name = "file_extension", nullable = false, length = 16)
     private String fileExtension;
 
-    @Column(name = "content_type", nullable = false)
+    @Column(name = "content_type", nullable = false, length = 255)
     private String contentType;
 
     @Column(name = "description", nullable = false)

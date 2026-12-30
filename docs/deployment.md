@@ -340,13 +340,16 @@ nothing to set.
 `filemanagement.folder-access.enabled` decides whether folder-level access control is enforced
 (roadmap [Phase 6](roadmap.md#phase-6--two-tier-authorization-endpoint-permissions-and-folder-access)).
 
-It ships **on** (`FILEMANAGEMENT_FOLDER_ACCESS_ENABLED`, `true`); the samples below switch it off for a first installation. **`false` lets
-everybody who may read files read all of them**: never bring it with a copied sample to a server that runs with it on.
+It ships **on** (`FILEMANAGEMENT_FOLDER_ACCESS_ENABLED=true`, fail-closed) across `application.properties`, `deploy/app/.env.example`, and every production service sample below. **`false` lets
+everybody who may read files read all of them**: never copy `false` into a live service.
 
-**Turn it on only after the grants exist.** With it on and no `role_folder` rows, every
+**Create the folder grants before inviting non-administrator users.** With it on and no `role_folder` rows, every
 non-administrator sees an empty tree and an empty file list — the model fails closed, which is
 correct and also indistinguishable from "the application is broken" if you were not expecting it.
-The order is: grant folders on the role edit page, check what each role reaches, then set it.
+The order is: sign in as `Admin`, grant folders on the role edit page, and verify what each role reaches.
+If you must temporarily run an initial migration from an older ungranted installation with
+`FILEMANAGEMENT_FOLDER_ACCESS_ENABLED=false`, treat it as a short, explicitly tracked exception
+(the role page warns loudly while it is off) and switch it back to `true` immediately once grants are verified.
 
 Two things that are easy to miss when you do turn it on:
 
@@ -406,8 +409,9 @@ FILEMANAGEMENT_UPLOAD_MAX_FILE_SIZE=1GB
 FILEMANAGEMENT_UPLOAD_MAX_REQUEST_SIZE=1025MB
 FILEMANAGEMENT_UPLOAD_TEMP_DIR=/opt/file-management/upload-tmp
 
-# A new installation: false until the folder grants exist, then true. An upgrade: keep what the server has.
-FILEMANAGEMENT_FOLDER_ACCESS_ENABLED=false
+# Enforced (true) in production: non-administrators reach only granted folders.
+# Never set false on a live server except as a brief, audited migration exception.
+FILEMANAGEMENT_FOLDER_ACCESS_ENABLED=true
 
 # Active Directory — off unless the site uses it. See "Active Directory behind a load balancer".
 FILEMANAGEMENT_AD_ENABLED=false
@@ -786,10 +790,11 @@ migration — restore the backup, fix the cause, try again.
 
    `API_KEY` is not for people: every API key carries it and no user should.
 
-8. **Folder access stays off until you turn it on.** `FILEMANAGEMENT_FOLDER_ACCESS_ENABLED`
-   defaults to `false` and the upgrade changes nothing anyone can reach. When you are ready:
-   grant folders to each role on its edit page, check what each role reaches, then set the
-   variable to `true` and restart — see
+8. **Folder access on upgrade from 1.0.** In 1.1.0 `FILEMANAGEMENT_FOLDER_ACCESS_ENABLED`
+   defaulted to `false`; in current releases it defaults to **`true`** (fail-closed). When
+   upgrading a legacy 1.0 installation that has no `role_folder` grants yet, grant folders to each
+   role on its edit page as `Admin` (or temporarily set `FILEMANAGEMENT_FOLDER_ACCESS_ENABLED=false`
+   only while creating and verifying grants), then keep it set to `true` — see
    [the decision above](#one-decision-to-make-deliberately-folder-access). With it on and no
    grants, every non-administrator sees an empty tree.
 
@@ -2671,8 +2676,9 @@ A relative path in a setting is taken from `<workingdirectory>`, which is why th
     <env name="FILEMANAGEMENT_BASE_DIR" value="D:\MyApp\file-management\files\"/>
     <env name="FILEMANAGEMENT_LOG_PATH" value="D:\MyApp\file-management\ProdLog"/>
     <env name="FILEMANAGEMENT_PORT" value="8122"/>
-    <!-- A new installation: false until the folder grants exist, then true. An upgrade: keep what the server has. -->
-    <env name="FILEMANAGEMENT_FOLDER_ACCESS_ENABLED" value="false"/>
+    <!-- Enforced (true) in production: non-administrators reach only granted folders.
+         Never set false on a live server except as a brief, audited migration exception. -->
+    <env name="FILEMANAGEMENT_FOLDER_ACCESS_ENABLED" value="true"/>
     <!-- Uploads up to 1 GB, waiting on D: rather than under C:\Windows while they arrive.
          Set all three; see "Large uploads" - and raise the proxy's limit with them. -->
     <env name="FILEMANAGEMENT_UPLOAD_MAX_FILE_SIZE" value="1GB"/>

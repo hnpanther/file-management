@@ -176,7 +176,7 @@ public class TrashRestore {
         if (!FolderService.acceptsFiles(target)) {
             throw new InvalidDataException("folder id=" + target.getId() + " takes no files", "trash.restore.takesNoFiles");
         }
-        String fileName = name == null ? file.getFileName() : requireFileName(name);
+        String fileName = name == null ? file.getFileName() : requireFileName(name, file.getFileDetailsList());
         fileNameLock.hold(target.getId(), SearchKey.of(fileName, SearchKey.NAME_LENGTH));
         if (fileInfoRepository.existsByFolderIdAndSearchName(target.getId(), SearchKey.of(fileName, SearchKey.NAME_LENGTH))) {
             throw new InvalidDataException("a file named " + fileName + " is in folder id=" + target.getId(),
@@ -208,10 +208,36 @@ public class TrashRestore {
         }
     }
 
-    /** A file's name as a restore takes it: without its extension, one that every revision's name can carry. */
-    private static String requireFileName(String name) {
-        if (name.length() > 90 || !ValidationUtil.checkCorrectFileName(name + ".x")) {
+    /**
+     * A file's name as a restore takes it: without its extension, valid and short enough that
+     * {@code name + "." + extension} fits the 100-character column for every revision of this file
+     * (issue 195).
+     */
+    private static String requireFileName(String name, java.util.List<FileDetails> revisions) {
+        if (name == null || name.isEmpty() || !ValidationUtil.checkCorrectFileName(name + ".x")) {
             throw new InvalidDataException("not a file name: " + name, "trash.restore.badName", name);
+        }
+        int maxExtensionLength = 0;
+        for (FileDetails revision : revisions) {
+            String ext = revision.getFileExtension();
+            if (ext == null || ext.isEmpty()) {
+                continue;
+            }
+            if (!ValidationUtil.checkCorrectFileName(name + "." + ext)) {
+                throw new InvalidDataException("not a file name: " + name, "trash.restore.badName", name);
+            }
+            if (ext.length() > maxExtensionLength) {
+                maxExtensionLength = ext.length();
+            }
+        }
+        int maxTitleLength = maxExtensionLength == 0
+                ? ValidationUtil.MAX_FILE_NAME_LENGTH
+                : ValidationUtil.MAX_FILE_NAME_LENGTH - 1 - maxExtensionLength;
+        if (name.length() > maxTitleLength) {
+            throw new InvalidDataException(
+                    "restored file name exceeds maximum length (" + maxTitleLength + " for longest extension ."
+                            + maxExtensionLength + " chars)",
+                    "trash.restore.nameTooLong", maxTitleLength, ValidationUtil.MAX_FILE_NAME_LENGTH);
         }
         return name;
     }
@@ -256,8 +282,14 @@ public class TrashRestore {
                 revision.getFileExtension());
         int version = taken ? file.getLastVersion() + 1 : revision.getVersion();
         // Under the name the file has now: it may have been restored under another meanwhile, and a revision's name is its
-        // file's with an extension.
-        revision.setFileName(file.getFileName() + "." + revision.getFileExtension());
+        // file's with an extension. Check the combined length before mutating so an over-long name fails cleanly (issue 195).
+        String restoredName = file.getFileName() + "." + revision.getFileExtension();
+        if (restoredName.length() > ValidationUtil.MAX_FILE_NAME_LENGTH) {
+            throw new InvalidDataException(
+                    "restored revision name exceeds maximum length (" + ValidationUtil.MAX_FILE_NAME_LENGTH + ")",
+                    "trash.restore.revisionNameTooLong", ValidationUtil.MAX_FILE_NAME_LENGTH);
+        }
+        revision.setFileName(restoredName);
         fileDetailsRepository.saveAndFlush(revision);
         // Its new number first, while it is still the holding file's: its file has the old one in its format.
         if (taken) {

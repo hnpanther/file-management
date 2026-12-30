@@ -79,12 +79,14 @@ public class GlobalGeneralLogging {
 
     /**
      * Query parameters whose value may be personal, never logged: a metadata document (2.13.0), and a
-     * search term - a content search's (2.15.0), or a name typed into the history's filter - which is
+     * search term - a content search's (2.15.0), list/explorer/tree searches ({@code search},
+     * {@code query}, {@code filter}, issue 184), or a name typed into the history's filter - which is
      * as often a national code or a person's name as a word; and the fragment of a file's name the
-     * advanced search takes (12.8), for the same reason.
+     * advanced search takes (12.8), for the same reason. Matched case-insensitively on parameter name.
      */
     private static final java.util.Set<String> MASKED_PARAMETERS = java.util.Set.of(
-            "metadata", "folderMetadata", "metadataText", "metadataRange", "folderMetadataRange", "q", "name", "uploader");
+            "metadata", "foldermetadata", "metadatatext", "metadatarange", "foldermetadatarange",
+            "q", "name", "uploader", "search", "query", "filter");
 
     /**
      * A path as it may be written down. A share link's token is the whole access to a file
@@ -109,7 +111,7 @@ public class GlobalGeneralLogging {
         for (int i = 0; i < parameters.length; i++) {
             int equals = parameters[i].indexOf('=');
             String name = equals < 0 ? parameters[i] : parameters[i].substring(0, equals);
-            if (equals >= 0 && MASKED_PARAMETERS.contains(name)) {
+            if (equals >= 0 && MASKED_PARAMETERS.contains(name.toLowerCase(java.util.Locale.ROOT))) {
                 parameters[i] = name + "=***";
             }
         }

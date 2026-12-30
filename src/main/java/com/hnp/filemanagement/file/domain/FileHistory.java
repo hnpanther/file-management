@@ -54,7 +54,7 @@ public class FileHistory extends AbstractEntity {
     private String fileExternalId;
 
     /** The file's name then; null only for a file deleted before 2.5.0, whose name was never recorded. */
-    @Column(name = "file_name", updatable = false)
+    @Column(name = "file_name", updatable = false, length = 100)
     private String fileName;
 
     /** {@code SearchKey.forSearch} of the name - folded, without spaces - for the history's search. */
@@ -70,7 +70,7 @@ public class FileHistory extends AbstractEntity {
     @Column(name = "version", updatable = false)
     private Integer version;
 
-    @Column(name = "file_extension", updatable = false)
+    @Column(name = "file_extension", updatable = false, length = 16)
     private String fileExtension;
 
     @Column(name = "file_size", updatable = false)

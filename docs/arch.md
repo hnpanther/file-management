@@ -1100,10 +1100,12 @@ user see *this* folder". Both must pass.
 * **The tree addresses a node by its folder id** — including the ids a search hit reports; there is
   no other id since step 4. A file is addressed by its own id and authorised through its folder.
 
-**It is off by default.** `filemanagement.folder-access.enabled` is `false`, because turning it on
-before any grant exists empties the tree for every non-administrator. Grants are set on the role
-edit page, one three-state control per folder — no access, read, or read and write. With the flag
-off, `accessFor` answers "unrestricted" for everyone.
+**It is on by default in the shipped configuration.** `application.properties` and the production
+deployment templates set `filemanagement.folder-access.enabled=true` (fail-closed, issue 197), so
+non-administrators only reach folders granted to them or their roles. Grants are set on the role
+edit page, one three-state control per folder — no access, read, or read and write. Explicitly
+setting the flag to `false` makes `accessFor` answer "unrestricted" for every person (used only as
+a temporary, audited migration override or in tests that omit the property).
 
 With the flag off, holding `DOWNLOAD_FILE` still grants download of every file, private ones
 included (issue 14) — the endpoint permission is then the only check there is.

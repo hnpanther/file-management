@@ -112,7 +112,7 @@ written by Hibernate in the JVM's zone; `created_by` / `updated_by` are foreign 
 the magic-number columns described in [arch.md](arch.md#magic-number-columns).
 
 <!-- generated from information_schema by SchemaDocumentationTest: do not edit below this line -->
-_As of migration `V3.45`. Types and defaults are PostgreSQL's own; every table is in the `public` schema of a `UTF8` database with ICU's root collation ([deployment.md](deployment.md#creating-the-database-and-its-account))._
+_As of migration `V3.46`. Types and defaults are PostgreSQL's own; every table is in the `public` schema of a `UTF8` database with ICU's root collation ([deployment.md](deployment.md#creating-the-database-and-its-account))._
 
 ### `access_review`
 
@@ -382,8 +382,8 @@ _As of migration `V3.45`. Types and defaults are PostgreSQL's own; every table i
 | `external_id` | `varchar(36)` | no |  |  |
 | `file_name` | `varchar(100)` | no |  |  |
 | `search_name` | `varchar(200)` | no |  |  |
-| `file_extension` | `varchar(10)` | no |  |  |
-| `content_type` | `varchar(100)` | no |  |  |
+| `file_extension` | `varchar(16)` | no |  |  |
+| `content_type` | `varchar(255)` | no |  |  |
 | `version` | `integer` | no |  |  |
 | `version_name` | `varchar(100)` | no |  |  |
 | `version_name_description` | `varchar(1000)` | yes |  |  |
@@ -457,7 +457,7 @@ _As of migration `V3.45`. Types and defaults are PostgreSQL's own; every table i
 | `file_details_id` | `integer` | yes |  |  |
 | `file_details_external_id` | `varchar(36)` | yes |  |  |
 | `version` | `integer` | yes |  |  |
-| `file_extension` | `varchar(10)` | yes |  |  |
+| `file_extension` | `varchar(16)` | yes |  |  |
 | `file_size` | `bigint` | yes |  |  |
 | `folder_id` | `integer` | yes |  |  |
 | `folder_title` | `varchar(1000)` | yes |  |  |
