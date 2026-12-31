@@ -8,6 +8,44 @@ during the planned migrations · **S3** maintainability / hygiene.
 
 Sequencing of the fixes is in [roadmap.md](roadmap.md).
 
+## What is open, in order (2026-12-31)
+
+Each was looked up in the code on that day, at `10412f6`, and each entry holds its plan. The order is by what can go wrong and
+cannot be undone, then by how likely it is, then by its size; it is a proposal until the owner takes it. Nothing here is built.
+An entry that is not in this table is settled, or recorded only for its history.
+
+**One order inside the first group**: 193 and 204 are one change; 190 after them, since both change `TrashPurge`; 191 uses the lock of 193.
+
+| Issue | Severity | What can happen | Work |
+|---|---|---|---|
+| **Before the release - the operators'** | | | |
+| [189](#189-a-successful-live-backup-can-still-miss-a-referenced-object--s1--p0) | S1 | A backup taken while the service runs can miss a file; no restore has been proven | a drill; its code comes with 190 |
+| [11](#11-credentials-and-infrastructure-details-are-committed--s1) | S1 | The old database password is in the git history | change it where it was used |
+| **Before the release - the code** | | | |
+| [193](#193-a-new-retention-decision-can-race-with-the-final-purge-check--s1--p1), [204](#204-a-purge-or-a-restore-of-a-folder-takes-its-locks-in-the-opposite-order-to-a-move--s3--p1) | S1, S3 | A rule or a hold made while the bin is purged can be missed; two locks taken in opposite orders | small |
+| [192](#192-two-account-changes-can-leave-no-enabled-administrator--s1--p1) | S1 | Two changes at once can leave no administrator | small |
+| [190](#190-physical-deletion-has-no-durable-retry-after-purge-commits--s2--p1) | S2 | Bytes a purge failed to remove stay for good, and nobody is told; closes the code half of 189 | medium, a migration |
+| [191](#191-the-folder-used-at-upload-completion-may-have-moved--s2--p1) | S2 | A folder moved during an upload: the wrong quota and tags | medium |
+| [194](#194-a-format-can-take-its-reference-and-metadata-from-different-revisions--s2--p1) | S2 | A format added to an old version takes the newest version's metadata | small |
+| **After the release** | | | |
+| [200](#200-folder-webhook-delivery-can-queue-unbounded-work-and-strand-pending-rows--s2--p2) | S2 | Folder webhooks: an unbounded queue, and rows left waiting until a restart | medium, a migration |
+| [202](#202-storage-integrity-checks-can-leave-older-revisions-unchecked-indefinitely--s2--p2) | S2 | The integrity check may never come back to old revisions | medium, a migration |
+| [203](#203-download-counts-can-omit-events-even-after-a-retry--s2--p2) | S2 | Downloads lost under load are not told of | medium, a migration |
+| [198](#198-slow-storage-and-word-generation-occupy-database-connections--s2--p2), [110](#110-an-upload-holds-a-database-connection-while-its-bytes-go-to-the-store--s3) | S2, S3 | An upload and a Word copy hold a database connection while they work | large, a release of its own |
+| [201](#201-ims-excel-exports-still-materialise-the-full-input-and-output--s2--p2) | S2 | The IMS exports are built whole in memory | medium |
+| **When there is time** | | | |
+| [199](#199-a-long-run-of-protected-entries-makes-nightly-purge-repeatedly-scan-its-prefix--s3--p2) | S3 | The nightly purge reads what is kept again and again | small, after 190 and 193 |
+| [150](#150-a-request-without-a-parameter-it-needs-answers-500--s3) | S3 | A missing parameter answers 500 | small |
+| [109](#109-a-v2-listing-reads-the-buckets-whole-subtree-on-every-request--s2) | S2 | The v2 listing reads the whole bucket | goes with v2 |
+| [133](#133-replacing-a-draft-whose-old-file-is-used-elsewhere-is-refused-as-a-duplicate-name--s3) | S3 | Replacing an IMS draft whose file is used elsewhere is refused | small |
+| [136](#136-the-access-report-offers-the-first-500-folders--s3) | S3 | The access report offers 500 folders only | small |
+| [135](#135-persian-sentences-in-java-again--s3) | S3 | About 230 lines of Persian text in Java | medium, a class at a time |
+| [45](#45-the-prod-profile-writes-into-the-working-tree--s3), [22](#22-state--enabled-are-untyped-magic-numbers--s2) | S3, S2 | The storage directory's default on `prod`; `state` and `enabled` without a constraint | small |
+| **Structure, no hurry** | | | |
+| [38](#38-no-ci--s1), [43](#43-no-static-analysis-formatting-or-dependency-policy--s3) | S1, S3 | No CI, and no checks of the build - CI deferred by the owner | small |
+| [18](#18-three-http-layers-over-one-service-layer--s2), [19](#19-permissionenum-is-a-hardcoded-list-of-endpoint-names--s2) | S2 | Two permissions for one operation, and one for each endpoint | large, a release of its own |
+| [175](#175-structural-drift-god-classes-cross-feature-dependency-cycles-ims-boundary-drift-and-layering-violations--s3) | S3 | Very large classes, and features that depend on each other | large, in parts |
+
 ---
 
 ## Correctness
@@ -260,6 +298,18 @@ permanent.
 Fix: environment variables / a secrets manager, `application-local.properties` gitignored, a
 first-login password change, and rotation of anything already committed.
 
+> **Open, the operators' part** (checked 2026-12-31). The random first password of `Admin` and its forced change are done
+> (issue 63, 13.14). In the history of `application.properties` the one real secret is `spring.datasource.password`, in twenty old
+> versions; the `CREATE USER` of the old `schema.sql` holds the same one. The Active Directory needs no secret of ours.
+>
+> **What to do**, on every installation that ever used that password:
+>
+> 1. A new one: `\password file_management` in `psql`, then `FILEMANAGEMENT_DB_PASSWORD`, then a restart.
+> 2. The same for any other database, or test host, that was set up with it.
+> 3. Look that `Admin` does not still have its first password: sign in with it, and expect a refusal.
+> 4. Write the day here. The history is not rewritten: once the password opens nothing, there is nothing to hide, and every clone
+>    would break.
+
 ### 12. File-type validation trusts the client — **S1**
 
 > **Fixed.** `ContentTypes` decides what a file is from its extension (an allow-list of the nine
@@ -428,6 +478,10 @@ deleting a `FileDetails` answers identically through both. What remains is the d
 two permission constants and two handler methods for one operation. Collapsing them is Phase 2
 work, and it needs a decision about whether the pages should call `/api/**` directly.
 
+> **Plan** (2026-12-31), one release with issue 19: a page's JavaScript goes on calling `/resource/**`, a program `/api/v1/**`; they are two
+> contracts, and v1 takes a key only. What goes is the second permission for one operation. Each pair is listed first
+> (`REST_DELETE_FILE_DETAILS` / `API_DELETE_FILE_DETAILS` and the like), then both handlers name the one verb of issue 19.
+
 ### 19. `PermissionEnum` is a hardcoded list of endpoint names — **S2**
 
 ~70 constants, each mirroring one handler method, each referenced from a magic string in
@@ -442,6 +496,14 @@ annotation strings correspond to real enum constants.
 > role still stores single permissions and every handler still names one, so this changes nothing
 > in the data and needs no migration. The coarse verbs of roadmap 2.4 remain the fix, and would
 > have to land before PostgreSQL release B or after C (they migrate the `permission` rows).
+
+> **Plan** (2026-12-31), one release, when the permission model is taken up:
+>
+> 1. A table of every constant to its verb - `PermissionGroup` is the first draft - agreed with the owner before any code.
+> 2. A migration: the new rows in `permission`; each role that holds **every** permission of a verb gets the verb. A role that holds some of them is listed
+>    for the owner first: it would gain or lose by either answer. API keys the same.
+> 3. The handlers name the verb; `PermissionNamesTest` holds them. The old constants stay one release, unassignable, and then go.
+> 4. `FixedRole` brings ADMIN and USER to their definition by itself.
 
 ### 20. Every `@ManyToOne` is `EAGER` — **S2**
 
@@ -508,6 +570,13 @@ running Elasticsearch, and enough for this data volume.
 `Integer` columns with meanings documented only in a comment on `FileInfoDTO`. `1` ("rule base") is
 documented but unreachable — `changeFileInfoState` accepts only `0` and `-1`. No enum, no check
 constraint, no DB-level protection against a nonsense value.
+
+> **Still so** (checked 2026-12-31): `STATE_ACTIVE = 0` and `STATE_DISABLED = -1` are written out in `FileService`, `FolderService` and `Trash`, and no
+> constraint holds the columns.
+>
+> **Plan**: first `SELECT state, enabled, count(*) FROM file_info GROUP BY 1, 2`, and the same for `file_details` and `folder`; a value of neither kind is
+> decided by a person. Then a migration with `CHECK (state IN (0, -1))` and `CHECK (enabled IN (0, 1))`, and one enum with a converter in place of
+> the three constants. `app_user.state` means something else and is left out.
 
 ### 23. Services depend on `EntityManager` to fake FK writes — **S3**
 
@@ -600,6 +669,9 @@ worth doing in one pass, in Phase 2.
 `${file.management.base-dir}` is `@Value`-injected into five separate beans; page sizes into every
 controller. Two prefixes coexist (`file.management.*` and `filemanagement.*`). Nothing validates the
 values at startup — a missing `base-dir` fails at first upload, not at boot.
+
+> **Fixed since**, not recorded then (checked 2026-12-31): `FileManagementProperties` and a properties record for each feature, one prefix
+> (`filemanagement.*`, 2.7.0).
 
 ### 28. WAR packaging for an external Tomcat — **S2**
 
@@ -742,6 +814,12 @@ Fix: Testcontainers for PostgreSQL, `@TempDir` for the filesystem, MinIO in a co
 No `.github/workflows`, no pipeline of any kind. Nothing builds, tests, or scans dependencies on
 push. Given issue 1, that is exactly how a version upgrade disappears without anyone noticing.
 
+> **Deferred by the owner's decision** (2026-09-26), checked 2026-12-31: there is no `.github`.
+>
+> **When it is wanted**: `git show 07b0318^:.github/workflows/build.yml` as the start; JDK 25 alone; `./mvnw verify` on a runner with a Docker daemon, on each push and
+> pull request; the `surefire-reports` kept on a failure; `-Pscale` by hand only. `dependabot.yml` from the same commit. The suite ran in about eleven minutes on the
+> owner's machine on 2026-12-30.
+
 ### 39. No containerisation — **S2**
 
 > **Resolved in Phase 0.** `compose.yaml` brings up MySQL for local runs. An application image still belongs to Phase 1, when packaging switches from WAR to JAR.
@@ -781,10 +859,17 @@ no liveness/readiness split, no Prometheus endpoint, no build-info.
 No springdoc / OpenAPI. The `/api/v1/files` contract exists only as Java source. External integrators
 have to read `FileApi.java`.
 
+> **Fixed since**, not recorded then (checked 2026-12-31): springdoc (roadmap 9.6), with [api-v1.md](api-v1.md) and [api-s3.md](api-s3.md) as the manuals.
+
 ### 43. No static analysis, formatting or dependency policy — **S3**
 
 No Checkstyle, Spotless, SpotBugs, ErrorProne, `maven-enforcer`, OWASP dependency-check, or Renovate
 config. Formatting is inconsistent across files, and dead imports (issue 10) survive indefinitely.
+
+> **Still so** (checked 2026-12-31): nothing of it is in `pom.xml`.
+>
+> **Plan**, smallest first: `maven-enforcer-plugin` (Java 25, one version of each dependency); a scan of the dependencies for known
+> weaknesses, with CI (issue 38); a formatter only for the files a change touches, or every open branch conflicts.
 
 ### 44. Uploads are fully buffered — **S2**
 
@@ -813,11 +898,18 @@ multipart upload will put whole files in heap.
 data in a directory the repository is configured to ignore. There is already an
 `offline-first.png` sitting there from a manual test.
 
+> **Still so** (checked 2026-12-31): `filemanagement.base-dir` is `./TempFiles/files/main/` when nothing is set, on `prod` too. The production examples set it.
+>
+> **Plan**: on `prod` with the filesystem backend, refuse to start without `FILEMANAGEMENT_BASE_DIR`, as it refuses the development key (issue 151); a case in
+> `ProductionConfigContractTest`.
+
 ### 46. Two paging DTOs per entity, hand-rolled — **S3**
 
 `FileInfoPageDTO`, `FileCategoryPageDTO`, `FileSubCategoryPageDTO`, `GeneralTagPageDTO`,
 `MainTagFilePageDTO`, `PublicFileDetailsPageDTO` each re-declare `totalPages`, `pageSize`,
 `numberOfElement` and a list. One generic `PageResponse<T>` replaces all six.
+
+> **Fixed since**, not recorded then (checked 2026-12-31): `shared/web/PageResponse`; no `*PageDTO` is left.
 
 ---
 
@@ -2112,6 +2204,16 @@ Not changed in the review: it is a change of the listing's design, and APEX does
 read in key order off `ix_folder_bucket_key_path` a page at a time, measured on 41,000 objects in
 `S3ListingScaleTest`. The v2 listing is left as it is, to go with v2 (roadmap 9.10.12).
 
+> **Decided to go with v2, not to be rewritten** (roadmap 9.10.12, step 6; checked 2026-12-31: `ObjectStoreService.list` still gathers the bucket). The conditions
+> are those of roadmap 9.10.1. To see whether anybody uses it:
+>
+> ```sql
+> SELECT api_key_id, count(*), max(occurred_at) FROM file_download WHERE channel = 'API_V2' GROUP BY 1;
+> ```
+>
+> and `GET /api/v2/` in the access log, since a listing is no download. Nobody for a month: `ObjectStoreApi`, `ObjectStoreService` and their tests go. Somebody: they get an
+> S3 key, whose listing is paged (`S3ListingRepository`).
+
 ### 110. An upload holds a database connection while its bytes go to the store — **S3**
 
 The bytes are written inside the upload's transaction (`StorageWriter`, issue 3), so that a
@@ -2123,6 +2225,8 @@ large uploads at once would make every other request wait for a connection.
 Fix, if it is ever seen: a larger pool first; then writing the bytes before the transaction and
 recording the row after, with `file_storage_write` still settling a write the row never followed.
 Not changed: no such load is expected, and the atomicity is worth more.
+
+> **The plan is [issue 198](#198-slow-storage-and-word-generation-occupy-database-connections--s2--p2)'s** (2026-12-31): the bytes stored before a short transaction, for every way in at once.
 
 ## Found while planning the S3-compatible v2 (2026-10-04)
 
@@ -2504,6 +2608,18 @@ later request, a deadline moved directly or the task verified settles one still 
 When the old file must be kept (another record refers to it), the replacement is stored beside it, and the same name in
 the same folder is a duplicate. Renaming the new file before the upload gets past it.
 
+> **Checked 2026-12-31**: so. `DmsDocumentAdapter.retireDraft` leaves the old file when another record names it, when it has more than one
+> revision or when it is not hidden; `storeNewDraft` then makes a new one under the same `{code}-{revision}`, and that is a `409`. The person cannot get past it by renaming: `buildUploadFileName` sets the
+> name.
+>
+> **Fix**:
+>
+> 1. `storeNewDraft` takes the first free name of `{code}-{revision}`, `{code}-{revision}-2`, `-3` ..., each asked with the name held (`FileNameLock`), as
+>    `FileService.isDuplicate` compares them.
+> 2. `retireDraft` finds the old file by `fileDetailsId`, not by the folder and the base name - otherwise a draft called `-2` is never retired. Its other
+>    conditions stay.
+> 3. A test: a draft whose file another record names, replaced twice. Both succeed, the file still named stays, the other goes to the bin.
+
 ### 134. Superseded and obsolete controlled files are still found by the DMS search — **S2**
 
 Draft IMS files are hidden from the general search; a file whose revision is `SUPERSEDED` or `OBSOLETE` is not marked in
@@ -2522,11 +2638,30 @@ Some are refusals, some are text stored with a record (a notification's title, a
 The reasons of the report's "who may reach this folder" moved to `messages.properties` on 2026-12-24 (13.25), and the texts of audits and
 corrective action went with them (8.25); the rest stands.
 
+> **Counted again 2026-12-31**: about 230 lines. `AccessReportService` 61, `UserExcelService` 52, `ImsControlledDocumentService` 43,
+> `ImsExcelExportService` 21, `ImsFormTemplateService` 15; the rest in small numbers. `TextQuality`'s are data, and stay.
+>
+> **Fix**, a class at a time, in this order:
+>
+> 1. **Shown and not stored** - the report, the headings and sheet names of the exports: `UiMessages`, keys `accessReport.*` and `export.*`.
+> 2. **Refusals**: `InvalidDataException` with a message code.
+> 3. **Read back by the import** (`UserExcelService`): the import must know the old headings too, or a file exported last month is refused.
+> 4. **Stored with a record** (a task's title, an event, a description): the text is written from `messages.properties` at that moment, and what is stored
+>    stays as it is.
+>
+> Then a test like `CspTemplatesTest`: no Persian string in Java but in a short list of data classes.
+
 ### 136. The access report offers the first 500 folders — **S3**
 
 `AccessReportService.listFolderOptions` stops at 500 rows and does not say so; past that a folder cannot be chosen from
 the list. The `folderChooser` component, which the folder webhooks page uses now, reads one level at a time. Since 13.25 "who has access"
 is asked of any folder from the explorer, so nobody is without an answer; the report's own list still stops.
+
+> **Checked 2026-12-31**: so (`LIMIT 500`), and the page draws the list in full.
+>
+> **Fix**: in `settings/access-report.html` the `<select id="folderIdSelect">` gives way to the `folder-chooser` fragment, as in
+> `settings/retention.html` - `selectRoot: true`, a hidden `folderId`, the chosen folder's path as `initialTitle`. `AccessReportService.listFolderOptions`, `FolderOption` and the model's `folders` go, and with
+> them a query on every opening of the page. A test opens the page with a folder past the five hundredth.
 
 ### 137. A draft whose author has left can be corrected by nobody — **S3**
 
@@ -2646,6 +2781,12 @@ parameter of the wrong type (`MethodArgumentTypeMismatchException`, a `400`) but
 application sends such a request. A client's mistake reads as a failure of the server, and counts as one for the error-rate alert (13.8).
 
 Fix: answer it as the wrong type is, `400 InvalidParameter` with the parameter's name.
+
+> **Checked 2026-12-31**: so. A missing part of a form (`MissingServletRequestPartException`) does the same.
+>
+> **Fix**: in `GlobalExceptionHandler`, beside `typeMismatch`, one handler for `MissingServletRequestParameterException` and `MissingServletRequestPartException`: `400`, `InvalidParameter`,
+> `error.invalidParameter`, the English detail `missing parameter '<name>'`. The name comes from the code, not from the caller. Three cases in a test: a page, `/resource/folders/search`, `/api/v1`. S3 has its own
+> handler and is not touched.
 
 ---
 
@@ -3273,6 +3414,17 @@ execution for large user Excel imports.
 
 > **Open on purpose** (2026-12-27): it is a rebuilding of the packages that changes nothing a user or a client sees, and does not belong in the same release as these fixes.
 
+> **Measured again 2026-12-31**: `ImsControlledDocumentService` 2,201 lines, `FileService` 1,367, `AccessReportService` 1,258, `WebDavService` 968,
+> `ImsFormTemplateService` 854, `ReportService` 753.
+>
+> **Plan**, a pull request each, no behaviour changed, and none while a release waits:
+>
+> 1. `ImsControlledDocumentService`: the signed copy out first (issue 198 takes it apart anyway), then approval, then the inbox.
+> 2. `FileService`: its reading (`downloadFile`, the pages, the searches) from its writing.
+> 3. `OrgUnit` from `ims` to `identity`, which `AccessShareService` already uses; `ImsModuleBoundaryTest` then covers `access` too.
+> 4. `S3ObjectService.head` / `revision` answer a record, not `FileDetails`; the two controllers lose their repositories.
+> 5. A rule for each boundary once it holds, so that it stays.
+
 ---
 
 ## Found while exporting folders as ZIP (2026-12-26)
@@ -3344,10 +3496,10 @@ to the reviewed commit. The tests proposed below are acceptance criteria for fut
 | P0 | 183–184 | **Fixed** (2026-12-30) | Publication of v1 extra formats enforced; search/query/filter logging masked and production log level defaults to `info`. |
 | P0 | 185–187 | **Fixed** (2026-12-30) | Revision restore checks origin holds/rules; folder move/restore/reclassification include separately binned origins; folder purge preserves class-only and ancestor-scoped class rules for surviving bin entries. |
 | P0 | 188 | **Fixed** (2026-12-30) | `S3PartsBody` streams per-part lengths and MD5 digests while keeping memory bounded and allowing short reads; `S3MultipartService.complete` verifies full completion and aggregate size before committing, rolling back damaged writes and keeping the upload open for repair. |
-| P0 | 189 | **Doc fixed** / Operational open | `docs/backup.md` corrected for master encryption key scope; live backup quiescing and verified restore tracking remain open. |
-| P1 | 190–194 | Open | Reconcile physical deletion, concurrent writes, administrator changes and revision identity. |
+| P0 | 189 | **Doc fixed** / Open | `docs/backup.md` corrected for master encryption key scope; the plan (a purge that waits, a restore proven and watched) is written, not built. |
+| P1 | 190–194, 204 | Open, checked and planned 2026-12-31 | Reconcile physical deletion, concurrent writes, administrator changes and revision identity. 191 is S2. |
 | P1 | 195–197 | **Fixed** (2026-12-30) | `V3.46` + unified length contract enforced; format retry version bug & NPE fixed; production deployment/backup docs aligned with contract tests. |
-| P2 | 198–203 | Open | Bound work and memory, measure integrity coverage and make audit gaps visible. |
+| P2 | 198–203 | Open, checked and planned 2026-12-31 (199 is S3) | Bound work and memory, measure integrity coverage and make audit gaps visible. |
 
 ### 183. An additional format of version one inherits publication — **S1** · **P0**
 
@@ -3520,14 +3672,33 @@ on retaining the right generation of the master key for the encrypted columns li
 `identity/domain/SecretResealer.java:27-35`, including webhook and notification settings even
 where the S3 API is unused.
 
-**Fix.** Quiesce destructive operations for the capture or use snapshots and retained object
-versions aligned to the database recovery point. Keep the corresponding secret generations in
-separate protected custody. Track the most recent *verified restore* independently of freshness.
+**Checked 2026-12-31.** The window is real, and its only cause inside the application is the purge: a delete goes to the bin and
+removes nothing, and the sweeper removes only what no revision ever claimed. So a purge that waits before it removes
+bytes closes the window without stopping anything.
+
+**Fix.**
+
+1. **In the code, with issue 190**: a purge removes bytes only `filemanagement.storage.remove-after-hours` after it
+   commits (24 by default). A set whose files are captured within that time of its dump then holds every object the dump
+   names. The script keeps its order: the database first, the files after.
+2. **The restore is proven by the application itself**: on the drill instance, a full integrity scan
+   (`/reports/integrity`) reads every revision and must end with nothing missing, nothing mismatched, and the revisions
+   without a checksum counted. The drill runs with `FILEMANAGEMENT_WEBHOOKS_ENABLED=false`,
+   `FILEMANAGEMENT_TRASH_RETENTION_DAYS=0` and `FILEMANAGEMENT_STORAGE_SWEEP_ENABLED=false`, and with the network closed
+   to every receiver.
+3. **The last proven restore is watched**: after a drill the operator writes an empty `RESTORE-VERIFIED` file into the
+   set's directory. `BackupCheck` reads the newest one as it reads `SHA256SUMS`, and warns when it is older than
+   `filemanagement.monitoring.restore-max-age-days` (35, for the monthly drill; 0 does not watch it).
+4. `docs/backup.md`: the limit of point 1 (the capture ends within `remove-after-hours`), the switches of point 2 in
+   §7, the marker in §8. The key generations stay as §7 says.
+
+**Until the code is there**: the backup runs at 01:00, the purge at 03:30; a capture that takes longer than that runs with
+`FILEMANAGEMENT_TRASH_RETENTION_DAYS=0`, and nobody purges by hand meanwhile.
 
 **Verify.** Restore into an isolated database and storage prefix with outbound integrations off.
 Reconcile every referenced key, byte count and available checksum, count missing checksums,
 check that settings open without printing them and record recovery time. Include a purge during
-capture in a drill. A missing object must fail verification even with valid archive hashes.
+capture in a drill. A missing object must fail verification even with valid archive hashes. In the tests: a purge between the dump and the capture leaves the object in place.
 
 ### 190. Physical deletion has no durable retry after purge commits — **S2** · **P1**
 
@@ -3537,15 +3708,34 @@ after commit can lose the work altogether. A storage exception leaves a log mess
 bytes behind. Normal browsing loses the reference, but storage usage and erasure records can
 disagree. `storage/StorageSweeper.java:100-140` settles unfinished writes only.
 
-**Fix.** Persist deletion work alongside the purge transaction. Have a bounded worker verify
-ownership and absence of live references, delete idempotently, retry transient failures and
-alert on overdue work. Distinguish logical purge from verified physical removal, and document
-how bucket version retention and backups affect erasure.
+**Checked 2026-12-31.** As described. A failure is one `ERROR` line that says "remove it by hand", and nothing reads it.
+`file_details.storage_key` has no index, so whether a key is still referenced is asked by the row's id, not by the key.
+
+**Fix.**
+
+1. **A table, in the next migration**: `storage_removal` (`id`, `kind` `OBJECT` / `DIRECTORY`, `address`,
+   `file_info_id`, `file_details_id` null for a directory, `trash_entry_id`, `requested_at`, `due_at`, `attempts`,
+   `last_error`), with an index on `due_at`. No foreign keys: the rows it names are gone.
+2. **`TrashPurge.removeAfterCommit` writes rows instead of deleting**: a `BlobRemovals.request(...)` in the purge's own
+   transaction and connection (never `JournalConnections`), `due_at` = now + `filemanagement.storage.remove-after-hours`
+   (24; 0 for at once). A purge rolled back leaves no row.
+3. **A worker** `BlobRemovalWorker`, each minute, 100 rows at a time, oldest `due_at` first, with no transaction open while
+   the store answers. For each row: if `file_details` still has `file_details_id` (for a directory, `file_info` still has
+   `file_info_id`), it removes nothing, logs an `ERROR` and keeps the row; otherwise `delete` / `deleteDirectory`. Success and
+   `ResourceNotFoundException` both delete the row, so two instances or a repeat do no harm. `StorageUnavailableException`
+   ends the round. Any other failure counts an attempt and waits 1 min, 5 min, 30 min, 2 h, then 6 h.
+   `last_error` is the exception's class, never a path a person wrote.
+4. **A `SystemCheck`** `removal`: a warning when a row is more than 24 h past its `due_at`; the rows waiting as a measure.
+   The title is `monitoring.check.removal`, and `docs/monitoring.md` names it.
+5. **Documents**: the "Purge from the bin" row and "Deletes are not deferred" in `docs/arch.md`; in `docs/backup.md` how long
+   erased bytes live on (the wait, the bucket's non-current versions for 30 days, the backups).
+
+Tests that expect the bytes gone after a purge set the wait to 0 and call the worker.
 
 **Verify.** Interrupt processing after commit, restart with the store unavailable, then recover.
-Check eventual removal, safe replay, no removal on rollback and survival of unrelated keys.
+Check eventual removal, safe replay, no removal on rollback and survival of unrelated keys. A row whose file is still there removes nothing. A purge of a file and of one of its revisions leaves other files alone.
 
-### 191. The folder used at upload completion may have moved — **S1** · **P1**
+### 191. The folder used at upload completion may have moved — **S2** · **P1**
 
 **Conditional, follow-up to 166–167.** In `file/domain/FileService.java:282-339,834-840,1315-1335`
 the folder, access decision, tags and initial quota check precede storage I/O. The final
@@ -3555,14 +3745,32 @@ then uses the previously loaded folder path to select quota ancestors. The uploa
 charged against the wrong limits or retain old tags. The file restore branch also reads a
 destination before locking and discards a changed live path (`trash/TrashRestore.java:170-193`).
 
-**Fix.** Compare the initial path and relevant folder state with freshly loaded state under the
-final lock. On change, abort cleanly for a retry or recompute authorisation, quota, metadata
-policy, tags and routing for the committed location. Avoid holding a subtree lock across
-storage I/O. See [PostgreSQL row lock conflicts](https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-ROWS).
+**Checked 2026-12-31.** Real, but **S2, not S1**: no byte and no row is lost. What is left wrong is the quota counted, the tags,
+and a file in a folder its uploader may no longer write to. The window is the time the bytes take to be stored.
+`FileService.moveFile` has the same gap for its target.
+
+**Fix.**
+
+1. **In `FileService.store`**: keep the folder's `path` and `class_path` as strings before `storageWriter.write`. After it,
+   `holdLiveFolder` holds the row (`FOR SHARE`, which waits for a move and for a class change, since both rewrite this row) and then
+   `entityManager.refresh(folder)` reads it as committed.
+2. **When either string changed**, ask again with the folder as it is now: `requireHoldsFiles` (its class may take no
+   files), `requireWriteAccess(accessFor(principalId), folder)` unless the upload is a module's (`...Managed`), and
+   `tagMirrorService.retag(fileInfo)` for a new file, which the move could not see. A refusal rolls back, and
+   `StorageWriter` removes the bytes. Nothing changed: nothing more is asked.
+3. **The quota**: `FolderQuotaService.requireStillRoom` works from the refreshed path, and refreshes each quota folder
+   after `hold(...)`, so a quota changed meanwhile counts too.
+4. **The metadata form is not asked again**: a document that no longer fits is stored and listed as a defect, as S3's
+   is. Refusing gigabytes already sent for that is worse.
+5. **`moveFile`, and the restore of a file or a revision**, take `FolderClassLock.shared()` first (issue 193). A folder's
+   move holds it exclusively, so the target cannot change under them.
+
+An upload does **not** take the class lock at the end: it holds a name or a file's row by then, and the order is the class
+lock first ([arch.md](arch.md)). Taken before the bytes, every folder's move would wait for the slowest upload.
 
 **Verify.** Pause a test writer after the first check, commit a move under a different quota and
 resume. Check either clean rollback including bytes or correct destination accounting and tags.
-Exercise a concurrent restore into a moving folder too.
+Exercise a concurrent restore into a moving folder too. A class changed to a container during the upload refuses it and leaves no bytes.
 
 ### 192. Two account changes can leave no enabled administrator — **S1** · **P1**
 
@@ -3572,13 +3780,26 @@ checks for another enabled administrator before removing a role or disabling an 
 to different accounts can each count the other before either commits. Each operation passes
 the single-request guard. This could leave the installation without an enabled administrator.
 
-**Fix.** Serialise changes affecting enabled ADMIN membership on a common transaction lock,
-such as the fixed role row. Reload membership and enabled status after acquiring it, then
-authorise, check and mutate in the same transaction. Use one lock order for both paths.
+**Checked 2026-12-31.** As described, and no start repairs it: `DataInitializer.seedAdministrator` makes an `Admin` only when
+no account has that name. `updateUserRoles` and `changeEnabled` are the only two ways; the import from Excel only
+creates accounts.
+
+**Fix.**
+
+1. **A lock on the role's row**, in `RoleRepository`:
+   `SELECT id FROM role WHERE upper(role_name) = 'ADMIN' FOR NO KEY UPDATE`. It waits for another of the same and holds up
+   no insert into `user_role`, whose foreign key takes only `KEY SHARE`.
+2. **The first statement** of `UserService.updateUserRoles` and of `UserService.changeEnabled`, before the account is
+   read. Everything asked after it - who holds ADMIN, who is enabled, whether the caller is still an administrator - is then as
+   the change before it committed. Always taken, whatever the account: these are rare, short changes, and one order
+   cannot deadlock.
+3. A new way to disable an account or to take ADMIN away takes the same lock; say so in `CLAUDE.md` beside issue 91.
+4. **The way back**, in `docs/deployment.md`: the `UPDATE app_user SET enabled = 1` and the `INSERT INTO user_role` for a named account, for an
+   installation already without an administrator. No migration.
 
 **Verify.** Extend `AdministratorAccountTest` with two independent committed transactions.
 Cover two disables, two demotions and one of each. At least one enabled administrator must
-remain, and only committed changes should appear in history.
+remain, and only committed changes should appear in history. An administrator demoted by the first change cannot finish the second.
 
 ### 193. A new retention decision can race with the final purge check — **S1** · **P1**
 
@@ -3589,14 +3810,32 @@ decision lock with purge. A rule or hold on a live origin can commit after the l
 but before the deletion commits. Under [READ COMMITTED](https://www.postgresql.org/docs/current/transaction-iso.html#XACT-READ-COMMITTED)
 an earlier read does not protect the decision against that later write.
 
-**Fix.** Define the order in which protection and destruction take effect. Use a shared
-transaction lock for decisions and an exclusive one for policy changes, or an equivalent
-scoped protocol covering ancestors and class rules. Re-evaluate under that lock and release
-it before physical I/O. Include disposal and moves in the protocol.
+**Checked 2026-12-31.** **Half closed by the fix of 187**: `RetentionRules` holds `FolderClassLock` exclusively, and the purge of a
+**folder** holds it shared, so a rule cannot come between them. Still open: a rule against the purge of a **file** or a
+**revision**, and a legal hold (`LegalHolds.holdFolder`, `holdFile`) against every purge. `FileService.moveFile` asks its retention
+without the lock too, so a rule made meanwhile can miss the file.
+
+**Fix.** One lock for all of it, `FolderClassLock`, which the rules, the moves and the class changes already hold exclusively:
+
+1. **`TrashPurge`**: `folderClassLock.shared()` before `entries.findForUpdate`, for every kind, in `purge` and in each
+   transaction of `purgeExpired`; the call at line 206 goes. The guards are asked after it, so they see every rule and
+   hold committed before.
+2. **`LegalHolds.holdFolder` and `holdFile`**: `folderClassLock.exclusive()` first, before `requireStanding`. `place` names
+   nothing yet, and `removeItem` and `release` only loosen, so they take nothing.
+3. **`TrashRestore.restore`**: the entry's kind read without a lock, then `exclusive()` for a folder and `shared()`
+   for a file or a revision, then the entry's row. Never shared first and exclusive later in one transaction: two of those wait
+   for each other. This is issue 204 as well.
+4. **`FileService.moveFile`**: `folderClassLock.shared()` before `lockForChange`.
+5. **A delete to the bin needs nothing**: it removes no byte, and `RetentionPurgeGuard` asks again at the purge, by the
+   origin. A disposal is such a delete (`DisposalList`).
+
+A lock is held until the commit, never while bytes are removed (issue 190). While one large folder is purged, a hold or a move
+waits for it, as moves do today. The outcome when the purge comes first: the hold stands on the folder, the entry is gone, and
+the history has its `FILE_PURGED` before the hold. Say so in `docs/access.md`. No migration.
 
 **Verify.** Coordinate two transactions at the guard boundary. A protection committed first
 must preserve the row and its bytes. The reverse order must have an explicit, auditable
-outcome. Cover both manual and nightly purge.
+outcome. Cover both manual and nightly purge. The same for a file's and for a revision's entry, with a hold on the folder and a hold on the live file.
 
 ### 194. A format can take its reference and metadata from different revisions — **S2** · **P1**
 
@@ -3607,10 +3846,32 @@ file ID. File titles are only unique within a folder. The form also starts from 
 metadata (`file/web/FileController.java:511-527`). This can associate a historical format with
 a newer document's fields or accept an unrelated same-named reference.
 
-**Fix.** Resolve the reference by file ID, revision ID and version together. Make the URL and
-bound file agree. For an added format, default to the selected revision's metadata, subject to
-current form validation. Keep latest-version inheritance for a new version. Document any
-intentional override.
+**Checked 2026-12-31.** The metadata half is real, and needs no race: adding a PDF to version 1 of a file at version 3 gives it version
+3's document, in the service and in the form. The reference half is harmless today: only `versionName` is taken from it, and it
+must be of the same version, so the name is the same `V{n}`. Only the web page adds a format; v1, v2, S3 and the drive add versions.
+
+**Fix.**
+
+1. **The reference is found with its file**: `FileDetailsRepository.findByIdAndFileInfoId(fileDetailsId, fileId)` in place of
+   `findById` in `createNewFormatFileDetails`; not found is the same `InvalidDataException`. The comparison of names then
+   goes, the comparison of versions stays.
+2. **The reference is read before the metadata**: in `createNewFileDetailsInternal`, for `format`, what is inherited is the
+   reference's `metadata`; for `version`, `newestRevisionOf(fileInfo)` as now. `metadataForms.accept` is asked of either.
+3. **The page** (`FileController.createFileDetailsPage`): for `format`, the reference must be of `fileInfoId` and of
+   `version-number` - otherwise a 400 - and the fields start from `fileMetadataService.ofRevision(fileDetailsId, ...)`; for `version`, from
+   `ofFile` as now. What a person then types is what is stored.
+4. **What is stored already is not changed.** To look at it, the formats whose document differs from the first of their version:
+
+   ```sql
+   SELECT d.file_info_id, d.version, d.id, d.file_extension
+   FROM file_details d
+   JOIN file_details first ON first.file_info_id = d.file_info_id AND first.version = d.version AND first.id < d.id
+   WHERE d.metadata IS DISTINCT FROM first.metadata
+     AND NOT EXISTS (SELECT 1 FROM file_details e
+                     WHERE e.file_info_id = d.file_info_id AND e.version = d.version AND e.id < first.id);
+   ```
+
+   Some will differ on purpose; a person decides. No migration.
 
 **Verify.** Use two files with the same title in different folders and two versions with
 different metadata. Reject a mismatched reference before writing. Verify the form and service
@@ -3703,15 +3964,38 @@ during the write. `ims/document/domain/ImsControlledDocumentService.java:1536` l
 document before reading and rendering Word content. A slow store can tie up the main pool
 (default 20) and delay unrelated requests. No saturation time was measured in this review.
 
-**Fix.** Bound concurrent expensive work. Stage immutable input and render outside the long
-transaction, then lock and recheck version, access, reservation, quota and signature inputs in
-a short commit phase. Preserve journal recovery, history, events and rollback cleanup.
+**Checked 2026-12-31.** As described; the work left from 110 and 170. `StorageWriter.write` already works without a transaction, but then
+clears its note at once, so it cannot be used before the row exists as it stands.
+
+**Fix.** A release of its own, in two parts. Before it, if connections run short: `FILEMANAGEMENT_DB_POOL_SIZE`.
+
+**The Word copy first** (`generateSignedDocx`, and `publishRevision` when it stamps): it is the smaller, and it holds a document's row too.
+
+1. A read-only transaction collects what the copy is made of: the revision's `fileDetailsId`, `status` and `reviewCycle`, the
+   ids and times of the approved steps, the signatures.
+2. The file is read and stamped with no transaction, at most two at once (a `Semaphore`; a third waits, then a 503).
+3. A short transaction locks the document, reads the same things again and refuses with a 409 if one differs, then stores the
+   copy and publishes.
+
+**Then the upload**, every way in (`FileController`, `FileApi`, `ObjectStoreService`, `S3ObjectService`, `WebDavService`,
+`DmsDocumentAdapter`):
+
+1. **Ask** (a short read-only transaction): the folder, access, the name, the policy, the quota, the metadata.
+2. **Store with no transaction**: `StorageWriter.stage(key, data)` writes the note and the bytes and answers a handle; the key
+   stays "under way", so the sweeper leaves it. The key needs the file's id: a new file's is taken from the identity's own sequence, and
+   `FileInfo` is inserted with it.
+3. **Record** (a short transaction): the locks in their order, everything of step 1 asked again, the row with the
+   stored size and checksum, the history, the webhooks, the content queue. `handle.join()` registers today's
+   `UndoOnRollback`; a handle closed without it removes the bytes.
+
+The outer `@Transactional` of `S3ObjectService.put`, `ObjectStoreService.put` and the IMS adapter has to go or move inside
+step 3: while a caller holds a transaction, step 2 still holds its connection. Issue 191's second question becomes step 3.
 
 **Verify.** With a small pool and deliberately delayed test storage, measure pending connections,
 lock wait, unrelated page latency and duplicate submissions. Change the document while a copy
 is rendering and ensure a stale copy cannot be published.
 
-### 199. A long run of protected entries makes nightly purge repeatedly scan its prefix — **S2** · **P2**
+### 199. A long run of protected entries makes nightly purge repeatedly scan its prefix — **S3** · **P2**
 
 **Conditional on backlog, follow-up to 174.** `trash/TrashPurge.java:142-181` requests page
 zero with a limit increased by the number already skipped. Protected entries restore the budget
@@ -3719,10 +4003,21 @@ and accumulate in a set. Each new read can fetch the same protected IDs again. A
 prefix therefore creates roughly quadratic row traffic in batches. Lines 199–218 and 251–270
 also check guards one file and revision at a time. A single folder can represent many files.
 
-**Fix.** Page by the existing stable order `(deleted_at, id)` with a fixed cutoff. Cap examined
-work and elapsed time independently from successful purges. Remember progress across runs so
-held entries cannot starve later ones. Batch guard queries while preserving the final protection
-check. Move storage deletion to the durable worker in issue 190.
+**Checked 2026-12-31.** Smaller than described, so **S3**: a kept entry gives its place in the batch back (`left++`), so it does **not**
+keep later ones from being purged. What is read again is ids only: 10,000 kept entries are about half a million ids a night. The guards asked a file and a revision
+at a time are the larger cost, for a large folder.
+
+**Fix.**
+
+1. **Page by the key**, in `TrashEntryRepository`: `WHERE deleted_at < :before AND (deleted_at, id) > (:lastAt, :lastId) ORDER BY deleted_at, id`, 100
+   at a time, from the last one looked at, whatever became of it. The set `failed` becomes two counters. Each entry is read once a night.
+2. **A bound on the time**: the run stops after an hour (`filemanagement.trash.purge-minutes`, 60), says how far it came, and the next
+   night goes on from there. The place is kept in memory; after a restart the run begins with the oldest again.
+3. **One question for a folder**: `TrashPurgeGuard.reasonTreeCannotBePurged(String holderPath)`, answered by `RetentionPurgeGuard` in one statement
+   (`RetentionSql.held` and `covers` over the tree) and by the IMS guard in one over its references. `purgeEntry` asks it in
+   place of the loop over the files; a single file or revision is asked as now.
+
+After issues 190 and 193, which change the same method. An index on (`deleted_at`, `id`) only if the plan asks for it.
 
 **Verify.** Seed a long protected prefix followed by eligible entries. Measure rows fetched,
 statement count and memory as the prefix doubles. Confirm eligible rows progress and held
@@ -3737,10 +4032,24 @@ At startup `FileWebhookResponseRepository.findPendingIds` loads the entire pendi
 A failure outside the normal outcome handling is logged by the worker. A pending row can
 wait until the next startup. Jobs carry IDs, so backlog size and age matter more than file size.
 
-**Fix.** Let the database hold the backlog. Periodically claim a bounded page with a lease,
-limit executor capacity, recover expired claims and measure oldest pending age. Keep a stable
-delivery ID for receiver deduplication. Never make a committed upload look failed because
-submission to the executor was refused.
+**Checked 2026-12-31.** As described, with one correction: the start reads the pending rows of the last day only
+(`abandonPendingBefore` gives up the older ones), not all there ever were. The other webhooks (13.18) already do this right: `WebhookDeliveryRepository.claim` and
+`WebhookDispatcher` are the pattern.
+
+**Fix.**
+
+1. **The next migration**: `file_webhook_response` gains `attempts INTEGER NOT NULL DEFAULT 0` and `lease_until TIMESTAMPTZ(0)`, and an index on `id`
+   where `status = 'PENDING'`. The states stay three, so the pages stay as they are.
+2. **A claim**: `UPDATE ... SET lease_until = :lease, attempts = attempts + 1 WHERE id IN (SELECT id ... WHERE status = 'PENDING' AND (lease_until IS NULL OR
+   lease_until < :now) ORDER BY id LIMIT :free FOR UPDATE SKIP LOCKED) RETURNING id`. `:free` is the senders that are idle;
+   the lease is the longest timeout a rule may have (120 s), twice, and a minute.
+3. **`FolderWebhookDispatcher`** becomes a `SmartLifecycle` with one thread that claims and four that send. `dispatchAsync` no longer queues a job; it
+   wakes the claimer, which otherwise looks each second. Nothing waits in memory, so nothing is refused.
+4. **An outcome that could not be written** leaves the lease to run out, and the row is sent again with the same `X-FM-Delivery-Id`. After five
+   attempts the claim marks it `FAILED`, for a person to send again. `retryResponse` sets `attempts` to 0. A receiver that answered with
+   an error stays `FAILED` at once, as now.
+5. `resumePending` keeps only its first half: what is older than a day is given up.
+6. **A `SystemCheck`** `folderWebhooks`: a warning when the oldest pending row is older than 30 minutes. `docs/webhooks.md` says "at least once".
 
 **Verify.** Test slow receivers, more jobs than queue slots, a failed outcome write and a restart.
 Check bounded memory, visible terminal failures, recovery without another restart and safe replay.
@@ -3755,10 +4064,23 @@ while the second includes all submissions visible to that user through
 buffered and copied to a byte array. Large simultaneous exports still occupy heap and temporary
 disk. A narrowly filtered workbook can also contain unrelated, authorised submissions.
 
-**Fix.** Decide and label the second sheet's scope, or apply the same template selection.
-Page projections in a stable order and write rows incrementally. Bound simultaneous exports,
-row counts and temporary storage. Stream the result or serve a completed temporary file.
-Close the workbook even when populating a sheet fails before `toBytes()`.
+**Checked 2026-12-31.** As described. `ExcelWorkbookBuilder` serves every export of the application, not the IMS alone, so the first two
+steps help all of them.
+
+**Fix.**
+
+1. **The builder**: `ExcelWorkbookBuilder implements AutoCloseable`; `addSheet(name, headers, RowSource)` beside today's, where a
+   `RowSource` hands over 500 rows at a time; the widths from the first 100 rows. `close()` disposes of the workbook and its temporary
+   files whatever failed before. More rows than a sheet takes (1,048,575) end with a line that says so.
+2. **The answer**: `writeTo(Path)` in place of `toBytes()`. The file is written in the upload temporary directory with its room reserved
+   (`UploadSpace.reserve`), sent as a `Resource` and removed after the response. At most two exports at once (a `Semaphore`); a third gets a 503 with
+   `Retry-After`. `toBytes()` stays for the small ones: roles, units, the import template.
+3. **The lists**: `ImsDocumentListService.all` and `allApproved` give a page after a key, and so does
+   `ImsFormSubmissionRepository.summaries`. `documentPort.resolveForViewer` is asked for each page.
+4. **The second sheet follows the first**: only the submissions of the templates in the first sheet - `summaries` takes their ids. A person who searched for one template
+   does not expect every form. With no search it is all of them, as today.
+
+No migration.
 
 **Verify.** Compare both sheets with the documented scope and permissions. Test large results,
 concurrent exports, cancellation and a row-writing failure. Check heap bounds and temporary
@@ -3773,9 +4095,22 @@ ID until the end, then wraps. If the backlog never drains, older rows get no sec
 A stop can also be recorded as COMPLETED with a note, and missing reference checksums count
 as skipped. A completed window alone gives no bound on the age of the last full verification.
 
-**Fix.** Capture a high-water ID per pass. Track completed passes, interruption, skipped
-checksums and the oldest unverified age separately. Alert when progress misses the chosen
-coverage interval and size the scan budget against actual ingest and bytes read.
+**Checked 2026-12-31.** As described, all of it. `reachedEnd` is set by a short batch even when a stop left part of it unread. A failed run's place is not taken
+up either: `resumeCursor` reads completed runs only.
+
+**Fix.**
+
+1. **A pass is a row**, in the next migration: `storage_integrity_pass` (`id`, `started_at`, `finished_at`, `high_water_id`, `cursor_id`, `checked_count`,
+   `missing_count`, `mismatch_count`, `skipped_count`); `storage_integrity_run.pass_id`; the state `STOPPED` beside `COMPLETED` and `FAILED`.
+2. **A scheduled run goes on with the open pass**, or opens one with `high_water_id` = the largest `file_details.id` now. It reads `id > cursor_id AND id <= high_water_id`,
+   so what is uploaded meanwhile is the next pass's, and a pass ends. A full scan by hand is a pass of its own.
+3. **`cursor_id` is written after each batch**, as the last id really looked at. The pass is finished only when a batch comes back empty and nobody asked
+   it to stop. A stopped or failed run is taken up where it was.
+4. **What can be promised**: every revision up to the last finished pass's `high_water_id` was read after its `started_at`. The page shows
+   that day, the open pass in percent, and the revisions without a checksum.
+5. **A `SystemCheck`** `integrity`, only while the scheduled check is on: a warning when the last finished pass began more than
+   `filemanagement.monitoring.integrity-max-age-days` ago (90). The page says how many nights a pass takes at today's
+   `max-batches-per-run`, so the operator can set it.
 
 **Verify.** Continuously append more than one window per run. Confirm a fixed pass finishes,
 old rows are revisited, skipped rows remain visible and an interruption resumes without
@@ -3789,14 +4124,42 @@ an event as seen before `queue.offer` succeeds. A full queue can drop it and the
 a repeat after capacity recovers. Lines 134–168 drain batches and discard them on a transient
 database error. These numbers cannot prove a complete audit trail or successful transfer.
 
-**Fix.** Make duplicate admission and queue acceptance consistent. Expose dropped and failed
-counts and time ranges to report readers and monitoring. Keep downloads independent of the
-database. If complete accounting is required, use bounded durable asynchronous delivery with
-idempotent event IDs and an explicit policy for a full spool.
+**Checked 2026-12-31.** As described. That a download never waits for its record is the design and stays. The counts of what was lost are
+kept in memory and only logged.
+
+**Fix.**
+
+1. **The repeat is remembered only if the record was taken**: `recent.putIfAbsent(key, now)` (an old one replaced with
+   `replace(key, previous, now)`), so of two at once one goes on; and when `queue.offer` refuses, `recent.remove(key, now)`.
+2. **A database that does not answer costs nothing until the queue is full**: a batch refused with anything but a
+   `DataIntegrityViolationException` is kept, and tried first the next second; no more is drained until it is written. A stop tries once and
+   counts the rest as lost. The refused record of a bad batch is dropped alone, as now.
+3. **What was lost is written down**: `file_download_gap` (`from_at`, `to_at`, `lost`, `reason` `QUEUE_FULL` / `REFUSED` / `STOPPED`), in the next migration, one
+   row for a run of losses, written when the database answers again.
+4. **It is seen**: the downloads report names the gaps in its months; a `SystemCheck` `downloads` warns of one in the last day; `FileMetrics` counts them.
+
+A complete record of every download would need a spool on disk. It is not proposed: nobody has asked these numbers to be proof.
 
 **Verify.** Fill the queue, reject a synthetic event, free capacity and repeat it inside the
 window. Assert one accepted event. Exercise simultaneous repeats and database interruption,
 checking both report completeness indicators and uninterrupted downloads.
+
+### 204. A purge or a restore of a folder takes its locks in the opposite order to a move — **S3** · **P1**
+
+**Found 2026-12-31 by reading, not reproduced.** The order is the class lock first
+([arch.md](arch.md), "always the class lock"). `trash/TrashPurge.java:122,164` locks the bin entry and only then, for a
+folder, takes `FolderClassLock.shared()` (line 206, since the fix of issue 187); `trash/TrashRestore.java:126,321` locks the
+entry and then `FolderService.restoreFromBin` takes the class lock exclusively. `FolderService.move` holds the class
+lock exclusively and then updates the entries deleted from beneath the folder (`TrashEntryRepository.followOrigins`).
+A folder moved while an entry deleted from beneath it is purged or restored can therefore deadlock. PostgreSQL ends one
+of the two: a purge waits for the next night, a person sees an error. Nothing is lost or half done.
+
+**Fix.** With issue 193, point 3 and point 1: the class lock before the entry's row in `TrashRestore.restore`, `TrashPurge.purge` and
+`TrashPurge.purgeExpired`. The kind is read without a lock first (`SELECT e.kind FROM TrashEntry e WHERE e.id = :id`); it never changes,
+and an entry gone meanwhile is the same 404.
+
+**Verify.** Two transactions, one paused after the entry's row is held and one moving the folder above its origin: both
+end, neither with a deadlock.
 
 **Verification of the reviewed baseline.** The ordinary offline Maven verification with
 Docker completed successfully on 2026-12-30. Surefire reported 1,955 tests, 1,954 passed,
@@ -3808,4 +4171,4 @@ that run.
 * **Fixed:** all P0 code issues **183**, **184**, **185**, **186**, **187**, **188** and P1 **195**, **196**, **197** (`V3.46__Widen_extension_and_content_type.sql`, regenerated `docs/schema.md`, and automated tests in `UploadVisibilityTest`, `GlobalGeneralLoggingTest`, `SearchLoggingTest`, `RetentionTest`, `S3PartsBodyTest`, `S3MultipartTest`, `FileLengthContractTest`, `NewFileDetailsRetryTest`, and `ProductionConfigContractTest`).
 * **Documentation corrected:** issue **189** (`docs/backup.md` updated for `FILEMANAGEMENT_S3_SECRET_ENCRYPTION_KEY` across all encrypted tables; operational backup quiescing and restore-drill tracking remain open).
 * **Usability improvement alongside this batch:** `description` on file creation (`POST /files`, `POST /api/v1/files`) and `fileDetailsDescription` on new versions/formats (`POST /files/file-info/{id}/file-details`) are now optional and normalize to empty string `""` (preserving `NOT NULL` columns and explicit description update validation).
-* **Remaining open from this review:** operational **189**, P1 **190–194**, and P2 **198–203**.
+* **Remaining open from this review:** **189**, P1 **190–194** and **204**, and P2 **198–203** - each with its plan since 2026-12-31.
