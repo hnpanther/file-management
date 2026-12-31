@@ -93,6 +93,11 @@ retention (168, 169), the webhooks, templates, exports and headers (156-162), in
 ([deployment.md](deployment.md#upgrading-from-2190-to-the-next-release--the-api-takes-a-key-only)). **Left**: the bytes of an upload, and the
 IMS's work on Word files, out of the transaction (170, 110) - a change to every way in, by itself; and the packages' structure (175).
 
+**Planned on 2026-12-31**, no code: **the IMS named and widened as document control**
+([8.26](#826-the-module-by-what-it-does-from-ims-to-document-control--planned-2026-12-31-not-started)) - the name before the module's first deployment - and **the
+Word templates for the whole application** ([8.27](#827-word-templates-for-the-whole-application--planned-2026-12-31-not-started)); the S3 key on a file's page
+([13.27](#1327-the-s3-key-on-the-files-page--not-started-asked-2026-12-31)). What is to be mended before the release, in order: [issues.md](issues.md#what-is-open-in-order-2026-12-31).
+
 **Planned on 2026-12-17**: **the IMS specification** (built in part, and cut down again: 8.25);
 and **spreadsheets handed to n8n** - an upload that starts a workflow and gets its outcome back - mostly
 configuration on 2.19.0's webhooks
@@ -336,7 +341,7 @@ wrong has one cause:
 5. **Phase 13 - what a store of documents is expected to have** ([the assessment](#phase-13--before-ims-what-a-store-of-documents-is-expected-to-have-assessed-2026-10-15),
    2026-10-15): a recycle bin first, a backup proven by a restore, then notifications and check-out - which
    Phase 8 stands on - Office documents seen in the browser, a virus scan, a report of access, monitoring.
-6. **Phase 8 - IMS**: the documents and their approval are built; what is left is its release and first use. Audit and corrective action were
+6. **Phase 8 - IMS**: the documents and their approval are built; what is left is its new name (8.26, step 1), its release and first use. Audit and corrective action were
    taken out on 2026-12-24 ([8.25](#825-the-ims-keeps-the-documents-and-their-approval--done-2026-12-24)).
    Beside it and independent of it, **spreadsheets handed to n8n**
    ([13.20](#1320-spreadsheets-handed-to-n8n-an-upload-starts-a-workflow-its-result-comes-back--planned-2026-12-17)):
@@ -2567,6 +2572,94 @@ deployed, so nothing was in use.
 
 So **8.16, 8.17, 8.18 and 8.20 are withdrawn**, and 8.12 - 8.14, 8.21 and 8.23 as far as they speak of them; they stay above as the record of what was thought.
 The code as it was is at the commit `b89df78`.
+
+### 8.26 The module by what it does: from "IMS" to document control — **planned 2026-12-31, not started**
+
+**Asked by the owner**: the module's name and reach made general, while it may still be changed freely - it has never been deployed (production runs 2.16.1, the last migration on `main` is `V3.21`,
+and its first migration is `V3.26`).
+
+**Why the name is wrong now.** "Integrated management system" meant audits, findings, corrective action and risks. Those went out with
+[8.25](#825-the-ims-keeps-the-documents-and-their-approval--done-2026-12-24). What stayed - a code, revisions, an approval in stages, signatures, publication - is of
+use to any unit, and under this name a legal or a personnel unit takes it for somebody else's.
+
+**Step 1: the name, all of it at once.** Before the first deployment: afterwards tables, permissions and addresses are expensive to rename.
+
+| Where | Today | To be |
+|---|---|---|
+| The menu and the pages | «سامانه مدیریت یکپارچه (IMS)» | «کنترل و گردش اسناد» |
+| The fixed role | `IMS_MANAGER`, «مسئول IMS» | `DOC_CONTROL_MANAGER`, «مسئول کنترل اسناد» |
+| Addresses | `/ims/**` | `/document-control/**` |
+| Tables | `ims_controlled_document`, `ims_document_revision`, ... | `controlled_document`, `controlled_document_revision`, ... |
+| Permissions and their groups | `IMS_*` | `DOC_CONTROL_*` |
+| Package, classes, messages, settings | `ims`, `Ims*`, `ims.*`, `filemanagement.ims.*` | `doccontrol`, the same without the prefix, `docControl.*`, `filemanagement.document-control.*` |
+
+* **One new migration**, the next number, with `ALTER TABLE ... RENAME` for the tables and their constraints and indexes. `V3.26` - `V3.39` are not touched: development databases have them.
+* **What is stored as a value is renamed with it**, or it is lost without an error: `permission` (`IMS_*`), the role's name, the setting `ims.root-folder-id`, the revision's status
+  `PENDING_IMS_CHECK`, the task's kind `DOCUMENT_IMS_CHECK`, the size limit of the upload channel `IMS`, the entity names in `action_history`, and the links to `/ims/...` in notifications and tasks.
+* **What people made keeps its name**: the module's folder is chosen in the general settings and stays whatever it is called; so do codes and files.
+* **Not a name to use**: "automation" or "workflow" («اتوماسیون», «گردش کار») - people expect letters and referrals of those, and there are none here.
+* No second address and no old permission is kept, since nobody has them. `docs/ims.md` becomes `docs/document-control.md`; the older sections here stay as they were written.
+
+**Step 2: the kinds of document are settings, not code.** `PR`, `WI`, `BL`, `FR`, `PL` and `ST` are a constant in `ImsControlledDocumentService.VALID_TYPES` and again in the templates, so
+a contract or a circular cannot be added without a release. This, more than the name, is what keeps the module to one unit.
+
+* A table `controlled_document_type`: the title, the prefix of its codes, the months between reviews, whether it is in use; the six of today are its first rows, and codes given already do not change.
+* **A usual route for each kind** - its stages and approvers - filled in when a document is sent for approval, and still changed there.
+* A kind that a document uses is switched off, never deleted. Its prefix cannot change once a code was given by it.
+
+**Step 3: the organisation's units belong to nobody's module.** `org_unit`, its members and its supervisor go to `identity`: giving access to a unit (13.25) uses them already
+([issue 175](issues.md#175-structural-drift-god-classes-cross-feature-dependency-cycles-ims-boundary-drift-and-layering-violations--s3)). `ims_role_unit_grant` stays with the documents.
+
+**Not to build now**: a general workflow engine (8.6 stands), or the approval of any file whatever. The second is a real possibility once this is in use, and would start from a file's page; nobody has asked for it yet.
+
+**The order**: step 1 before the release, by itself, with no change of behaviour in it. Step 2 before the release if it can be, since the first real documents will be numbered by it. Step 3 when issue 175 is taken up.
+
+**Done when**: `grep -ri ims` over the code, the messages and the pages finds only the applied migrations; a database at today's version is brought up with documents in every state, and each of them
+goes on through its approval; a new kind is added on the page and a document of it is numbered, approved and published.
+
+### 8.27 Word templates for the whole application — **planned 2026-12-31, not started**
+
+**Asked by the owner**: the Word templates made more general and wider.
+
+**What there is**: a form is defined, a Word file with `{{field}}` is attached to it, a person fills the form in, and a numbered `.docx` comes out. Placeholders in the body, the tables, the headers and
+the footers; rows repeated in a table (`{{#group}} ... {{/group}}`); versions, each submission held to the version it was filled with; a starter file made from the form.
+
+**What it cannot do**, looked up in the code on 2026-12-31:
+
+* it lives inside the document module, for those who hold its permissions, and every file it makes goes to one folder, `Forms`; a template's own `target_folder_id` is overwritten and never asked;
+* values come from a person typing them, and from seven fixed ones (the code, the title, the date ...). What the system knows already - a contract's party on its folder, a document's revision -
+  is typed again;
+* a value is put in as it was typed: no thousands separator, no amount in words, no condition, no picture. A Jalali date is not checked;
+* publishing does not compare the Word file with the form: a misspelt `{{plcae}}` is found in the finished document;
+* its fields are not those of the metadata forms (13.26, `form/FieldType`): the same contract is described twice, in two ways;
+* `{{approval_signatures}}` is removed, and the signatures always go to the end.
+
+**What it is to become**: a part of the application by itself (`wordtemplate`), which document control uses as anybody else does.
+
+| # | Step | What then works |
+|---|---|---|
+| 1 | **Out of the module**: package, tables, pages and permissions of its own (make a template; make a file from one); a template belongs to a unit or to everybody. With 8.26's step 1, so that the tables are renamed once | any unit has its templates |
+| 2 | **The file goes where it belongs**: a folder set on the template, the folder one stands in, or one chosen; the name from a pattern (`{{contract_no}}-{{date}}`); a new file or a new version. «ساخت از قالب» on a folder's page | a letter made in the contract's own folder |
+| 3 | **One kind of field**: the types of the metadata forms, with the long text and the repeated rows added; values kept as values (a number, a day, true), not as shown text. What has the same key in the folder class's form is written as the file's metadata | the made file is found by its party, its amount and its end |
+| 4 | **Values the system knows**: `{{folder.party}}` (the nearest folder's metadata), `{{file...}}`, `{{document.code}}`, `{{document.revision}}`, `{{user.name}}`, `{{unit.name}}`, `{{today}}`. The form is filled with them, and a person corrects what the template lets them. `{{key}}` means what it does today | nothing typed twice |
+| 5 | **More in the Word file**: a value's form (`{{amount\|separated}}`, `{{amount\|words}}`, `{{date\|long}}`); a part shown on a condition (`{{?has_guarantee}} ... {{/has_guarantee}}`); repeated paragraphs, not rows alone; a picture (a logo, a signature, a QR code of the document's address); the signatures where `{{approval_signatures}}` stands | real contracts, minutes and letters |
+| 6 | **Checked before it is published**: what the Word file names and the form does not have, what the form asks and the file never uses, a group left open; and a trial with made-up values. An unknown name stops the publication | no `{{...}}` in a signed letter |
+| 7 | **PDF** beside the Word file, by the converter of 13.9 | a copy nobody edits |
+| 8 | **By a program**: API v1 makes a file from a template with values as JSON, with a switch of its own on the key; and many at once from an Excel file, a row each, in the background | n8n and the ERP make their letters here |
+
+**What must hold.**
+
+* **The person's own access**: a value from a folder is read as whoever makes the file, and a value they may not read is refused, not left blank. The file is stored as any upload: write on the folder, its class, its form, the quota.
+* **A closed list** of forms, conditions and sources, written in the manual. No expression language: a template is written by people, and would be a program run on the server.
+* **A value is text in the document**, never markup of its own. The checks of a template file stay as they are: its size, its parts, nothing from outside.
+* **The work is done outside a transaction**, two at once at most, as [issue 198](issues.md#198-slow-storage-and-word-generation-occupy-database-connections--s2--p2) plans for the signed copy: one way for both.
+* **A made file is held to its template's version**, and what was typed is kept with it. The values may be personal: never logged.
+* Templates that exist go on giving the same document after each step.
+
+**Not to build now**: a Word editor in the browser; Excel and PowerPoint templates (the same names could serve them, once somebody asks).
+
+**The order**: 1 with 8.26, before the release. Then 6, small and wanted at once; 2 - 4, the greater part of the use; 5; 7 after 13.9; 8 last. **To be asked before step 3**: five to ten real Word files of
+different units, to see which forms, conditions and pictures they need - step 5 is built from those and not from this list.
 
 ## Phase 9 — API keys and an S3-style API v2
 
@@ -5148,6 +5241,7 @@ needs underneath it, and are cheaper built first than inside it.
 | 13.23 | **Other ways to sign in, chosen by configuration**: a one-time code (OTP) and/or the organisation's own sign-in (OIDC) (below) - asked 2026-12-22; **OTP done 2026-12-26**, OIDC not started | today a password is the only proof, the local one or Active Directory's | to be decided with it (below) | after its questions are answered |
 | 13.24 | **The CSP header on every page** (below) - asked 2026-12-22, **to be looked into, not started** | only the inline file previews send one; a page has nothing behind its escaping if a script gets in | none | the review 1 day; the pages after it |
 | 13.25 | **Who may see a file**: "who has access" on every folder and file; a file or a folder given to chosen people, roles or units, on the web, the drive, in the search and over API v1, in its real place — **done** (`V3.40`, `V3.41`, below) | a letter arrives for a few people, wherever it is filed; access was a folder's only | `access_share` | asked and built 2026-12-24 |
+| 13.27 | **The S3 key on the file's page**: beside each revision's external id on `/files/file-info/{id}`, its bucket and S3 key, with a copy button (below) - asked 2026-12-31, **not started** | who sets up an S3 client, n8n or the ERP has to put the key together by hand from the folders' names | none | half a day |
 
 **The proposed order**: 13.1 (the most risk removed for the least work), 13.2 with the rest of Phase 4,
 then 13.3 and 13.4 (Phase 8 stands on them), 13.9 and 13.6 (both the queue-and-worker shape the
@@ -6043,6 +6137,25 @@ records and the defects.
 3. **Saved searches**, a person's own or given to a role, and from them **a reminder**: "a contract ends in 30 days" in the inbox, by webhook.
 4. **The records of one folder**, not the whole class; and the counts of each choice beside the filter.
 5. **One party, one spelling**: a field whose values come from a list kept here or in the ERP, by code - so a search for a company finds all of its documents.
+
+### 13.27 The S3 key on the file's page — **not started** (asked 2026-12-31)
+
+On a file's page (`/files/file-info/{id}`) each revision shows its external id with a copy button. Beside it, the page is to show
+where an S3 client finds the same file:
+
+* **The bucket and the key**, each with its own copy button, since a client asks for them apart: `erp` and
+  `P-1234/contracts/C-5678/scan.pdf`. The bucket is the top-level folder's name as `S3ObjectService.bucketName` writes it; the key is
+  `folder.key_path`, the file's name and the revision's extension, as `S3ListingRepository` lists it ([api-s3.md](api-s3.md#buckets-and-keys)).
+* **It is not `file_details.storage_key`**, which says where the bytes are and is nobody's address: it is never shown.
+* **One key for all versions of a format**: the key alone reads the newest one. An older one is read with `versionId`, which is the external id
+  already shown; a line on the page says so.
+* **It changes when a folder or the file is renamed or moved**; the external id does not. The page says that too, so that nobody
+  keeps the key where the id belongs.
+* **Who sees it**: as the external id, `VIEW_FILE_EXTERNAL_ID` or `ADMIN`; no new permission. A person who was only given the file (13.25) sees no
+  folder's name in it that the page does not already show them.
+
+It is worked out in one place that the page, the webhooks' body and the listing agree with, and without a query per revision. A test: the key
+the page shows, asked of `/s3`, answers with that file - with a Persian name, and after its folder was renamed.
 
 ### 13.24 The CSP header on every page — **done 2026-12-23**
 
