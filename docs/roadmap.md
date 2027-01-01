@@ -1260,11 +1260,27 @@ master creates three volumes at a time per collection instead of seven
 are the next step, not a rebuild. The code stays store-neutral - AWS SDK, path style, nothing product-specific
 - so the choice can be revisited with `rclone` and a setting.
 
+**Also test RustFS alongside SeaweedFS (added 2027-01-01).** Because `S3BlobStore` stays strictly
+store-neutral (AWS SDK v2, path-style addressing, no vendor API), RustFS (1.0.0 GA on 2026-09-16,
+Apache 2.0, single binary with inline erasure coding) should be tested against the application in
+addition to SeaweedFS before committing long-term — without rushing production onto it until its
+production track record matures:
+
+1. Run the S3 test suite (`S3BlobStoreContractTest`, `S3BackendTest`, `S3ScenariosTest`,
+   `StorageCopyTest`) against a RustFS container (`TestObjectStores` / dedicated compose stack).
+2. Verify `x-amz-checksum-sha256` retention on both single-part `PutObject` and composite
+   multipart uploads (`StorageCopy` depends on it to verify without full read-back), plus 1–2 GB
+   streaming uploads and `Range` downloads.
+3. Verify bucket versioning, `NoncurrentVersionExpiration` lifecycle expiry, incomplete multipart
+   cleanup, and a full restore drill — leaving experimental/preview features (S3 Tables, direct
+   MinIO on-disk compatibility) disabled and running on a modern Linux kernel (5.15+) with
+   explicit concurrency/I/O load testing (`iowait` / Tokio worker tuning) and `WARN`+ log level.
+
 ### 4.7 The steps
 
 | # | Step | Schema change |
 |---|---|---|
-| 1 | Proof of concept of the store (4.6), with the contract test run against it. **Partly done (2026-09-30):** the compose file and its checks, the bucket, versioning and the lifecycle rule made, the contract test on SeaweedFS. **Left:** the lifecycle rule seen carried out (4.5.1), the application on the real stack, a 1-2 GB file through it, a restore | - |
+| 1 | Proof of concept of the store (4.6), with the contract test run against it. **Partly done (2026-09-30):** the compose file and its checks, the bucket, versioning and the lifecycle rule made, the contract test on SeaweedFS. **Left:** the lifecycle rule seen carried out (4.5.1), the application on the real stack, a 1-2 GB file through it, a restore; **and** run the same compatibility, checksum, lifecycle, and load checks against **RustFS** alongside SeaweedFS (added 2027-01-01) | - |
 | 2 | **Done (2.6.0).** `S3BlobStore`, `filemanagement.storage.backend` and the S3 settings (`BlobStoreConfig`), health indicator, contract test on both backends - the S3 one against a SeaweedFS container, and the whole application on the s3 backend (`S3BackendTest`) | - |
 | 3 | **Done (2.8.0).** The `storage-copy` tool, both directions, resumable, verifying - rehearsed on the development data | - |
 | 4 | The bucket set up (4.5), the backup procedure written and rehearsed, a full rehearsal of 4.4 on a copy | - |
@@ -2595,7 +2611,7 @@ use to any unit, and under this name a legal or a personnel unit takes it for so
 * **One new migration**, the next number, with `ALTER TABLE ... RENAME` for the tables and their constraints and indexes. `V3.26` - `V3.39` are not touched: development databases have them.
 * **What is stored as a value is renamed with it**, or it is lost without an error: `permission` (`IMS_*`), the role's name, the setting `ims.root-folder-id`, the revision's status
   `PENDING_IMS_CHECK`, the task's kind `DOCUMENT_IMS_CHECK`, the size limit of the upload channel `IMS`, the entity names in `action_history`, and the links to `/ims/...` in notifications and tasks.
-* **What people made keeps its name**: the module's folder is chosen in the general settings and stays whatever it is called; so do codes and files.
+* **What people made keeps its name — and the dedicated folder mechanism stays**: the module's dedicated root folder in General Settings (`/settings/general`), its deletion protection, read-only guard in ordinary DMS Explorer, automatic hierarchical unit subfolders, and draft hiding (`search_hidden`) stay as they are. Only the setting key (`ims.root-folder-id` → `document-control.root-folder-id`) and UI label are renamed; whatever folder name, codes, and files people already made stay unchanged.
 * **Not a name to use**: "automation" or "workflow" («اتوماسیون», «گردش کار») - people expect letters and referrals of those, and there are none here.
 * No second address and no old permission is kept, since nobody has them. `docs/ims.md` becomes `docs/document-control.md`; the older sections here stay as they were written.
 
@@ -2637,7 +2653,7 @@ the footers; rows repeated in a table (`{{#group}} ... {{/group}}`); versions, e
 
 | # | Step | What then works |
 |---|---|---|
-| 1 | **Out of the module**: package, tables, pages and permissions of its own (make a template; make a file from one); a template belongs to a unit or to everybody. With 8.26's step 1, so that the tables are renamed once | any unit has its templates |
+| 1 | **Out of the module**: package, tables, pages and permissions of its own (make a template; make a file from one), with its own dedicated root folder for raw `.docx` templates in General Settings (`word-template.root-folder-id`, separate from `document-control.root-folder-id`); a template belongs to a unit or to everybody. With 8.26's step 1, so that the tables are renamed once | any unit has its templates, independent of document control |
 | 2 | **The file goes where it belongs**: a folder set on the template, the folder one stands in, or one chosen; the name from a pattern (`{{contract_no}}-{{date}}`); a new file or a new version. «ساخت از قالب» on a folder's page | a letter made in the contract's own folder |
 | 3 | **One kind of field**: the types of the metadata forms, with the long text and the repeated rows added; values kept as values (a number, a day, true), not as shown text. What has the same key in the folder class's form is written as the file's metadata | the made file is found by its party, its amount and its end |
 | 4 | **Values the system knows**: `{{folder.party}}` (the nearest folder's metadata), `{{file...}}`, `{{document.code}}`, `{{document.revision}}`, `{{user.name}}`, `{{unit.name}}`, `{{today}}`. The form is filled with them, and a person corrects what the template lets them. `{{key}}` means what it does today | nothing typed twice |
@@ -2652,7 +2668,8 @@ the footers; rows repeated in a table (`{{#group}} ... {{/group}}`); versions, e
 * **A closed list** of forms, conditions and sources, written in the manual. No expression language: a template is written by people, and would be a program run on the server.
 * **A value is text in the document**, never markup of its own. The checks of a template file stay as they are: its size, its parts, nothing from outside.
 * **The work is done outside a transaction**, two at once at most, as [issue 198](issues.md#198-slow-storage-and-word-generation-occupy-database-connections--s2--p2) plans for the signed copy: one way for both.
-* **A made file is held to its template's version**, and what was typed is kept with it. The values may be personal: never logged.
+* **Raw templates vs. generated files (decided 2027-01-01)**: raw `.docx` template files are stored under their own dedicated, protected root folder configured in General Settings (`word-template.root-folder-id`, read-only and non-deletable in ordinary DMS Explorer, separate from `document-control.root-folder-id`), keeping them as real `file_info`/`file_details` rows covered automatically by SHA-256 `IntegrityCheck`, `StorageCopy`, and storage reports. Generated output files are separate ordinary DMS files stored directly in their own working folder (contracts, HR, letters, or a controlled document's folder) — never forced under the templates root or a single `Forms` folder.
+* **A made file is held to its template's version**, and what was typed is kept with it (`template_version_id`, `generated_file_info_id`, `generated_file_details_id`, and submitted values), so which template and exact template version produced the file stays clear even after moves, renames, or newer template versions — surfaced on the file page (`/files/file-info/{id}`), with `TrashPurgeGuard` protecting referenced template versions. The values may be personal: never logged.
 * Templates that exist go on giving the same document after each step.
 
 **Not to build now**: a Word editor in the browser; Excel and PowerPoint templates (the same names could serve them, once somebody asks).
