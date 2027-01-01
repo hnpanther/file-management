@@ -115,6 +115,9 @@ class DocControlPagesTest extends DatabaseSupport {
         }
         open("/document-control/settings/org-units", admin);
         open("/document-control/settings/document-types", admin);
+        // Empty ?document= (as rendered by parts.html :: person when clearedFor is null on org-units/document-types pages) must return 200, not 404.
+        assertThat(mvc.perform(get("/document-control/users/search").param("document", "").param("q", admin.getUsername()).with(user(admin)))
+                .andReturn().getResponse().getStatus()).isEqualTo(200);
         assertThat(open("/document-control/documents?status=DRAFT&documentType=WI&sort=title&unitId=" + unit, admin))
                 .contains("aria-current=\"page\"").contains("value=\"" + unit + "\" selected");
     }
@@ -187,6 +190,9 @@ class DocControlPagesTest extends DatabaseSupport {
         assertThat(units.listGrants()).anyMatch(g -> g.roleId() == role.getId() && !g.includeBelow());
         open("/document-control/settings/org-units", admin);
         open("/document-control/settings/document-types", admin);
+        // Empty ?document= (as rendered by parts.html :: person when clearedFor is null on org-units/document-types pages) must return 200, not 404.
+        assertThat(mvc.perform(get("/document-control/users/search").param("document", "").param("q", admin.getUsername()).with(user(admin)))
+                .andReturn().getResponse().getStatus()).isEqualTo(200);
     }
 
     @Test

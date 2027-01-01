@@ -113,7 +113,7 @@ public class DocControlDashboardController {
                                                  @RequestParam(name = "document", required = false) String document,
                                                  @AuthenticationPrincipal UserDetailsImpl principal) {
         featureGuard.requireEnabled();
-        return (document == null ? identityPort.searchActiveUsers(q, limit)
+        return (document == null || document.isBlank() ? identityPort.searchActiveUsers(q, limit)
                 : documentService.searchApprovers(document, q, limit, principal.getId())).stream()
                 .map(u -> Map.<String, Object>of(
                         "id", u.id(),

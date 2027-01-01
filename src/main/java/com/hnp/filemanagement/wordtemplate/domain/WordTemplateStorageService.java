@@ -24,7 +24,10 @@ import com.hnp.filemanagement.settings.domain.AppSettingService;
 import com.hnp.filemanagement.shared.exception.BusinessException;
 import com.hnp.filemanagement.shared.exception.InvalidDataException;
 import com.hnp.filemanagement.shared.exception.ResourceNotFoundException;
-import org.springframework.data.domain.PageRequest;
+import com.hnp.filemanagement.shared.util.SearchKey;
+import com.hnp.filemanagement.shared.util.SearchTerms;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -35,8 +38,11 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
@@ -68,6 +74,7 @@ public class WordTemplateStorageService {
     private final FileService fileService;
     private final FileInfoRepository fileInfoRepository;
     private final FileDetailsRepository fileDetailsRepository;
+    private final NamedParameterJdbcTemplate jdbc;
 
     public WordTemplateStorageService(AppSettingService appSettingService,
                                       FolderRepository folderRepository,
@@ -75,7 +82,8 @@ public class WordTemplateStorageService {
                                       FolderAccessService folderAccessService,
                                       FileService fileService,
                                       FileInfoRepository fileInfoRepository,
-                                      FileDetailsRepository fileDetailsRepository) {
+                                      FileDetailsRepository fileDetailsRepository,
+                                      NamedParameterJdbcTemplate jdbc) {
         this.appSettingService = appSettingService;
         this.folderRepository = folderRepository;
         this.folderService = folderService;
@@ -83,6 +91,7 @@ public class WordTemplateStorageService {
         this.fileService = fileService;
         this.fileInfoRepository = fileInfoRepository;
         this.fileDetailsRepository = fileDetailsRepository;
+        this.jdbc = jdbc;
     }
 
     public Optional<Integer> configuredWordTemplateRootFolderId() {
@@ -257,31 +266,75 @@ public class WordTemplateStorageService {
     }
 
     /**
-     * Lists writable working folders matching {@code query} (outside recycle bin and outside
-     * protected module root folders) for folder pickers on template settings &amp; fill forms.
+     * Lists writable working folders matching {@code query} (outside recycle bin, outside
+     * protected module root folders, and excluding container-only classes) directly in SQL with
+     * batched ancestry resolution — O(1) queries regardless of tree size.
      */
     public List<FolderOption> searchWritableFolders(String query, int principalId, int limit) {
-        Folder root = folderService.root();
+        int capped = Math.max(1, Math.min(limit, 200));
         FolderAccess access = folderAccessService.accessFor(principalId);
-        String term = query == null ? "" : com.hnp.filemanagement.shared.util.SearchKey.forSearch(query.trim());
-        int fetch = Math.max(limit * 4, 60);
-        List<Folder> candidates;
-        if (term.isEmpty()) {
-            candidates = folderRepository.findSubtree(root.getPath()).stream()
-                    .limit(fetch)
-                    .toList();
-        } else {
-            candidates = folderRepository.searchFolders(null,
-                    com.hnp.filemanagement.shared.util.SearchTerms.escapeLike(term),
-                    root.getPath(), PageRequest.of(0, fetch));
+        if (!access.unrestricted() && access.writablePaths().isEmpty()) {
+            return List.of();
         }
-        return candidates.stream()
-                .filter(f -> f.getKind() != FolderKind.ROOT && f.getKind() != FolderKind.PROFILES)
-                .filter(FolderService::acceptsFiles)
-                .filter(f -> folderAccessService.allowsWrite(access, f))
-                .limit(limit)
-                .map(f -> new FolderOption(f.getId(), breadcrumbLabel(f)))
+        String rootPath = folderService.root().getPath();
+        String dcRootPath = rootPathFor(appSettingService.getDocControlRootFolderId());
+        String wtRootPath = rootPathFor(appSettingService.getWordTemplateRootFolderId());
+        String term = query == null ? "" : SearchKey.forSearch(query.trim());
+
+        StringBuilder sql = new StringBuilder("""
+                SELECT f.id
+                FROM folder f
+                LEFT JOIN folder_class fc ON fc.id = f.class_id
+                WHERE f.kind NOT IN ('ROOT', 'PROFILES')
+                  AND f.path NOT LIKE '/0/%'
+                  AND f.path LIKE :rootPath || '%'
+                  AND COALESCE(fc.container_only, FALSE) = FALSE
+                """);
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("rootPath", rootPath)
+                .addValue("limit", capped);
+        if (dcRootPath != null) {
+            sql.append("  AND f.path NOT LIKE :dcRoot || '%'\n");
+            params.addValue("dcRoot", dcRootPath);
+        }
+        if (wtRootPath != null) {
+            sql.append("  AND f.path NOT LIKE :wtRoot || '%'\n");
+            params.addValue("wtRoot", wtRootPath);
+        }
+        if (!access.unrestricted()) {
+            sql.append("  AND EXISTS (SELECT 1 FROM unnest(CAST(:writablePrefixes AS text[])) p WHERE f.path LIKE p || '%')\n");
+            params.addValue("writablePrefixes", access.writablePaths().toArray(String[]::new));
+        }
+        if (!term.isEmpty()) {
+            sql.append("""
+                      AND (replace(f.search_name, ' ', '') LIKE :pattern ESCAPE '\\'
+                           OR replace(f.search_display_name, ' ', '') LIKE :pattern ESCAPE '\\')
+                    """);
+            params.addValue("pattern", "%" + SearchTerms.escapeLike(term) + "%");
+        }
+        sql.append("ORDER BY f.depth ASC, UPPER(f.name) ASC, f.id ASC LIMIT :limit");
+
+        List<Integer> ids = jdbc.queryForList(sql.toString(), params, Integer.class);
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        Map<Integer, Folder> byId = folderRepository.findAllById(ids).stream()
+                .collect(Collectors.toMap(Folder::getId, Function.identity()));
+        List<Folder> ordered = ids.stream().map(byId::get).filter(java.util.Objects::nonNull).toList();
+        Map<Integer, List<Folder>> ancestries = folderService.ancestryOf(ordered);
+        return ordered.stream()
+                .map(f -> new FolderOption(f.getId(), formatAncestry(ancestries.getOrDefault(f.getId(), List.of(f)))))
                 .toList();
+    }
+
+    private String rootPathFor(Optional<Integer> rootId) {
+        return rootId.flatMap(folderRepository::findById).map(Folder::getPath).orElse(null);
+    }
+
+    private static String formatAncestry(List<Folder> ancestry) {
+        return ancestry.stream()
+                .map(a -> a.getDisplayName() != null && !a.getDisplayName().isBlank() ? a.getDisplayName() : a.getName())
+                .collect(Collectors.joining(" / "));
     }
 
     /** Validates that a folder id is a valid writable working folder (never a protected module root). */

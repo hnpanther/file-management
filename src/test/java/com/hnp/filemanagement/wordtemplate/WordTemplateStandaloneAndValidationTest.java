@@ -66,6 +66,7 @@ class WordTemplateStandaloneAndValidationTest extends DatabaseSupport {
     @Autowired private WordTemplateService templateService;
     @Autowired private WordTemplateProvenanceService provenanceService;
     @Autowired private WordTemplateTrashPurgeGuard purgeGuard;
+    @Autowired private com.hnp.filemanagement.wordtemplate.domain.WordTemplateStorageService storageService;
     @Autowired private DocxTemplateEngine docxEngine;
     @Autowired private DocxTemplateValidator validator;
     @Autowired private AppSettingService appSettingService;
@@ -256,6 +257,48 @@ class WordTemplateStandaloneAndValidationTest extends DatabaseSupport {
         // Trash purge guard protects both raw template file and generated file
         assertThat(purgeGuard.reasonFileCannotBePurged(attached.docxTemplateRef().fileInfoId())).isPresent();
         assertThat(purgeGuard.reasonFileCannotBePurged(sub1.generatedFileRef().fileInfoId())).isPresent();
+    }
+
+    @Test
+    @DisplayName("Regular user only sees and can pick folders where they hold WRITE access, never read-only, secret, or protected folders")
+    void writableFolderPickerStrictlyScopedAndNeverLeaksUnauthorizedFolders() throws Exception {
+        int secretId = folderService.create(folderService.root().getId(), "TopSecret_" + TestData.nextSequence(),
+                "محرمانه_مخفی", null, "TopSecret", admin.getId()).id();
+        String schema = """
+                {"fields": [{"key": "note", "label": "یادداشت", "type": "text", "required": true}]}
+                """;
+        var tpl = templateService.createTemplate("WT_SCOPE_" + TestData.nextSequence(),
+                "قالب عمومی", null, "FR", null, null, true, "NEW_OR_VERSION", null, schema, admin.getId());
+        var v1 = templateService.listVersions(tpl.externalId(), admin.getId()).getFirst();
+        templateService.publishVersion(v1.externalId(), admin.getId());
+
+        // Service-level picker returns ONLY workFolder for regularUser (never readOnlyFolder, secretFolder, dcRoot, wtRoot)
+        var options = storageService.searchWritableFolders("", regularUser.getId(), 100);
+        assertThat(options).extracting(com.hnp.filemanagement.wordtemplate.domain.WordTemplateStorageService.FolderOption::id)
+                .containsExactly(workFolder.getId())
+                .doesNotContain(readOnlyFolder.getId(), secretId, dcRootId, wtRootId);
+
+        entityManager.flush();
+        entityManager.clear();
+
+        // Passing secretId or readOnlyFolderId in ?folderId reveals nothing on /word-templates or /word-templates/{id}
+        var userPrincipal = principal(regularUser, PermissionEnum.WORD_TEMPLATE_USE);
+        String listHtml = mockMvc.perform(get("/word-templates").param("folderId", String.valueOf(secretId))
+                        .with(user(userPrincipal)))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(listHtml).doesNotContain("محرمانه_مخفی").doesNotContain("آرشیو فقط‌خواندنی");
+
+        String detailHtml = mockMvc.perform(get("/word-templates/" + tpl.externalId())
+                        .param("folderId", String.valueOf(readOnlyFolder.getId()))
+                        .with(user(userPrincipal)))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(detailHtml).contains("قراردادها")
+                .doesNotContain("محرمانه_مخفی")
+                .doesNotContain("آرشیو فقط‌خواندنی")
+                .doesNotContain("WT_RAW_")
+                .doesNotContain("DC_WT_");
     }
 
     private void grantUserFolder(User user, Folder folder, FolderPermission perm) {

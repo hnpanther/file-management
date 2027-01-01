@@ -210,16 +210,26 @@ class TrashScaleTest extends DatabaseSupport {
                   AND a.depth > 0
                   AND NOT EXISTS (SELECT 1 FROM tag t WHERE t.group_id = ? AND upper(t.name) = upper(a.name))
                 """, group, adminId, big, parent.getPath(), group);
-        // The chain is read off the path's ids: a LIKE of every folder's path against every other's ran for over twenty
-        // minutes when the planner had no statistics yet.
+        // The chain is read off the path's ids, with both sides materialized so stale statistics from earlier tests
+        // in the same fork cannot trick the planner into a nested loop across every folder and every tag.
         jdbc.update("""
+                WITH file_ancestors AS MATERIALIZED (
+                    SELECT fi.id AS file_info_id, upper(a.name) AS upper_name
+                    FROM folder f
+                    JOIN file_info fi ON fi.folder_id = f.id
+                    CROSS JOIN LATERAL unnest(CAST(string_to_array(btrim(f.path, '/'), '/') AS integer[])) AS up(id)
+                    JOIN folder a ON a.id = up.id AND a.depth > 0
+                    WHERE f.parent_id = ?
+                ),
+                group_tags AS MATERIALIZED (
+                    SELECT id AS tag_id, upper(name) AS upper_name
+                    FROM tag
+                    WHERE group_id = ?
+                )
                 INSERT INTO file_tag (file_info_id, tag_id)
-                SELECT DISTINCT fi.id, t.id
-                FROM file_info fi
-                JOIN folder f ON f.id = fi.folder_id AND f.parent_id = ?
-                CROSS JOIN LATERAL unnest(CAST(string_to_array(btrim(f.path, '/'), '/') AS integer[])) AS up(id)
-                JOIN folder a ON a.id = up.id AND a.depth > 0
-                JOIN tag t ON t.group_id = ? AND upper(t.name) = upper(a.name)
+                SELECT DISTINCT fa.file_info_id, gt.tag_id
+                FROM file_ancestors fa
+                JOIN group_tags gt ON gt.upper_name = fa.upper_name
                 """, big, group);
         // The bin: a holder each, under /0/.
         jdbc.update("""

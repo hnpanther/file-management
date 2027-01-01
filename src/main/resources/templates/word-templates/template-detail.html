@@ -50,7 +50,7 @@
                 <div class="dc-field" th:if="${!template.allowTargetOverride() and template.targetFolderId() != null}">
                     <span>[[#{wordTemplate.targetFolder.label}]]</span>
                     <input type="hidden" name="targetFolderId" th:value="${template.targetFolderId()}">
-                    <p class="form-control bg-ink-50 text-ink-700" th:text="${template.targetFolderLabel() ?: ('#' + template.targetFolderId())}"></p>
+                    <p class="form-control bg-ink-50 text-ink-700" th:text="${template.targetFolderLabel()} ?: #{docControl.document.restricted}"></p>
                 </div>
 
                 <label th:if="${@docControlNav.enabled()}" class="dc-field"><span>[[#{docControl.ui.submission.document}]]</span>
