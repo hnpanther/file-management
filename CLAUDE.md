@@ -66,9 +66,11 @@ follow it. This file adds only the points worth repeating for an AI assistant wo
   binding is logged with `globalGeneralLogging.invalid(bindingResult)`, never by concatenation, and
   a new record holding a secret overrides `toString`.
 * **An administrator's account is changed by an administrator only**
-  ([issue 91](docs/issues.md#91-anybody-who-could-manage-users-could-make-themselves-an-administrator--s1)):
+  ([issue 91](docs/issues.md#91-anybody-who-could-manage-users-could-make-themselves-an-administrator--s1),
+  [issue 192](docs/issues.md#192-two-account-changes-can-leave-no-enabled-administrator--s1--p1)):
   a new user operation that changes an account, or who holds ADMIN, calls
-  `UserService.requireAdministratorFor` first.
+  `UserService.requireAdministratorFor` first; any path that disables an account or removes ADMIN
+  calls `RoleRepository.lockAdminRole()` first, before reading the account.
 * **A page size from a URL goes through `PageRequests`** (at most 200 rows, never a 500), and a
   list converts nothing per row that its query did not fetch - `ListQueryCountTest` counts the
   statements.

@@ -24,6 +24,15 @@ public interface RoleRepository extends JpaRepository<Role, Integer> {
     /** A role by name, compared without case like the unique name it is (issue 86). */
     Optional<Role> findByRoleNameIgnoreCase(String roleName);
 
+    /**
+     * Locks the fixed {@code ADMIN} role row for the rest of the transaction so concurrent role
+     * changes and account disables are serialised before checking the last-administrator invariant
+     * (issue 192). {@code FOR NO KEY UPDATE} lets foreign-key references from {@code user_roles}
+     * proceed while still blocking another {@code FOR NO KEY UPDATE} caller until commit.
+     */
+    @Query(nativeQuery = true, value = "SELECT id FROM role WHERE upper(role_name) = 'ADMIN' FOR NO KEY UPDATE")
+    Optional<Integer> lockAdminRole();
+
     List<Role> findByIdIn(List<Integer> list);
 
     boolean existsByRoleNameIgnoreCase(String roleName);

@@ -638,13 +638,15 @@ failure it is meant to cover is the one the journal covers anyway. The window th
 commit that fails after `afterCompletion` could not run at all — a killed process — which is
 exactly what the sweeper is for.
 
-**Deletes are not deferred.** A whole-file delete, a revision delete and a tree delete all send
-every row change to the database first (`flush`), and only then remove bytes, best effort: a byte
-that cannot be removed is logged and counted into the audit row, never thrown, because undoing
-the rows after earlier files had already lost their bytes would make every retry erase more. What
-that leaves is a commit failing after the bytes are gone; the alternative — removing bytes after
-the commit — cannot report what it failed to remove to the operation that asked for it, and cannot
-be observed by any test that rolls back. The trade is recorded here on purpose.
+**Physical deletions are durably deferred** (issues 189, 190, `V3.47`). Since 2.18.0 a delete moves rows to the
+recycle bin (`Trash`) without touching storage; when `TrashPurge` purges a bin entry, it deletes the database rows and
+enqueues the resulting `DIRECTORY` or `OBJECT` addresses into `storage_removal` **inside the same transaction**
+(`BlobRemovals`). A rolled-back purge enqueues nothing. `BlobRemovalWorker` drains due rows every minute outside any
+database transaction after `filemanagement.storage.remove-after-hours` (default `24` hours, giving live backups a safe
+window), verifying the database no longer references the file or revision before deleting bytes, stopping immediately on
+`StorageUnavailableException`, treating missing bytes (`ResourceNotFoundException`) as already done, and retrying other
+failures with backoff (`1m, 5m, 30m, 2h, 6h`). `RemovalCheck` (`removal`) alerts when any row is more than 24 hours past
+its `due_at`.
 
 ### Changes to one file, one after the other
 
@@ -682,7 +684,7 @@ none of the three.
 | **Move a file** (`FileService.moveFile`) | — (the file's `folder_id` changes) | **nothing** | **nothing** — the file's directory is its own id, wherever it is filed | re-derived for the file |
 | **Delete a folder**, empty or with everything in it (`Trash.deleteFolder`, behind `FolderTreeDeleteService`; 2.18.0) | a holder under the bin; the folder's `parent_id` set to it, and `path`, `key_path`, `depth` and `class_path` **rewritten for the whole subtree** by statements - as a move, without loading a row; its grants, class, settings, metadata and tag group kept on the rows | **nothing** | **nothing** | left as they were |
 | **Restore from the bin** (`TrashRestore`; 2.18.0) | a file: its `folder_id`; a revision: its `file_info_id` back to its file (and its version, when that number was taken); a folder: as a **move** (`FolderService.restoreFromBin`) - paths, keys, depths, class paths, the tag group at the top level; the holder row and the entry gone | **nothing** | **nothing** | re-derived for every file restored |
-| **Purge from the bin** (`TrashPurge`; 2.18.0) | every row of the entry gone, deepest first, then its holder and the entry; grants cascade | every key of every file beneath gone | **after the commit**: each file's own directory, read off every revision's key by its shape (`StorageLayout.fileDirectoryOf` - never by counting parents), the shard directory left; under the old layout the file's `…/{title}/` directory, the shared `{category}/{sub}/` left; a revision purged alone, its own key and nothing else; a key of no known shape, or one under another file's id, refuses the purge before any row goes; a directory already gone is nothing to remove, a failure is logged, never a rollback | rows cascade |
+| **Purge from the bin** (`TrashPurge`; 2.18.0, durable queue V3.47) | every row of the entry gone, deepest first, then its holder and the entry; grants cascade; `storage_removal` rows inserted in the same transaction | every key of every file beneath gone | **durably deferred (`BlobRemovalWorker`)** after `filemanagement.storage.remove-after-hours` (default 24h): each file's own directory, read off every revision's key by its shape (`StorageLayout.fileDirectoryOf` - never by counting parents), the shard directory left; under the old layout the file's `…/{title}/` directory, the shared `{category}/{sub}/` left; a revision purged alone, its own key and nothing else; a key of no known shape, or one under another file's id, refuses the purge before any row goes; live-reference check before deleting; retries across crashes and store outages; `RemovalCheck` alerts if >24h overdue | rows cascade |
 | **Change a tag group's name or title** (`/settings/tag-groups`) | — | — | — | — (tags hang off the group's id) |
 
 What follows from the table:

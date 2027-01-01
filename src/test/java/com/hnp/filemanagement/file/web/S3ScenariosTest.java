@@ -21,6 +21,7 @@ import com.hnp.filemanagement.identity.domain.User;
 import com.hnp.filemanagement.identity.persistence.UserRepository;
 import com.hnp.filemanagement.identity.security.UserDetailsImpl;
 import com.hnp.filemanagement.shared.exception.DuplicateResourceException;
+import com.hnp.filemanagement.storage.BlobRemovalWorker;
 import com.hnp.filemanagement.storage.BlobStore;
 import com.hnp.filemanagement.storage.S3BlobStore;
 import com.hnp.filemanagement.storage.StoreBehind;
@@ -101,6 +102,8 @@ class S3ScenariosTest extends DatabaseSupport {
     private com.hnp.filemanagement.trash.TrashPurge trashPurge;
     @Autowired
     private com.hnp.filemanagement.trash.TrashEntryRepository trashEntries;
+    @Autowired
+    private BlobRemovalWorker blobRemovalWorker;
     @Autowired
     private MockMvc mockMvc;
     @Autowired
@@ -242,6 +245,7 @@ class S3ScenariosTest extends DatabaseSupport {
             fileService.deleteCompleteFileById(stored.getFirst().getFileInfoId(), userId);
             assertThat(objects()).as("in the recycle bin, kept").hasSize(1);
             trashPurge.purge(trashEntries.findByFileInfoId(stored.getFirst().getFileInfoId()).orElseThrow().getId(), userId);
+            blobRemovalWorker.processDue();
             assertThat(objects()).as("purged, gone").isEmpty();
         } finally {
             pool.shutdownNow();

@@ -18,6 +18,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param errorMinimum        ... and at least this many of them (10), so that one failure in a quiet night is not one
  * @param backupDirectory     where the completed backups are, one directory each (docs/backup.md); empty, not watched
  * @param backupMaxAgeHours   the newest of them older than this is a warning (26: a nightly backup, and two hours)
+ * @param restoreMaxAgeDays   the newest {@code RESTORE-VERIFIED} marker older than this is a warning (35: monthly drill); 0 disables
  * @param remindHours         an alert that stands is told again after this long (24); 0 never
  * @param retentionDays       how long a closed alert is kept (365); 0 for ever
  */
@@ -25,7 +26,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public record MonitoringProperties(Boolean enabled, String metricsToken, Integer diskWarnPercent, Integer diskCriticalPercent,
                                    Integer readingStuckHours, Integer tikaDownMinutes, Integer errorWindowMinutes,
                                    Integer errorPercent, Integer errorMinimum, String backupDirectory,
-                                   Integer backupMaxAgeHours, Integer remindHours, Integer retentionDays) {
+                                   Integer backupMaxAgeHours, Integer restoreMaxAgeDays,
+                                   Integer remindHours, Integer retentionDays) {
 
     public MonitoringProperties {
         enabled = enabled == null || enabled;
@@ -39,13 +41,14 @@ public record MonitoringProperties(Boolean enabled, String metricsToken, Integer
         errorMinimum = within(errorMinimum, 10, 1, 1_000_000);
         backupDirectory = backupDirectory == null ? "" : backupDirectory.strip();
         backupMaxAgeHours = within(backupMaxAgeHours, 26, 1, 8760);
+        restoreMaxAgeDays = within(restoreMaxAgeDays, 35, 0, 3650);
         remindHours = within(remindHours, 24, 0, 8760);
         retentionDays = within(retentionDays, 365, 0, 3650);
     }
 
     /** As shipped, everything unset. */
     public static MonitoringProperties defaults() {
-        return new MonitoringProperties(null, null, null, null, null, null, null, null, null, null, null, null, null);
+        return new MonitoringProperties(null, null, null, null, null, null, null, null, null, null, null, null, null, null);
     }
 
     private static int within(Integer value, int otherwise, int least, int most) {

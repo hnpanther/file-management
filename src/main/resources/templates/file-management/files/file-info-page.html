@@ -349,6 +349,36 @@
                             <span x-show="copied" x-cloak th:text="#{action.copied}">کپی شد</span>
                         </button>
                     </div>
+                    <!-- S3 bucket and object key (roadmap 13.27): same permission as external id, never storage_key. -->
+                    <th:block th:if="${s3Location != null}"
+                              sec:authorize="hasAuthority('VIEW_FILE_EXTERNAL_ID') || hasAuthority('ADMIN')"
+                              th:with="s3Key=${s3Location.keyFor(file.getFileName(), fd.getFileExtension())}">
+                        <div class="revision-external-id" x-data="copyButton()" data-s3-bucket-row>
+                            <i class="bi bi-bucket" aria-hidden="true"></i>
+                            <span th:text="#{field.s3Bucket}">باکت S3</span>
+                            <code dir="ltr" data-s3-bucket-value th:text="${s3Location.bucket()}"></code>
+                            <button type="button" class="revision-external-id-copy" :class="copied && 'is-copied'"
+                                    th:attr="data-s3-bucket=${s3Location.bucket()},title=#{action.copyS3Bucket},aria-label=#{action.copyS3Bucket}"
+                                    @click="copy($el.dataset.s3Bucket, $el)">
+                                <i class="bi" :class="copied ? 'bi-clipboard-check' : 'bi-clipboard'" aria-hidden="true"></i>
+                                <span x-show="copied" x-cloak th:text="#{action.copied}">کپی شد</span>
+                            </button>
+                        </div>
+                        <div class="revision-external-id" x-data="copyButton()" data-s3-key-row>
+                            <i class="bi bi-key" aria-hidden="true"></i>
+                            <span th:text="#{field.s3Key}">کلید S3</span>
+                            <code dir="ltr" data-s3-key-value th:text="${s3Key}"></code>
+                            <button type="button" class="revision-external-id-copy" :class="copied && 'is-copied'"
+                                    th:attr="data-s3-key=${s3Key},title=#{action.copyS3Key},aria-label=#{action.copyS3Key}"
+                                    @click="copy($el.dataset.s3Key, $el)">
+                                <i class="bi" :class="copied ? 'bi-clipboard-check' : 'bi-clipboard'" aria-hidden="true"></i>
+                                <span x-show="copied" x-cloak th:text="#{action.copied}">کپی شد</span>
+                            </button>
+                        </div>
+                        <p class="field-hint -mt-1 mb-3" data-s3-address-hint th:text="#{field.s3Address.hint}">
+                            کلید S3 جدیدترین نسخهٔ این فرمت را می‌خواند (برای نسخهٔ قدیمی‌تر versionId برابر شناسهٔ خارجی است) و با تغییر نام یا جابه‌جایی پوشه یا فایل تغییر می‌کند، اما شناسهٔ خارجی ثابت می‌ماند.
+                        </p>
+                    </th:block>
                     <!-- How this revision's contents were read for the content search (2.16.0): FileController
                          fills readings only for CONTENT_EXTRACTION_PAGE, as the status page. Never any text. -->
                     <div class="revision-reading" th:if="${readings != null}"

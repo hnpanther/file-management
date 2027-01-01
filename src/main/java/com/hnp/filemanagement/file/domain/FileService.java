@@ -8,8 +8,10 @@ import com.hnp.filemanagement.retention.RetentionProtection;
 import com.hnp.filemanagement.folder.domain.FolderReadScope;
 import com.hnp.filemanagement.audit.domain.ActionHistoryService;
 import com.hnp.filemanagement.folder.domain.FolderAccessService;
+import com.hnp.filemanagement.folder.domain.FolderClassLock;
 import com.hnp.filemanagement.folder.domain.FolderQuotaService;
 import com.hnp.filemanagement.folder.domain.FolderService;
+import com.hnp.filemanagement.folder.domain.S3Address;
 import com.hnp.filemanagement.folder.domain.TagMirrorService;
 import com.hnp.filemanagement.storage.StorageLayout;
 import com.hnp.filemanagement.folder.domain.FolderAccess;
@@ -155,6 +157,7 @@ public class FileService {
     private final StorageWriter storageWriter;
     private final ActionHistoryService actionHistoryService;
     private final FolderAccessService folderAccessService;
+    private final FolderClassLock folderClassLock;
     private final UploadPolicyService uploadPolicyService;
     private final TagMirrorService tagMirrorService;
     private final FolderService folderService;
@@ -182,6 +185,7 @@ public class FileService {
                        StorageWriter storageWriter,
                        ActionHistoryService actionHistoryService,
                        FolderAccessService folderAccessService,
+                       FolderClassLock folderClassLock,
                        TagMirrorService tagMirrorService,
                        UploadPolicyService uploadPolicyService,
                        FolderService folderService,
@@ -213,6 +217,7 @@ public class FileService {
         this.storageWriter = storageWriter;
         this.actionHistoryService = actionHistoryService;
         this.folderAccessService = folderAccessService;
+        this.folderClassLock = folderClassLock;
         this.uploadPolicyService = uploadPolicyService;
         this.folderService = folderService;
         this.tagMirrorService = tagMirrorService;
@@ -337,7 +342,7 @@ public class FileService {
         actionHistoryService.saveActionHistory(EntityEnum.FileDetails, fileDetails.getId(), ActionEnum.CREATE,
                 principalId, "CREATE NEW FILE_DETAILS", "CREATE NEW FILE_DETAILS");
 
-        store(fileDetails, multipartFile, folder);
+        store(fileDetails, multipartFile, folder, checkFolderAccess, true, principalId);
         folderWebhookService.triggerForUploadedRevision(fileInfo, fileDetails, principalId, true);
 
         return FileMapper.toDto(fileDetails);
@@ -469,17 +474,48 @@ public class FileService {
         // A new version or format adds its bytes under the file's folder: any quota above must
         // have room, asked before anything is written (roadmap 10.4).
         folderQuotaService.requireRoom(fileInfo.getFolder(), multipartFile.getSize());
-        // Checked before anything is written; none sent, the file's current document carries on -
-        // unless the route says a revision carries its own whole (the S3 surface).
+
+        String type = fileUploadDTO.getType();
+        if (!"format".equals(type) && !"version".equals(type)) {
+            // Silently doing nothing was the old behaviour, which made a typo in the form look
+            // like a successful upload that stored nothing.
+            throw new InvalidDataException("unknown upload type=" + type);
+        }
+
+        int version = fileUploadDTO.getVersion();
+        // Resolve and verify the format reference revision BEFORE reading or inheriting metadata so
+        // a bad or foreign fileDetailsId is refused before any write, and a new format inherits the
+        // selected revision's own metadata rather than the file's newest revision (issue 194).
+        FileDetails reference = null;
+        if ("format".equals(type)) {
+            if (version > fileInfo.getLastVersion()) {
+                throw new InvalidDataException("wrong version for new format, requested version="
+                        + version + ", last version=" + fileInfo.getLastVersion());
+            }
+            Integer referenceId = fileUploadDTO.getFileDetailsId();
+            if (referenceId == null) {
+                throw new InvalidDataException("invalid fileDetailsId=null");
+            }
+            reference = fileDetailsRepository.findByIdAndFileInfoId(referenceId, fileInfo.getId())
+                    .orElseThrow(() -> new InvalidDataException("invalid fileDetailsId=" + referenceId));
+            if (!reference.getVersion().equals(version)) {
+                throw new InvalidDataException("invalid fileDetailsId, version not same");
+            }
+        }
+
+        // Checked before anything is written; none sent, the reference revision's document carries on
+        // for a new format and the newest revision's for a new version - unless the route says a
+        // revision carries its own whole (the S3 surface).
         Optional<MetadataDocument> sent = metadataRules.parse(fileUploadDTO.getMetadata());
-        Optional<MetadataDocument> document = sent.isPresent() || !fileUploadDTO.isInheritMetadata() ? sent
+        Optional<MetadataDocument> inherited = reference != null
+                ? MetadataDocument.ofStored(reference.getMetadata())
                 : newestRevisionOf(fileInfo).flatMap(newest -> MetadataDocument.ofStored(newest.getMetadata()));
+        Optional<MetadataDocument> document = sent.isPresent() || !fileUploadDTO.isInheritMetadata() ? sent : inherited;
         String metadata = MetadataDocument.columnOf(metadataForms.accept(metadataForms.ofFilesIn(fileInfo.getFolder().getId()),
                 document, checkFolderAccess && mayBeAskedAgain()));
 
         String name = FileNames.withoutExtension(originalFilename);
         String extension = getFileExtension(originalFilename);
-        int version = fileUploadDTO.getVersion();
 
         // A version of a file has to carry that file's name: the stored name is derived from it.
         if (!fileInfo.getFileName().equals(fileUploadDTO.getFileName()) || !fileInfo.getFileName().equals(name)) {
@@ -488,17 +524,13 @@ public class FileService {
                     "upload.invalid.versionName", originalFilename, fileInfo.getFileName());
         }
 
-        FileDetails created = switch (fileUploadDTO.getType()) {
-            case "format" -> createNewFormatFileDetails(fileUploadDTO, fileInfo, extension, metadata, principalId);
-            case "version" -> createNewVersionFileDetails(fileUploadDTO, fileInfo, metadata, principalId);
-            // Silently doing nothing was the old behaviour, which made a typo in the form look
-            // like a successful upload that stored nothing.
-            default -> throw new InvalidDataException("unknown upload type=" + fileUploadDTO.getType());
-        };
+        FileDetails created = "format".equals(type)
+                ? createNewFormatFileDetails(fileUploadDTO, fileInfo, reference, extension, metadata, principalId)
+                : createNewVersionFileDetails(fileUploadDTO, fileInfo, metadata, principalId);
 
         // The bytes go where the row says they go. Rebuilding the path here from the taxonomy would
         // be a second expression for one thing, and the two would eventually disagree.
-        store(created, multipartFile, fileInfo.getFolder());
+        store(created, multipartFile, fileInfo.getFolder(), checkFolderAccess, false, principalId);
         folderWebhookService.triggerForUploadedRevision(fileInfo, created, principalId, false);
 
         // If the uploader holds the check-out lock and requested auto-release, check in atomically.
@@ -508,32 +540,17 @@ public class FileService {
     }
 
     private FileDetails createNewFormatFileDetails(FileUploadDTO fileUploadDTO, FileInfo fileInfo,
-                                                   String extension, String metadata, int principalId) {
+                                                   FileDetails sample, String extension, String metadata,
+                                                   int principalId) {
 
         int version = fileUploadDTO.getVersion();
-        if (version > fileInfo.getLastVersion()) {
-            throw new InvalidDataException("wrong version for new format, requested version="
-                    + version + ", last version=" + fileInfo.getLastVersion());
-        }
-
-        // The sample is an existing row at the same version; it supplies the version name, so that
-        // every format of one version is labelled identically.
-        FileDetails sample = fileDetailsRepository.findById(fileUploadDTO.getFileDetailsId()).orElseThrow(
-                () -> new InvalidDataException("invalid fileDetailsId=" + fileUploadDTO.getFileDetailsId())
-        );
-
-        String sampleName = FileNames.withoutExtension(sample.getFileName());
-        if (!fileInfo.getFileName().equals(sampleName)) {
-            throw new InvalidDataException("invalid fileDetailsId, file name not same");
-        }
-        if (!sample.getVersion().equals(version)) {
-            throw new InvalidDataException("invalid fileDetailsId, version not same");
-        }
         if (fileDetailsRepository.existsByFileInfoAndVersionAndFormat(fileInfo.getId(), version, extension)) {
             throw new DuplicateResourceException(
                     "fileDetails with same version and format exists. version=" + version + ", format=" + extension);
         }
 
+        // The sample is an already-verified revision of this file at the same version; it supplies
+        // the version name so every format of one version is labelled identically.
         FileDetails created = persistNewVersionRow(fileInfo, fileUploadDTO, version, sample.getVersionName(), metadata,
                 principalId);
         fileHistoryService.recordWithMetadata(FileEvent.FORMAT_ADDED, created, null, null, created.getMetadata(), principalId);
@@ -687,6 +704,9 @@ public class FileService {
      */
     @Transactional
     public void moveFile(int fileInfoId, int targetFolderId, int principalId) {
+        // Take FolderClassLock before row locks so concurrent holds, retention rule changes, and
+        // folder moves serialise cleanly with the retention and path checks below (issues 191, 193, 204).
+        folderClassLock.shared();
         FileInfo fileInfo = lockForChange(fileInfoId);
         // Both, in the order of their ids: a delete of either comes before, and is seen, or after.
         java.util.stream.IntStream.of(fileInfo.getFolder().getId(), targetFolderId).sorted().distinct()
@@ -1202,7 +1222,8 @@ public class FileService {
      * @param writable   the reader may write in the file's folder
      */
     public record FileRevisionsPage(FileInfoDTO file, FileDetailsDTO currentRevision,
-                                    PageResponse<FileDetailsDTO> revisions, FileLockDTO lock, boolean openedOnly, boolean writable) {
+                                    PageResponse<FileDetailsDTO> revisions, FileLockDTO lock,
+                                    S3Address.Location s3Location, boolean openedOnly, boolean writable) {
     }
 
     /**
@@ -1233,12 +1254,14 @@ public class FileService {
                     : FileMapper.toDtoWithApiKey(newest.getContent().getFirst());
         }
 
-        FileInfoDTO dto = FileMapper.toFileOnlyDto(fileInfo, folderService.ancestryOf(fileInfo.getFolder()));
+        List<Folder> ancestry = folderService.ancestryOf(fileInfo.getFolder());
+        FileInfoDTO dto = FileMapper.toFileOnlyDto(fileInfo, ancestry);
         dto.setFileDetailsDTOS(items);
         markObsolete(dto, items, currentRevision);
         PageResponse<FileDetailsDTO> revisions = PageResponse.of(page, items);
         return new FileRevisionsPage(dto, currentRevision, revisions, fileLockService.viewOf(fileInfo, principalId),
-                !folderAccessService.allowsRead(access, fileInfo), access.canWrite(fileInfo.getFolder().getPath()));
+                S3Address.ofAncestry(ancestry), !folderAccessService.allowsRead(access, fileInfo),
+                access.canWrite(fileInfo.getFolder().getPath()));
     }
 
     /** Says on the page's revisions, and on the file by its latest one, which are no longer in force (issue 134). */
@@ -1332,7 +1355,10 @@ public class FileService {
      *               (issue 167). Before the queue's lock, which a delete of the folder takes after the folder's. The
      *               quotas above it are asked again after it, with what else was uploaded meanwhile (issue 166).
      */
-    private void store(FileDetails fileDetails, MultipartFile file, Folder folder) {
+    private void store(FileDetails fileDetails, MultipartFile file, Folder folder,
+                       boolean checkFolderAccess, boolean isNewFile, int principalId) {
+        String pathBefore = folder.getPath();
+        String classPathBefore = folder.getClassPath();
         String storageKey = fileDetails.getStorageKey();
         StoredBlob stored;
         try {
@@ -1348,6 +1374,24 @@ public class FileService {
         }
         fileDetails.setChecksumSha256(stored.checksumSha256());
         holdLiveFolder(folder.getId());
+        // Refresh after acquiring FOR SHARE so any concurrent move or folder-class change that
+        // committed while bytes were streaming is visible before checking access, container status,
+        // mirrored tags, and quotas (issue 191).
+        entityManager.refresh(folder);
+        if (folder.getFolderClass() != null && entityManager.contains(folder.getFolderClass())) {
+            entityManager.refresh(folder.getFolderClass());
+        }
+        if (!Objects.equals(pathBefore, folder.getPath()) || !Objects.equals(classPathBefore, folder.getClassPath())) {
+            if (isNewFile) {
+                requireHoldsFiles(folder);
+            }
+            if (checkFolderAccess) {
+                folderAccessService.requireWriteAccess(folderAccessService.accessFor(principalId), folder);
+            }
+            if (isNewFile) {
+                tagMirrorService.retag(fileDetails.getFileInfo());
+            }
+        }
         folderQuotaService.requireStillRoom(folder, stored.sizeBytes());
         // Every new revision - the form, v1, v2 and S3 alike, every one of them stored here - is queued
         // for its contents to be read (roadmap 11.2), in this transaction: rolled back, it is not queued.

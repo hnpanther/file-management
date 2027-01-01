@@ -67,6 +67,8 @@ class StorageCopyTest extends DatabaseSupport {
     @Autowired
     private com.hnp.filemanagement.trash.TrashPurge trashPurge;
     @Autowired
+    private com.hnp.filemanagement.storage.BlobRemovalWorker blobRemovalWorker;
+    @Autowired
     private com.hnp.filemanagement.trash.TrashEntryRepository trashEntries;
     @Autowired
     private FileService fileService;
@@ -320,6 +322,7 @@ class StorageCopyTest extends DatabaseSupport {
     private void deleteForGood(int fileInfoId) {
         fileService.deleteCompleteFileById(fileInfoId, ownerId);
         trashPurge.purge(trashEntries.findByFileInfoId(fileInfoId).orElseThrow().getId(), ownerId);
+        blobRemovalWorker.processDue();
     }
 
     @Test

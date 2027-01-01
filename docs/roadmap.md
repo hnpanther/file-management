@@ -95,8 +95,7 @@ IMS's work on Word files, out of the transaction (170, 110) - a change to every 
 
 **Planned on 2026-12-31**, no code: **the IMS named and widened as document control**
 ([8.26](#826-the-module-by-what-it-does-from-ims-to-document-control--planned-2026-12-31-not-started)) - the name before the module's first deployment - and **the
-Word templates for the whole application** ([8.27](#827-word-templates-for-the-whole-application--planned-2026-12-31-not-started)); the S3 key on a file's page
-([13.27](#1327-the-s3-key-on-the-files-page--not-started-asked-2026-12-31)). What is to be mended before the release, in order: [issues.md](issues.md#what-is-open-in-order-2026-12-31).
+Word templates for the whole application** ([8.27](#827-word-templates-for-the-whole-application--planned-2026-12-31-not-started)); the S3 key on a file's page ([13.27](#1327-the-s3-key-on-the-files-page--done-2027-01-01), **done 2027-01-01**). What is to be mended before the release, in order: [issues.md](issues.md#what-is-open-in-order-2026-12-31).
 
 **Planned on 2026-12-17**: **the IMS specification** (built in part, and cut down again: 8.25);
 and **spreadsheets handed to n8n** - an upload that starts a workflow and gets its outcome back - mostly
@@ -6138,7 +6137,9 @@ records and the defects.
 4. **The records of one folder**, not the whole class; and the counts of each choice beside the filter.
 5. **One party, one spelling**: a field whose values come from a list kept here or in the ERP, by code - so a search for a company finds all of its documents.
 
-### 13.27 The S3 key on the file's page — **not started** (asked 2026-12-31)
+### 13.27 The S3 key on the file's page — **done 2027-01-01**
+
+**Done (2027-01-01):** `S3Address` (`folder/domain`) is the single shared calculation used by `S3ObjectService`, `WebhookPayloads`, and `FileService.getFileInfoPage` (with zero extra queries per page or per revision). Under `VIEW_FILE_EXTERNAL_ID` or `ADMIN`, `/files/file-info/{id}` displays the S3 bucket and key beside each revision's external id with separate copy buttons and a note explaining `versionId` and key mutability; `file_details.storage_key` is never exposed. Verified end-to-end with Persian names and folder renames against `/s3` in `FileS3AddressPageTest`.
 
 On a file's page (`/files/file-info/{id}`) each revision shows its external id with a copy button. Beside it, the page is to show
 where an S3 client finds the same file:

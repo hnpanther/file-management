@@ -16,8 +16,7 @@ import com.hnp.filemanagement.folder.domain.FolderClassLock;
 import com.hnp.filemanagement.folder.persistence.FolderRepository;
 import com.hnp.filemanagement.shared.exception.DependencyResourceException;
 import com.hnp.filemanagement.shared.exception.ResourceNotFoundException;
-import com.hnp.filemanagement.storage.BlobStore;
-import com.hnp.filemanagement.storage.StorageKey;
+import com.hnp.filemanagement.storage.BlobRemovals;
 import com.hnp.filemanagement.storage.StorageLayout;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -26,8 +25,6 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
@@ -81,7 +78,7 @@ public class TrashPurge {
     private final FileService fileService;
     private final FileHistoryService fileHistoryService;
     private final ActionHistoryService actionHistoryService;
-    private final BlobStore blobStore;
+    private final BlobRemovals blobRemovals;
     private final TransactionTemplate transactions;
     private final TrashProperties properties;
     private final Clock clock;
@@ -91,7 +88,7 @@ public class TrashPurge {
                       FileInfoRepository fileInfoRepository, FileDetailsRepository fileDetailsRepository,
                       FolderAccessService folderAccessService, FolderClassLock folderClassLock,
                       FileService fileService, FileHistoryService fileHistoryService,
-                      ActionHistoryService actionHistoryService, BlobStore blobStore,
+                      ActionHistoryService actionHistoryService, BlobRemovals blobRemovals,
                       TransactionTemplate transactions, TrashProperties properties, Clock clock,
                       List<TrashPurgeGuard> purgeGuards) {
         this.entries = entries;
@@ -103,7 +100,7 @@ public class TrashPurge {
         this.fileService = fileService;
         this.fileHistoryService = fileHistoryService;
         this.actionHistoryService = actionHistoryService;
-        this.blobStore = blobStore;
+        this.blobRemovals = blobRemovals;
         this.transactions = transactions;
         this.properties = properties;
         this.clock = clock;
@@ -119,6 +116,9 @@ public class TrashPurge {
      */
     @Transactional
     public Purged purge(int entryId, int principalId) {
+        // Acquire FolderClassLock before locking trash_entry so concurrent legal holds, retention
+        // rule edits, and folder moves never race or invert lock order (issues 193, 204).
+        folderClassLock.shared();
         TrashEntry entry = entries.findForUpdate(entryId)
                 .orElseThrow(() -> new ResourceNotFoundException("recycle bin entry not found, id=" + entryId));
         TrashRestore.requireMayRestore(folderAccessService.accessFor(principalId), entry);
@@ -161,9 +161,13 @@ public class TrashPurge {
             for (Integer id : due) {
                 left--;
                 try {
-                    Purged purged = transactions.execute(status -> entries.findForUpdate(id)
-                            .map(entry -> purgeEntry(entry, entry.getDeletedBy(), AUTOMATIC))
-                            .orElse(new Purged(0, 0, 0)));
+                    Purged purged = transactions.execute(status -> {
+                        // Acquire FolderClassLock before locking trash_entry (issues 193, 204).
+                        folderClassLock.shared();
+                        return entries.findForUpdate(id)
+                                .map(entry -> purgeEntry(entry, entry.getDeletedBy(), AUTOMATIC))
+                                .orElse(new Purged(0, 0, 0));
+                    });
                     total = total.plus(purged);
                 } catch (DependencyResourceException kept) {
                     // Referenced, on hold or still to be kept (TrashPurgeGuard): not this night's work, so not of its
@@ -201,10 +205,6 @@ public class TrashPurge {
             purged = purgeRevision(entry, origin, principalId, detail, removal);
         } else {
             Folder holder = folderRepository.findById(entry.getHolderFolderId()).orElseThrow();
-            if (entry.getKind() == TrashKind.FOLDER) {
-                // Co-ordinate with concurrent class/rule edits while deciding whether purging these folders drops protection.
-                folderClassLock.shared();
-            }
             List<Integer> fileIds = fileInfoRepository.findIdsBySubtree(holder.getPath());
             requireNoRuleStillNeeded(entry, holder);
             for (Integer fileId : fileIds) {
@@ -222,7 +222,9 @@ public class TrashPurge {
                 }
             }
             for (Integer fileId : fileIds) {
-                removal.directories.addAll(fileService.deleteFileRows(fileId, principalId, FileEvent.FILE_PURGED, origin, detail));
+                for (String directory : fileService.deleteFileRows(fileId, principalId, FileEvent.FILE_PURGED, origin, detail)) {
+                    removal.directories.add(new DirectoryRemoval(directory, fileId));
+                }
             }
             // The entry before the folders: it names its folder. The folders deepest first, the holder last.
             List<Folder> folders = new ArrayList<>(folderRepository.findSubtree(holder.getPath()));
@@ -235,7 +237,7 @@ public class TrashPurge {
             folderRepository.flush();
             purged = new Purged(1 + revisions, fileIds.size(), entry.getBytes());
         }
-        removeAfterCommit(removal, entry.getId());
+        enqueueRemovals(removal, entry.getId());
         actionHistoryService.saveActionHistory(EntityEnum.TrashEntry, entry.getId(), ActionEnum.DELETE, principalId,
                 "PURGE TRASH", "PURGE recycle bin entry id=" + entry.getId() + " (" + entry.getKind() + " "
                         + entry.getOriginalName() + "): " + purged.files() + " file(s), " + entry.getBytes() + " byte(s)"
@@ -297,7 +299,7 @@ public class TrashPurge {
         // gone - which takes it with it, so only a row written by hand - the bytes are left, and said so.
         if (entry.getOriginalFileInfoId() != null) {
             StorageLayout.fileDirectoryOf(revision.getStorageKey(), entry.getOriginalFileInfoId());
-            removal.keys.add(revision.getStorageKey());
+            removal.objects.add(new ObjectRemoval(revision.getStorageKey(), entry.getOriginalFileInfoId(), revision.getId()));
         } else {
             logger.warn("recycle bin entry id={}: the file of revision id={} is gone; its bytes at {} are left",
                     entry.getId(), revision.getId(), revision.getStorageKey());
@@ -317,44 +319,29 @@ public class TrashPurge {
         return entry.getOriginFolderId() == null ? null : folderRepository.findById(entry.getOriginFolderId()).orElse(null);
     }
 
+    private record DirectoryRemoval(String directory, int fileInfoId) {
+    }
+
+    private record ObjectRemoval(String storageKey, int fileInfoId, int fileDetailsId) {
+    }
+
     /** The bytes a purge removes: the files' directories, and revisions' keys. */
     private static final class Removal {
-        final List<String> directories = new ArrayList<>();
-        final List<String> keys = new ArrayList<>();
+        final List<DirectoryRemoval> directories = new ArrayList<>();
+        final List<ObjectRemoval> objects = new ArrayList<>();
     }
 
     /**
-     * Removes the bytes once the rows' removal has committed - each on its own, a missing one being nothing to remove
-     * and a failure logged with its address, never thrown: the decision is made.
+     * Enqueues the purged bytes into {@code storage_removal} inside this transaction (issues 189, 190):
+     * a rolled-back purge leaves no row, and a committed purge survives restarts and store outages until
+     * {@code BlobRemovalWorker} deletes the bytes after the configured backup safety window.
      */
-    private void removeAfterCommit(Removal removal, int entryId) {
-        if (removal.directories.isEmpty() && removal.keys.isEmpty()) {
-            return;
+    private void enqueueRemovals(Removal removal, int entryId) {
+        for (DirectoryRemoval directory : removal.directories) {
+            blobRemovals.enqueueDirectory(directory.directory(), directory.fileInfoId(), entryId);
         }
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                for (String directory : removal.directories) {
-                    try {
-                        blobStore.deleteDirectory(directory);
-                    } catch (ResourceNotFoundException alreadyGone) {
-                        logger.info("purge of recycle bin entry id={}: nothing stored at {}", entryId, directory);
-                    } catch (RuntimeException e) {
-                        logger.error("purge of recycle bin entry id={}: could not remove {} - left behind, remove it by hand: {}",
-                                entryId, directory, e.getMessage());
-                    }
-                }
-                for (String key : removal.keys) {
-                    try {
-                        blobStore.delete(StorageKey.of(key));
-                    } catch (ResourceNotFoundException alreadyGone) {
-                        logger.info("purge of recycle bin entry id={}: nothing stored at {}", entryId, key);
-                    } catch (RuntimeException e) {
-                        logger.error("purge of recycle bin entry id={}: could not remove {} - left behind, remove it by hand: {}",
-                                entryId, key, e.getMessage());
-                    }
-                }
-            }
-        });
+        for (ObjectRemoval object : removal.objects) {
+            blobRemovals.enqueueObject(object.storageKey(), object.fileInfoId(), object.fileDetailsId(), entryId);
+        }
     }
 }

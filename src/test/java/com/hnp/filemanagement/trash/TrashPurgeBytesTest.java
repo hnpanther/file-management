@@ -12,6 +12,7 @@ import com.hnp.filemanagement.folder.persistence.FolderRepository;
 import com.hnp.filemanagement.folder.persistence.TagGroupRepository;
 import com.hnp.filemanagement.identity.domain.User;
 import com.hnp.filemanagement.identity.persistence.UserRepository;
+import com.hnp.filemanagement.storage.BlobRemovalWorker;
 import com.hnp.filemanagement.storage.BlobStore;
 import com.hnp.filemanagement.storage.StorageKey;
 import com.hnp.filemanagement.support.DatabaseSupport;
@@ -63,6 +64,8 @@ class TrashPurgeBytesTest extends DatabaseSupport {
     @Autowired
     private BlobStore blobStore;
     @Autowired
+    private BlobRemovalWorker blobRemovalWorker;
+    @Autowired
     private TransactionTemplate transactions;
     @Autowired
     private JdbcTemplate jdbc;
@@ -93,6 +96,7 @@ class TrashPurgeBytesTest extends DatabaseSupport {
         int entryId = entries.findByFileInfoId(uploaded.getFileInfoId()).orElseThrow().getId();
 
         trashPurge.purge(entryId, userId);
+        blobRemovalWorker.processDue();
 
         assertThat(blobStore.exists(key)).as("the purge removed the bytes after its commit").isFalse();
         assertThat(fileInfoRepository.findById(uploaded.getFileInfoId())).isEmpty();
@@ -111,6 +115,7 @@ class TrashPurgeBytesTest extends DatabaseSupport {
             trashPurge.purge(entryId, userId);
             status.setRollbackOnly();
         });
+        blobRemovalWorker.processDue();
 
         assertThat(blobStore.exists(key)).isTrue();
         assertThat(entries.findById(entryId)).isPresent();
@@ -132,6 +137,7 @@ class TrashPurgeBytesTest extends DatabaseSupport {
         jdbc.update("UPDATE trash_entry SET deleted_at = now() - interval '31 days' WHERE id = ?", oldEntry);
 
         trashPurge.purgeExpired();
+        blobRemovalWorker.processDue();
 
         assertThat(entries.findById(oldEntry)).isEmpty();
         assertThat(blobStore.exists(oldKey)).isFalse();
@@ -225,6 +231,7 @@ class TrashPurgeBytesTest extends DatabaseSupport {
         int entryId = entries.findRevisionEntriesOf(List.of(fileId)).getFirst();
 
         trashPurge.purge(entryId, userId);
+        blobRemovalWorker.processDue();
 
         assertThat(second).doesNotExist();
         assertThat(first).exists();
@@ -263,6 +270,7 @@ class TrashPurgeBytesTest extends DatabaseSupport {
     private void purgeFile(int fileId) {
         transactions.executeWithoutResult(status -> fileService.deleteCompleteFileById(fileId, userId));
         trashPurge.purge(entries.findByFileInfoId(fileId).orElseThrow().getId(), userId);
+        blobRemovalWorker.processDue();
         assertThat(fileInfoRepository.findById(fileId)).isEmpty();
     }
 

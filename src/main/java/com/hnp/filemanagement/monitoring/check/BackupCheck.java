@@ -23,14 +23,17 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
 /**
- * Whether last night's backup happened. The backup is a script of the operators' that runs outside the application
- * (docs/backup.md), so what is watched is what it leaves: a directory per completed set, holding the {@code SHA256SUMS}
- * the script writes last; one still being written, or given up, is named {@code *.partial} and does not count. Missing,
- * too old or unreadable are one thing here: nobody can say there is a backup.
+ * Whether last night's backup happened and whether a restore drill has been verified recently
+ * (issue 189). The backup is a script of the operators' that runs outside the application
+ * (docs/backup.md), so what is watched is what it leaves: a directory per completed set, holding the
+ * {@code SHA256SUMS} the script writes last, and a {@code RESTORE-VERIFIED} marker written into a
+ * completed set directory once a restore drill passes; one still being written, or given up, is
+ * named {@code *.partial} and does not count.
  */
 @Component
 public class BackupCheck implements SystemCheck {
@@ -38,7 +41,11 @@ public class BackupCheck implements SystemCheck {
     private static final Logger logger = LoggerFactory.getLogger(BackupCheck.class);
 
     static final String COMPLETED = "SHA256SUMS";
+    static final String RESTORE_VERIFIED = "RESTORE-VERIFIED";
     static final String UNFINISHED = ".partial";
+
+    private record Markers(Optional<Instant> newestBackup, Optional<Instant> newestRestore) {
+    }
 
     private final MonitoringProperties properties;
     private final JalaliDate jalali;
@@ -62,23 +69,55 @@ public class BackupCheck implements SystemCheck {
         if (properties.backupDirectory().isEmpty()) {
             return CheckResult.off(messages.get("monitoring.backup.off"));
         }
-        Optional<Instant> newest;
+        Markers markers;
         try {
-            newest = newestIn(Path.of(properties.backupDirectory()));
+            markers = scan(Path.of(properties.backupDirectory()));
         } catch (IOException | DirectoryIteratorException | InvalidPathException | SecurityException e) {
             logger.warn("monitoring: the backup directory cannot be read: {}", e.toString());
             return wrong(messages.get("monitoring.backup.unreadable"), List.of());
         }
-        if (newest.isEmpty()) {
+        if (markers.newestBackup().isEmpty()) {
             return wrong(messages.get("monitoring.backup.none"), List.of());
         }
-        Duration age = Duration.between(newest.get(), now);
-        List<Measure> measures = List.of(new Measure("backup.age.seconds", null, Math.max(0, age.toSeconds())));
-        String at = jalali.format(newest.get());
+
+        List<Reading> readings = new ArrayList<>();
+        List<Problem> problems = new ArrayList<>();
+        List<Measure> measures = new ArrayList<>();
+
+        Instant latestBackup = markers.newestBackup().get();
+        Duration age = Duration.between(latestBackup, now);
+        measures.add(new Measure("backup.age.seconds", null, Math.max(0, age.toSeconds())));
+        String at = jalali.format(latestBackup);
         if (age.compareTo(Duration.ofHours(properties.backupMaxAgeHours())) > 0) {
-            return wrong(messages.get("monitoring.backup.old", at, format.count(properties.backupMaxAgeHours())), measures);
+            Problem problem = new Problem("missing", Severity.WARNING,
+                    messages.get("monitoring.backup.old", at, format.count(properties.backupMaxAgeHours())));
+            readings.add(CheckResult.readingOf(problem));
+            problems.add(problem);
+        } else {
+            readings.add(new Reading(State.OK, messages.get("monitoring.backup.last", at)));
         }
-        return new CheckResult(List.of(new Reading(State.OK, messages.get("monitoring.backup.last", at))), List.of(), measures);
+
+        if (properties.restoreMaxAgeDays() > 0) {
+            if (markers.newestRestore().isEmpty()) {
+                Problem problem = new Problem("restore", Severity.WARNING, messages.get("monitoring.backup.restoreNone"));
+                readings.add(CheckResult.readingOf(problem));
+                problems.add(problem);
+            } else {
+                Instant latestRestore = markers.newestRestore().get();
+                Duration restoreAge = Duration.between(latestRestore, now);
+                measures.add(new Measure("backup.restore.age.seconds", null, Math.max(0, restoreAge.toSeconds())));
+                String restoreAt = jalali.format(latestRestore);
+                if (restoreAge.compareTo(Duration.ofDays(properties.restoreMaxAgeDays())) > 0) {
+                    Problem problem = new Problem("restore", Severity.WARNING,
+                            messages.get("monitoring.backup.restoreOld", restoreAt, format.count(properties.restoreMaxAgeDays())));
+                    readings.add(CheckResult.readingOf(problem));
+                    problems.add(problem);
+                } else {
+                    readings.add(new Reading(State.OK, messages.get("monitoring.backup.restoreLast", restoreAt)));
+                }
+            }
+        }
+        return new CheckResult(readings, problems, measures);
     }
 
     private static CheckResult wrong(String detail, List<Measure> measures) {
@@ -86,8 +125,9 @@ public class BackupCheck implements SystemCheck {
         return new CheckResult(List.of(CheckResult.readingOf(problem)), List.of(problem), measures);
     }
 
-    private static Optional<Instant> newestIn(Path directory) throws IOException {
-        Instant newest = null;
+    private static Markers scan(Path directory) throws IOException {
+        Instant newestBackup = null;
+        Instant newestRestore = null;
         try (DirectoryStream<Path> sets = Files.newDirectoryStream(directory)) {
             for (Path set : sets) {
                 Path sums = set.resolve(COMPLETED);
@@ -95,11 +135,18 @@ public class BackupCheck implements SystemCheck {
                     continue;
                 }
                 Instant completed = Files.getLastModifiedTime(sums).toInstant();
-                if (newest == null || completed.isAfter(newest)) {
-                    newest = completed;
+                if (newestBackup == null || completed.isAfter(newestBackup)) {
+                    newestBackup = completed;
+                }
+                Path verified = set.resolve(RESTORE_VERIFIED);
+                if (Files.isRegularFile(verified)) {
+                    Instant verifiedAt = Files.getLastModifiedTime(verified).toInstant();
+                    if (newestRestore == null || verifiedAt.isAfter(newestRestore)) {
+                        newestRestore = verifiedAt;
+                    }
                 }
             }
         }
-        return Optional.ofNullable(newest);
+        return new Markers(Optional.ofNullable(newestBackup), Optional.ofNullable(newestRestore));
     }
 }

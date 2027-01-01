@@ -3,6 +3,7 @@ package com.hnp.filemanagement.folder.domain;
 import com.hnp.filemanagement.trash.TrashEntryRepository;
 import com.hnp.filemanagement.file.persistence.FileDetailsRepository;
 import com.hnp.filemanagement.folder.persistence.FolderRepository;
+import jakarta.persistence.EntityManager;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -39,16 +40,19 @@ public class FolderQuotaService {
     private final FileDetailsRepository fileDetailsRepository;
     private final TrashEntryRepository trashEntryRepository;
     private final JdbcTemplate jdbc;
+    private final EntityManager entityManager;
 
     /** The first half of the advisory lock's key, the quota folder's id the second. */
     private static final int LOCK = 0x46_4D_51_55; // "FMQU"
 
     public FolderQuotaService(FolderRepository folderRepository, FileDetailsRepository fileDetailsRepository,
-                              TrashEntryRepository trashEntryRepository, JdbcTemplate jdbc) {
+                              TrashEntryRepository trashEntryRepository, JdbcTemplate jdbc,
+                              EntityManager entityManager) {
         this.folderRepository = folderRepository;
         this.fileDetailsRepository = fileDetailsRepository;
         this.trashEntryRepository = trashEntryRepository;
         this.jdbc = jdbc;
+        this.entityManager = entityManager;
     }
 
     /**
@@ -85,16 +89,28 @@ public class FolderQuotaService {
 
     /**
      * Asked again of an upload once its rows and bytes are written, each quota above held until the transaction ends:
-     * the usage has the upload in it, and every upload that ended before.
+     * the usage has the upload in it, and every upload that ended before. Ancestors are refreshed so a folder moved
+     * under a quota or a quota added/lowered while bytes were streaming is enforced (issue 191).
      */
     public void requireStillRoom(Folder target, long uploadedBytes) {
         if (uploadedBytes <= 0) {
             return;
         }
-        List<Folder> quotaFolders = quotaFoldersAbove(target);
+        List<Folder> ancestors = folderRepository.findAllById(FolderService.idsIn(target.getPath()));
+        for (Folder ancestor : ancestors) {
+            entityManager.refresh(ancestor);
+        }
+        List<Folder> quotaFolders = ancestors.stream()
+                .filter(folder -> folder.getQuotaBytes() != null)
+                .sorted((a, b) -> Integer.compare(b.getDepth(), a.getDepth()))
+                .toList();
         hold(quotaFolders);
         for (Folder quotaFolder : quotaFolders) {
-            long quota = quotaFolder.getQuotaBytes();
+            entityManager.refresh(quotaFolder);
+            Long quota = quotaFolder.getQuotaBytes();
+            if (quota == null) {
+                continue;
+            }
             long used = usageOf(quotaFolder);
             if (used > quota) {
                 logger.info("quota refused after the upload: folder={} quota={} used with it={} uploaded={}",

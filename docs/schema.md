@@ -112,7 +112,7 @@ written by Hibernate in the JVM's zone; `created_by` / `updated_by` are foreign 
 the magic-number columns described in [arch.md](arch.md#magic-number-columns).
 
 <!-- generated from information_schema by SchemaDocumentationTest: do not edit below this line -->
-_As of migration `V3.46`. Types and defaults are PostgreSQL's own; every table is in the `public` schema of a `UTF8` database with ICU's root collation ([deployment.md](deployment.md#creating-the-database-and-its-account))._
+_As of migration `V3.47`. Types and defaults are PostgreSQL's own; every table is in the `public` schema of a `UTF8` database with ICU's root collation ([deployment.md](deployment.md#creating-the-database-and-its-account))._
 
 ### `access_review`
 
@@ -1419,6 +1419,24 @@ _As of migration `V3.46`. Types and defaults are PostgreSQL's own; every table i
 * **foreign key** `fk_storage_integrity_run_user` `triggered_by` → `app_user` (`id`), on delete set null
 * **index** `fk_storage_integrity_run_user` (`triggered_by`)
 * **index** `ix_storage_integrity_run_started` (`started_at`, `id`)
+
+### `storage_removal`
+
+| Column | Type | Null | Default | Notes |
+|---|---|---|---|---|
+| `id` | `integer` | no |  | identity |
+| `kind` | `varchar(16)` | no |  |  |
+| `address` | `varchar(1000)` | no |  |  |
+| `file_info_id` | `integer` | no |  |  |
+| `file_details_id` | `integer` | yes |  |  |
+| `trash_entry_id` | `integer` | no |  |  |
+| `requested_at` | `timestamptz(0)` | no |  |  |
+| `due_at` | `timestamptz(0)` | no |  |  |
+| `attempts` | `integer` | no | `0` |  |
+| `last_error` | `varchar(200)` | yes |  |  |
+
+* **primary key** `id`
+* **index** `ix_storage_removal_due_at` (`due_at`, `id`)
 
 ### `storage_snapshot`
 

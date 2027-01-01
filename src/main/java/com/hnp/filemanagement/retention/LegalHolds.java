@@ -6,6 +6,7 @@ import com.hnp.filemanagement.audit.domain.EntityEnum;
 import com.hnp.filemanagement.file.domain.FileHistoryService;
 import com.hnp.filemanagement.file.domain.FileInfo;
 import com.hnp.filemanagement.folder.domain.Folder;
+import com.hnp.filemanagement.folder.domain.FolderClassLock;
 import com.hnp.filemanagement.shared.exception.InvalidDataException;
 import com.hnp.filemanagement.shared.exception.ResourceNotFoundException;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -56,14 +57,16 @@ public class LegalHolds {
     private final RetentionTargets targets;
     private final FileHistoryService fileHistoryService;
     private final ActionHistoryService actionHistoryService;
+    private final FolderClassLock folderClassLock;
     private final Clock clock;
 
     public LegalHolds(NamedParameterJdbcTemplate jdbc, RetentionTargets targets, FileHistoryService fileHistoryService,
-                      ActionHistoryService actionHistoryService, Clock clock) {
+                      ActionHistoryService actionHistoryService, FolderClassLock folderClassLock, Clock clock) {
         this.jdbc = jdbc;
         this.targets = targets;
         this.fileHistoryService = fileHistoryService;
         this.actionHistoryService = actionHistoryService;
+        this.folderClassLock = folderClassLock;
         this.clock = clock;
     }
 
@@ -133,6 +136,8 @@ public class LegalHolds {
     /** The folder, with everything at and beneath it now and later. */
     @Transactional
     public void holdFolder(int holdId, int folderId, int principalId) {
+        // Serialise hold placement against concurrent purges, moves, and restores (issue 193).
+        folderClassLock.exclusive();
         requireStanding(holdId);
         Folder folder = targets.requireFolder(folderId, principalId);
         add(holdId, folderId, null, fileHistoryService.titleOf(folder), principalId);
@@ -141,6 +146,8 @@ public class LegalHolds {
     /** The file, every revision of it, wherever it is moved. */
     @Transactional
     public void holdFile(int holdId, int fileInfoId, int principalId) {
+        // Serialise hold placement against concurrent purges, moves, and restores (issue 193).
+        folderClassLock.exclusive();
         requireStanding(holdId);
         FileInfo file = targets.requireFile(fileInfoId, principalId);
         add(holdId, null, fileInfoId, fileHistoryService.titleOf(file.getFolder()) + " / " + file.getFileName(), principalId);

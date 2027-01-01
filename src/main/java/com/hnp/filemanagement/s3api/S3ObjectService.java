@@ -15,6 +15,7 @@ import com.hnp.filemanagement.folder.domain.FolderClassRules;
 import com.hnp.filemanagement.folder.domain.FolderAccess;
 import com.hnp.filemanagement.folder.domain.FolderAccessService;
 import com.hnp.filemanagement.folder.domain.FolderService;
+import com.hnp.filemanagement.folder.domain.S3Address;
 import com.hnp.filemanagement.folder.domain.FolderTreeDeleteService;
 import com.hnp.filemanagement.folder.persistence.FolderRepository;
 import com.hnp.filemanagement.identity.domain.ApiKey;
@@ -570,9 +571,9 @@ public class S3ObjectService {
                 .orElseThrow(() -> new NotFound(true, "no such bucket: " + bucket));
     }
 
-    /** A top-level folder's name as its bucket's: lower case, {@code _} as {@code -} - also what a webhook says. */
+    /** A top-level folder's name as its bucket's: lower case, {@code _} as {@code -} - also what a webhook and file page say. */
     public static String bucketName(String name) {
-        return name.toLowerCase(Locale.ROOT).replace('_', '-');
+        return S3Address.bucketName(name);
     }
 
     /** The folder at these names below this one, if every one exists - by the sibling index. */

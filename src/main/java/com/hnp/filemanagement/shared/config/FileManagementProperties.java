@@ -71,7 +71,7 @@ public record FileManagementProperties(
         folderAccess = folderAccess == null ? new FolderAccess(null) : folderAccess;
         folders = folders == null ? new Folders(null, null) : folders;
         profiles = profiles == null ? new Profiles(null) : profiles;
-        storage = storage == null ? new Storage(null, null, null, null, null, null, null, null) : storage;
+        storage = storage == null ? new Storage(null, null, null, null, null, null, null, null, null, null) : storage;
         shareLinks = shareLinks == null ? new ShareLinks(null, null, null, null, null) : shareLinks;
         bootstrap = bootstrap == null ? new Bootstrap(null) : bootstrap;
         auth = auth == null ? new Auth(null, null) : auth;
@@ -184,11 +184,17 @@ public record FileManagementProperties(
      * @param checksumBackfillEnabled false stops {@code ChecksumBackfill} from running after the
      *                              start; it can still be called
      * @param checksumBackfillBatchSize revisions read per batch by the backfill
+     * @param removeAfterHours      how many hours purged bytes remain in storage before
+     *                              {@code BlobRemovalWorker} deletes them (24 by default; 0 for
+     *                              immediate eligibility) - gives nightly backups a safe window
+     * @param removalEnabled        false stops {@code BlobRemovalWorker}'s scheduled run;
+     *                              {@code processDue()} can still be called
      */
     public record Storage(Backend backend, @Valid S3 s3,
                           Boolean sweepEnabled, @Min(1) Integer sweepEveryMinutes,
                           @Min(1) Integer unfinishedAfterMinutes, @Min(1) Integer sweepBatchSize,
-                          Boolean checksumBackfillEnabled, @Min(1) Integer checksumBackfillBatchSize) {
+                          Boolean checksumBackfillEnabled, @Min(1) Integer checksumBackfillBatchSize,
+                          @Min(0) Integer removeAfterHours, Boolean removalEnabled) {
 
         /** Where the bytes are: a directory, or an object store. */
         public enum Backend { FILESYSTEM, S3 }
@@ -202,6 +208,8 @@ public record FileManagementProperties(
             sweepBatchSize = sweepBatchSize == null ? 200 : sweepBatchSize;
             checksumBackfillEnabled = checksumBackfillEnabled == null || checksumBackfillEnabled;
             checksumBackfillBatchSize = checksumBackfillBatchSize == null ? 50 : checksumBackfillBatchSize;
+            removeAfterHours = removeAfterHours == null ? 24 : removeAfterHours;
+            removalEnabled = removalEnabled == null || removalEnabled;
         }
     }
 

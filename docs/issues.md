@@ -19,14 +19,10 @@ An entry that is not in this table is settled, or recorded only for its history.
 | Issue | Severity | What can happen | Work |
 |---|---|---|---|
 | **Before the release - the operators'** | | | |
-| [189](#189-a-successful-live-backup-can-still-miss-a-referenced-object--s1--p0) | S1 | A backup taken while the service runs can miss a file; no restore has been proven | a drill; its code comes with 190 |
+| [189](#189-a-successful-live-backup-can-still-miss-a-referenced-object--s1--p0) | S1 | A backup taken while the service runs can miss a file; no restore has been proven | code half done (`remove-after-hours`, `RESTORE-VERIFIED`); operational drill remains |
 | [11](#11-credentials-and-infrastructure-details-are-committed--s1) | S1 | The old database password is in the git history | change it where it was used |
 | **Before the release - the code** | | | |
-| [193](#193-a-new-retention-decision-can-race-with-the-final-purge-check--s1--p1), [204](#204-a-purge-or-a-restore-of-a-folder-takes-its-locks-in-the-opposite-order-to-a-move--s3--p1) | S1, S3 | A rule or a hold made while the bin is purged can be missed; two locks taken in opposite orders | small |
-| [192](#192-two-account-changes-can-leave-no-enabled-administrator--s1--p1) | S1 | Two changes at once can leave no administrator | small |
-| [190](#190-physical-deletion-has-no-durable-retry-after-purge-commits--s2--p1) | S2 | Bytes a purge failed to remove stay for good, and nobody is told; closes the code half of 189 | medium, a migration |
-| [191](#191-the-folder-used-at-upload-completion-may-have-moved--s2--p1) | S2 | A folder moved during an upload: the wrong quota and tags | medium |
-| [194](#194-a-format-can-take-its-reference-and-metadata-from-different-revisions--s2--p1) | S2 | A format added to an old version takes the newest version's metadata | small |
+| *(all resolved 2027-01-01: 193, 204, 192, 190 + code half of 189, 191, 194)* | — | — | — |
 | **After the release** | | | |
 | [200](#200-folder-webhook-delivery-can-queue-unbounded-work-and-strand-pending-rows--s2--p2) | S2 | Folder webhooks: an unbounded queue, and rows left waiting until a restart | medium, a migration |
 | [202](#202-storage-integrity-checks-can-leave-older-revisions-unchecked-indefinitely--s2--p2) | S2 | The integrity check may never come back to old revisions | medium, a migration |
@@ -3657,12 +3653,15 @@ allow completion with exactly the original bytes. Include a large valid upload.
 
 ### 189. A successful live backup can still miss a referenced object — **S1** · **P0**
 
-> **Documentation corrected** (2026-12-30, not released): `docs/backup.md` now states accurately
-> that `FILEMANAGEMENT_S3_SECRET_ENCRYPTION_KEY` encrypts all database secrets listed in
-> `SecretResealer` (S3 keys, webhooks, folder webhooks, user notification webhooks, and OTP header
-> settings), not only when the S3 API is enabled, and that previous key generations must be
-> retained during rotation. Operational quiescing / snapshot consistency and verified restore
-> tracking remain open.
+> **Code half fixed and documentation updated** (2027-01-01, not released): `V3.47__Storage_removal.sql`
+> + `BlobRemovals` / `BlobRemovalWorker` defer physical deletion of purged objects/directories for
+> `filemanagement.storage.remove-after-hours` (default `24` hours) so a live backup captured within
+> that window always retains every object referenced by the database dump. `BackupCheck` now watches
+> for `RESTORE-VERIFIED` markers in completed backup sets (`filemanagement.monitoring.restore-max-age-days`,
+> default `35`, `0` disables) and exports `backup.restore.age.seconds`. `docs/backup.md` documents the
+> backup capture window, isolated drill switches, and `RESTORE-VERIFIED` workflow (plus earlier
+> 2026-12-30 encryption-key corrections). Operational restore drill remains the operators' step.
+> `BlobRemovalTest`, `SystemChecksTest.backupRestoreVerified`.
 
 **Conditional, already cautioned in [backup.md](backup.md).** The dump precedes the file
 archive or S3 sync. Purging an object between them can leave a valid dump and individually
@@ -3702,6 +3701,17 @@ capture in a drill. A missing object must fail verification even with valid arch
 
 ### 190. Physical deletion has no durable retry after purge commits — **S2** · **P1**
 
+> **Fixed** (2027-01-01, not released): `V3.47__Storage_removal.sql` adds the durable `storage_removal`
+> queue (`BlobRemovals`, `BlobRemovalWorker`, `RemovalCheck`). `TrashPurge` enqueues `OBJECT` and
+> `DIRECTORY` removals inside the purge transaction (so rollbacks leave no row, and committed purges
+> survive crashes and outages) with `due_at` offset by `filemanagement.storage.remove-after-hours`
+> (default `24`, `0` for immediate eligibility). `BlobRemovalWorker` runs outside DB transactions
+> every minute in batches of 100, verifies rows are no longer referenced before touching storage,
+> stops immediately on `StorageUnavailableException`, completes idempotently on
+> `ResourceNotFoundException`, and retries other failures with backoff (`1m, 5m, 30m, 2h, 6h`).
+> `RemovalCheck` (`removal`) reports pending count (`storage.removal.pending`) and warns when any
+> row is >24h past `due_at`. `BlobRemovalTest`, `MonitoringTest`, `TrashPurgeBytesTest`.
+
 **What happens.** `trash/TrashPurge.java:216-236,315-346` removes the database entries and
 schedules deletion of keys and directories in an in-memory `afterCommit` callback. A crash
 after commit can lose the work altogether. A storage exception leaves a log message and the
@@ -3736,6 +3746,15 @@ Tests that expect the bytes gone after a purge set the wait to 0 and call the wo
 Check eventual removal, safe replay, no removal on rollback and survival of unrelated keys. A row whose file is still there removes nothing. A purge of a file and of one of its revisions leaves other files alone.
 
 ### 191. The folder used at upload completion may have moved — **S2** · **P1**
+
+> **Fixed** (2027-01-01, not released): `FileService.store` records `folder.path` and `folder.classPath`
+> before `storageWriter.write(...)`, acquires `FOR SHARE` via `holdLiveFolder`, refreshes the managed
+> `Folder` (and its loaded `FolderClass`) from PostgreSQL, re-checks `requireHoldsFiles`, and when
+> `path` or `classPath` changed re-checks write access and re-derives mirrored tags (`tagMirrorService.retag`)
+> for new files. `FolderQuotaService.requireStillRoom` refreshes all ancestor folders before and after
+> acquiring quota advisory locks so moved-under or concurrently lowered quotas are enforced.
+> `FileService.moveFile` and `TrashRestore` hold `FolderClassLock.shared()` before row locks.
+> `UploadMoveConcurrencyTest`.
 
 **Conditional, follow-up to 166–167.** In `file/domain/FileService.java:282-339,834-840,1315-1335`
 the folder, access decision, tags and initial quota check precede storage I/O. The final
@@ -3774,6 +3793,12 @@ Exercise a concurrent restore into a moving folder too. A class changed to a con
 
 ### 192. Two account changes can leave no enabled administrator — **S1** · **P1**
 
+> **Fixed** (2027-01-01, not released): `RoleRepository.lockAdminRole()` locks the fixed `ADMIN` role
+> row (`FOR NO KEY UPDATE`) as the first statement of `UserService.updateUserRoles` and
+> `UserService.changeEnabled`, serialising concurrent disables, demotions, and caller-privilege checks
+> so at least one enabled administrator always remains. Emergency recovery SQL added to
+> `docs/deployment.md`. `AdministratorConcurrencyTest`.
+
 **Conditional, follow-up to 91.** `identity/domain/UserService.java:238-267,334-356,505-510`
 checks for another enabled administrator before removing a role or disabling an account.
 `identity/persistence/UserRepository.java:115-119` counts other holders. Two concurrent changes
@@ -3802,6 +3827,14 @@ Cover two disables, two demotions and one of each. At least one enabled administ
 remain, and only committed changes should appear in history. An administrator demoted by the first change cannot finish the second.
 
 ### 193. A new retention decision can race with the final purge check — **S1** · **P1**
+
+> **Fixed** (2027-01-01, not released): `FolderClassLock` now serialises all retention/hold decisions
+> against purges, restores, and file moves in one canonical lock order (`FolderClassLock` first, then
+> row locks): `TrashPurge.purge` and `purgeExpired` acquire `shared()` before `entries.findForUpdate`;
+> `LegalHolds.holdFolder` and `holdFile` acquire `exclusive()` before `requireStanding`; `TrashRestore.restore`
+> reads `TrashKind` via `findKindById` without locking and acquires `exclusive()` (`FOLDER`) or `shared()`
+> (`FILE`/`REVISION`) before `findForUpdate`; `FileService.moveFile` acquires `shared()` before
+> `lockForChange`. `RetentionPurgeConcurrencyTest`.
 
 **Conditional.** `trash/TrashPurge.java:116-121,160-162,191-219,251-270` locks the trash row
 and asks the guards before deleting. `retention/LegalHolds.java:134-157` locks the hold being
@@ -3838,6 +3871,14 @@ must preserve the row and its bytes. The reverse order must have an explicit, au
 outcome. Cover both manual and nightly purge. The same for a file's and for a revision's entry, with a hold on the folder and a hold on the live file.
 
 ### 194. A format can take its reference and metadata from different revisions — **S2** · **P1**
+
+> **Fixed** (2027-01-01, not released): `FileDetailsRepository.findByIdAndFileInfoId` verifies the
+> format reference revision belongs to the target file before metadata inheritance or any write in
+> `FileService.createNewFileDetailsInternal`; new formats inherit metadata from the selected reference
+> revision while new versions continue inheriting from `newestRevisionOf(fileInfo)`.
+> `FileController.createFileDetailsPage` validates `(fileDetailsId, version)` against the target file
+> and pre-fills the format form from `fileMetadataService.ofRevision(fileDetailsId, principalId)`.
+> `FormatMetadataInheritanceTest`.
 
 **What happens.** `file/domain/FileService.java:460-464,496-525,617-619` inherits metadata from
 the newest revision when no document is supplied, even for an additional format of an older
@@ -4146,6 +4187,12 @@ checking both report completeness indicators and uninterrupted downloads.
 
 ### 204. A purge or a restore of a folder takes its locks in the opposite order to a move — **S3** · **P1**
 
+> **Fixed** (2027-01-01, not released): Fixed together with issue 193. `TrashPurge.purge`,
+> `TrashPurge.purgeExpired`, and `TrashRestore.restore` (reading `TrashKind` first via
+> `TrashEntryRepository.findKindById` without locking) now acquire `FolderClassLock` before locking
+> `trash_entry`, matching `FolderService.move`'s lock order and eliminating AB-BA deadlocks.
+> `RetentionPurgeConcurrencyTest.purgeAndRestoreConcurrentWithFolderMoveNeverDeadlock`.
+
 **Found 2026-12-31 by reading, not reproduced.** The order is the class lock first
 ([arch.md](arch.md), "always the class lock"). `trash/TrashPurge.java:122,164` locks the bin entry and only then, for a
 folder, takes `FolderClassLock.shared()` (line 206, since the fix of issue 187); `trash/TrashRestore.java:126,321` locks the
@@ -4171,4 +4218,6 @@ that run.
 * **Fixed:** all P0 code issues **183**, **184**, **185**, **186**, **187**, **188** and P1 **195**, **196**, **197** (`V3.46__Widen_extension_and_content_type.sql`, regenerated `docs/schema.md`, and automated tests in `UploadVisibilityTest`, `GlobalGeneralLoggingTest`, `SearchLoggingTest`, `RetentionTest`, `S3PartsBodyTest`, `S3MultipartTest`, `FileLengthContractTest`, `NewFileDetailsRetryTest`, and `ProductionConfigContractTest`).
 * **Documentation corrected:** issue **189** (`docs/backup.md` updated for `FILEMANAGEMENT_S3_SECRET_ENCRYPTION_KEY` across all encrypted tables; operational backup quiescing and restore-drill tracking remain open).
 * **Usability improvement alongside this batch:** `description` on file creation (`POST /files`, `POST /api/v1/files`) and `fileDetailsDescription` on new versions/formats (`POST /files/file-info/{id}/file-details`) are now optional and normalize to empty string `""` (preserving `NOT NULL` columns and explicit description update validation).
-* **Remaining open from this review:** **189**, P1 **190–194** and **204**, and P2 **198–203** - each with its plan since 2026-12-31.
+**Progress on the pre-release code batch (2027-01-01, not released):**
+* **Fixed:** all Section B pre-release code issues **193**, **204**, **192**, **190** (and the code half of **189**), **191**, **194** (`V3.47__Storage_removal.sql`, regenerated `docs/schema.md`, and tests in `AdministratorConcurrencyTest`, `RetentionPurgeConcurrencyTest`, `BlobRemovalTest`, `UploadMoveConcurrencyTest`, `FormatMetadataInheritanceTest`, `SystemChecksTest`, `MonitoringTest`, `TrashPurgeBytesTest`), plus roadmap **13.27** (`S3Address` on the file page, `FileS3AddressPageTest`).
+* **Remaining open from this review:** operational steps for **189** (restore drill) and **11** (rotate old password), and post-release P2 **198–203**.

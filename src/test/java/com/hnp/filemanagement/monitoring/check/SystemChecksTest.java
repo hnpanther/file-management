@@ -149,8 +149,45 @@ class SystemChecksTest {
     }
 
     private CheckResult backup(String directory) {
+        return backup(directory, 0);
+    }
+
+    private CheckResult backup(String directory, Integer restoreMaxAgeDays) {
         return new BackupCheck(new MonitoringProperties(true, null, null, null, null, null, null, null, null, directory,
-                null, null, null), jalali, format, messages).look(NOW);
+                null, restoreMaxAgeDays, null, null), jalali, format, messages).look(NOW);
+    }
+
+    @Test
+    @DisplayName("backup: RESTORE-VERIFIED marker in completed sets is checked when restore-max-age-days > 0")
+    void backupRestoreVerified(@TempDir Path directory) throws IOException {
+        set(directory, "today", 2);
+        // No RESTORE-VERIFIED yet -> warning on part "restore".
+        CheckResult none = backup(directory.toString(), 35);
+        assertThat(none.problems()).extracting(Problem::part).containsExactly("restore");
+
+        // Marker inside an unfinished .partial set does not count.
+        Path partial = Files.createDirectory(directory.resolve("partial" + BackupCheck.UNFINISHED));
+        Files.writeString(partial.resolve(BackupCheck.COMPLETED), "");
+        Path partialMarker = partial.resolve(BackupCheck.RESTORE_VERIFIED);
+        Files.writeString(partialMarker, "ok");
+        Files.setLastModifiedTime(partialMarker, FileTime.from(NOW.minus(Duration.ofDays(1))));
+        assertThat(backup(directory.toString(), 35).problems()).extracting(Problem::part).containsExactly("restore");
+
+        // Old marker (> 35 days) -> warning on part "restore" with backup.restore.age.seconds measure.
+        Path marker = directory.resolve("today").resolve(BackupCheck.RESTORE_VERIFIED);
+        Files.writeString(marker, "verified");
+        Files.setLastModifiedTime(marker, FileTime.from(NOW.minus(Duration.ofDays(40))));
+        CheckResult stale = backup(directory.toString(), 35);
+        assertThat(stale.problems()).extracting(Problem::part).containsExactly("restore");
+        assertThat(stale.measures()).extracting(CheckResult.Measure::name)
+                .containsExactly("backup.age.seconds", "backup.restore.age.seconds");
+
+        // Fresh marker (10 days) -> OK, no problems.
+        Files.setLastModifiedTime(marker, FileTime.from(NOW.minus(Duration.ofDays(10))));
+        CheckResult fresh = backup(directory.toString(), 35);
+        assertThat(fresh.problems()).isEmpty();
+        assertThat(fresh.measures()).extracting(CheckResult.Measure::name)
+                .containsExactly("backup.age.seconds", "backup.restore.age.seconds");
     }
 
     private static void set(Path directory, String name, int hoursAgo) throws IOException {
@@ -193,12 +230,13 @@ class SystemChecksTest {
     @Test
     @DisplayName("settings out of range are brought into it, and the token is never printed")
     void settings() {
-        MonitoringProperties odd = new MonitoringProperties(null, " secret ", 500, 95, -1, -1, 0, 0, 0, null, 0, -5, 99999);
+        MonitoringProperties odd = new MonitoringProperties(null, " secret ", 500, 95, -1, -1, 0, 0, 0, null, 0, -3, -5, 99999);
         assertThat(odd.enabled()).isTrue();
         assertThat(odd.metricsToken()).isEqualTo("secret");
         assertThat(odd.diskWarnPercent()).isEqualTo(90);
         assertThat(odd.diskCriticalPercent()).isEqualTo(90);
         assertThat(odd.errorMinimum()).isEqualTo(1);
+        assertThat(odd.restoreMaxAgeDays()).isZero();
         assertThat(odd.remindHours()).isZero();
         assertThat(odd.toString()).doesNotContain("secret");
     }

@@ -371,8 +371,9 @@ mismatch. PostgreSQL only since release C (2.1.0): `V3.0__Baseline.sql` in
 * **Do not widen the `permitAll` list** in `SecurityConfig` without saying why in the commit message.
 * **ADMIN is changed by ADMIN.** Giving or taking the role, and any change to an account that holds
   it, is refused to anyone else, and the last enabled administrator stays
-  (`UserService.requireAdministratorFor` / `requireAnotherAdministrator`, issue 91). A new user
-  operation calls the first.
+  (`UserService.requireAdministratorFor` / `requireAnotherAdministrator`, issues 91, 192). A new user
+  operation calls the first, and any path that disables an account or takes ADMIN away calls
+  `RoleRepository.lockAdminRole()` before reading the account.
 * **A secret never reaches `toString`.** A record prints every component: one that carries a
   password, a token or a key overrides `toString` (`ApiKeyCreatedDTO`, `ShareLinkDTO`), and a Lombok
   class marks the field `@ToString.Exclude` (`UserDTO.password`). `SecretsInToStringTest`.

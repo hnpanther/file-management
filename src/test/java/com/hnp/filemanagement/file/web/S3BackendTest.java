@@ -76,6 +76,8 @@ class S3BackendTest extends DatabaseSupport {
     @Autowired
     private com.hnp.filemanagement.trash.TrashPurge trashPurge;
     @Autowired
+    private com.hnp.filemanagement.storage.BlobRemovalWorker blobRemovalWorker;
+    @Autowired
     private com.hnp.filemanagement.trash.TrashEntryRepository trashEntries;
     @Autowired
     private MockMvc mockMvc;
@@ -154,6 +156,7 @@ class S3BackendTest extends DatabaseSupport {
         int fileId = fileDetailsRepository.findById(revisionId).orElseThrow().getFileInfo().getId();
         com.hnp.filemanagement.trash.TrashEntry entry = trashEntries.findByFileInfoId(fileId).orElseThrow();
         trashPurge.purge(entry.getId(), entry.getDeletedBy());
+        blobRemovalWorker.processDue();
         assertThatThrownBy(() -> s3.headObject(request -> request.bucket(TestObjectStores.BUCKET)
                 .key(PREFIX + "/" + storageKey)))
                 .isInstanceOfAny(NoSuchKeyException.class, software.amazon.awssdk.services.s3.model.S3Exception.class);

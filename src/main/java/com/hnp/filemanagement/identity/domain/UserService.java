@@ -11,6 +11,7 @@ import com.hnp.filemanagement.shared.exception.DuplicateResourceException;
 import com.hnp.filemanagement.shared.exception.InvalidDataException;
 import com.hnp.filemanagement.shared.exception.ResourceNotFoundException;
 import com.hnp.filemanagement.identity.persistence.PermissionRepository;
+import com.hnp.filemanagement.identity.persistence.RoleRepository;
 import com.hnp.filemanagement.identity.persistence.UserRepository;
 import com.hnp.filemanagement.shared.util.SearchTerms;
 import org.springframework.context.ApplicationEventPublisher;
@@ -76,6 +77,7 @@ public class UserService {
 
     private final UserRepository userRepository;
     private final PermissionRepository permissionRepository;
+    private final RoleRepository roleRepository;
     private final RoleService roleService;
     private final BCryptPasswordEncoder bCryptPasswordEncoder;
     private final ActionHistoryService actionHistoryService;
@@ -91,6 +93,7 @@ public class UserService {
 
     public UserService(UserRepository userRepository,
                        PermissionRepository permissionRepository,
+                       RoleRepository roleRepository,
                        RoleService roleService,
                        BCryptPasswordEncoder bCryptPasswordEncoder,
                        ActionHistoryService actionHistoryService,
@@ -100,6 +103,7 @@ public class UserService {
                        PasswordPolicyService passwordPolicyService) {
         this.userRepository = userRepository;
         this.permissionRepository = permissionRepository;
+        this.roleRepository = roleRepository;
         this.roleService = roleService;
         this.bCryptPasswordEncoder = bCryptPasswordEncoder;
         this.actionHistoryService = actionHistoryService;
@@ -242,6 +246,10 @@ public class UserService {
             throw new InvalidDataException("role list can not be null");
         }
 
+        // Serialise concurrent admin role changes and disables before reading the user or counting
+        // remaining administrators (issue 192).
+        roleRepository.lockAdminRole();
+
         User user = getUserWithRoles(userId);
 
         List<Role> roles = roleService.getRoleByIds(roleIds);
@@ -337,6 +345,10 @@ public class UserService {
         if (enabled != 0 && enabled != 1) {
             throw new InvalidDataException("enabled is invalid, enabled=" + enabled);
         }
+
+        // Serialise concurrent admin role changes and disables before reading the user or counting
+        // remaining administrators (issue 192).
+        roleRepository.lockAdminRole();
 
         User user = getUser(userId);
         requireAdministratorFor(userId, principalId);

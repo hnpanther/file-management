@@ -374,6 +374,10 @@ public class FileController {
         model.addAttribute("currentRevision", page.currentRevision());
         model.addAttribute("revisionsPage", page.revisions());
         model.addAttribute("totalRevisions", page.revisions().totalElements());
+        // S3 bucket and key prefix beside external id (roadmap 13.27): shown under the same permission.
+        if (holds(userDetails, "VIEW_FILE_EXTERNAL_ID")) {
+            model.addAttribute("s3Location", page.s3Location());
+        }
         // The file's metadata is its newest revision's (roadmap 12.2) - always the current revision, whatever page is open.
         model.addAttribute("currentMetadata", page.currentRevision() == null ? null : page.currentRevision().getMetadata());
         Optional<MetadataForm> form = metadataForms.ofFilesIn(fileInfoDTO.getFolderId());
@@ -510,6 +514,15 @@ public class FileController {
         String message = "";
 
         FileInfoDTO fileInfoDTO = fileService.getFileInfoDtoWithFileDetails(fileInfoId, principalId);
+        if (type.equals("format")) {
+            boolean matches = fileDetailsId != null && version != null
+                    && fileInfoDTO.getFileDetailsDTOS().stream()
+                            .anyMatch(d -> fileDetailsId.equals(d.getId()) && version.equals(d.getVersion()));
+            if (!matches) {
+                throw new InvalidDataException("invalid fileDetailsId=" + fileDetailsId + " for fileInfoId="
+                        + fileInfoId + " and version=" + version);
+            }
+        }
         int lastVersion = fileInfoDTO.getLastVersion();
         int displayVersion = type.equals("version") ? lastVersion + 1 : version;
         FileUploadDTO fileUploadDTO = new FileUploadDTO();
@@ -519,11 +532,15 @@ public class FileController {
 
         fileUploadDTO.setType(type);
         fileUploadDTO.setFileDetailsId(fileDetailsId);
-        // With a form, the new version's document starts as the file's: the fields are shown, so they show what they hold.
+        // With a form, a new format starts from the selected revision's document and a new version
+        // starts from the file's newest revision (issue 194).
         Optional<MetadataForm> form = metadataForms.ofFilesIn(fileInfoDTO.getFolderId());
         model.addAttribute("metadataForm", form.orElse(null));
         if (form.isPresent()) {
-            fileUploadDTO.setMetadata(metadataView.json(fileMetadataService.ofFile(fileInfoId, principalId).tree()));
+            var tree = type.equals("format")
+                    ? fileMetadataService.ofRevision(fileDetailsId, principalId).tree()
+                    : fileMetadataService.ofFile(fileInfoId, principalId).tree();
+            fileUploadDTO.setMetadata(metadataView.json(tree));
         }
 
 

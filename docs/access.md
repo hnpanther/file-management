@@ -365,6 +365,11 @@ administrator, not an API key, not the nightly purge:
   changing a folder's class so; restoring from the bin so. Reading, downloading, new versions and renames are as before.
 * **What is in the bin already** is asked by where it was deleted from: a rule or a hold placed afterwards keeps it from
   being purged. It can be restored.
+* **Concurrent holds/rules and purges** (issues 193, 204): placing a legal hold (`LegalHolds.holdFolder` / `holdFile`) or
+  changing a retention rule (`RetentionRules`) holds `FolderClassLock` exclusively, while `TrashPurge`, `FileService.moveFile`,
+  and file/revision restores hold it shared (folder restores hold it exclusively) **before** locking `trash_entry` or `file_info`.
+  If the hold or rule commits first, the purge sees it and is refused; if the purge commits first, the hold stands on the
+  folder, the entry is gone, and the audit/file history records `FILE_PURGED` before the hold.
 * **With no rule and no hold nothing changes.** Every step is in the action history.
 
 ## Webhooks: names sent out, whoever may read the folder

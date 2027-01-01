@@ -17,6 +17,7 @@ import com.hnp.filemanagement.folder.domain.Bin;
 import com.hnp.filemanagement.folder.domain.Folder;
 import com.hnp.filemanagement.folder.domain.FolderAccess;
 import com.hnp.filemanagement.folder.domain.FolderAccessService;
+import com.hnp.filemanagement.folder.domain.FolderClassLock;
 import com.hnp.filemanagement.folder.domain.FolderQuotaService;
 import com.hnp.filemanagement.folder.domain.FolderService;
 import com.hnp.filemanagement.folder.domain.TagMirrorService;
@@ -74,6 +75,7 @@ public class TrashRestore {
     private final FileDetailsRepository fileDetailsRepository;
     private final UserRepository userRepository;
     private final FolderAccessService folderAccessService;
+    private final FolderClassLock folderClassLock;
     private final FolderQuotaService folderQuotaService;
     private final FolderService folderService;
     private final TagMirrorService tagMirrorService;
@@ -88,9 +90,10 @@ public class TrashRestore {
     public TrashRestore(TrashEntryRepository entries, FolderRepository folderRepository,
                         FileInfoRepository fileInfoRepository, FileDetailsRepository fileDetailsRepository,
                         UserRepository userRepository, FolderAccessService folderAccessService,
-                        FolderQuotaService folderQuotaService, FolderService folderService,
-                        TagMirrorService tagMirrorService, FileHistoryService fileHistoryService,
-                        ActionHistoryService actionHistoryService, ContentQueue contentQueue, Trash trash,
+                        FolderClassLock folderClassLock, FolderQuotaService folderQuotaService,
+                        FolderService folderService, TagMirrorService tagMirrorService,
+                        FileHistoryService fileHistoryService, ActionHistoryService actionHistoryService,
+                        ContentQueue contentQueue, Trash trash,
                         RetentionProtection retention, FileNameLock fileNameLock,
                         FileLockService fileLockService) {
         this.fileLockService = fileLockService;
@@ -102,6 +105,7 @@ public class TrashRestore {
         this.fileDetailsRepository = fileDetailsRepository;
         this.userRepository = userRepository;
         this.folderAccessService = folderAccessService;
+        this.folderClassLock = folderClassLock;
         this.folderQuotaService = folderQuotaService;
         this.folderService = folderService;
         this.tagMirrorService = tagMirrorService;
@@ -123,6 +127,16 @@ public class TrashRestore {
      */
     @Transactional
     public Restored restore(int entryId, Integer folderId, String name, int principalId) {
+        // Take FolderClassLock BEFORE locking trash_entry so concurrent folder moves (which take
+        // FolderClassLock.exclusive() before followOrigins() updates trash_entry) never invert
+        // lock order (issue 204), and concurrent retention/hold changes serialise cleanly (issue 193).
+        TrashKind kind = entries.findKindById(entryId)
+                .orElseThrow(() -> new ResourceNotFoundException("recycle bin entry not found, id=" + entryId));
+        if (kind == TrashKind.FOLDER) {
+            folderClassLock.exclusive();
+        } else {
+            folderClassLock.shared();
+        }
         TrashEntry entry = entries.findForUpdate(entryId)
                 .orElseThrow(() -> new ResourceNotFoundException("recycle bin entry not found, id=" + entryId));
         FolderAccess access = folderAccessService.accessFor(principalId);

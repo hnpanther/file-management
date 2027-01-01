@@ -17,6 +17,13 @@ import java.util.Optional;
 public interface TrashEntryRepository extends JpaRepository<TrashEntry, Integer> {
 
     /**
+     * One entry's kind, read without taking a row lock so callers can acquire {@code FolderClassLock} in the
+     * right mode before locking the {@code trash_entry} row (issues 193, 204).
+     */
+    @Query("SELECT e.kind FROM TrashEntry e WHERE e.id = :id")
+    Optional<TrashKind> findKindById(@Param("id") int id);
+
+    /**
      * One entry, its row locked for the rest of the transaction: a restore and a purge of it, or two of either, are
      * one after the other, and the second finds it gone.
      */

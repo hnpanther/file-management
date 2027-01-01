@@ -67,7 +67,7 @@ class S3ConcurrencyTest {
                 "concurrency-" + UUID.randomUUID(), null, null, null);
         return new FileManagementProperties("./target/unused", null, null, null, null, null,
                 new FileManagementProperties.Storage(FileManagementProperties.Storage.Backend.S3, s3,
-                        null, null, null, null, null, null),
+                        null, null, null, null, null, null, null, null),
                 null, null, null, null, null);
     }
 }

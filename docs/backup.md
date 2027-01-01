@@ -511,11 +511,13 @@ SELECT count(*) AS revisions, coalesce(sum(file_size), 0) AS total_bytes FROM fi
 SELECT id, storage_key, file_size, checksum_sha256 FROM file_details ORDER BY id DESC LIMIT 10;
 ```
 
-Confirm that sampled `storage_key` files exist under the restored storage root (or S3 prefix) and match `file_size` and `checksum_sha256`. Start one application instance against the restored database and files:
+Confirm that sampled `storage_key` files exist under the restored storage root (or S3 prefix) and match `file_size` and `checksum_sha256`. Start one isolated drill instance with outbound/mutating jobs disabled (`FILEMANAGEMENT_WEBHOOKS_ENABLED=false`, `FILEMANAGEMENT_TRASH_RETENTION_DAYS=0`, `FILEMANAGEMENT_STORAGE_SWEEP_ENABLED=false`, `FILEMANAGEMENT_STORAGE_REMOVAL_ENABLED=false`, and outbound network closed to webhook/AD/OTP receivers):
 
 1. Check `GET /actuator/health/readiness` returns `{"status":"UP"}`.
-2. Sign in, download an existing file, and upload a test file.
-3. Inspect the startup logs for any Flyway, storage, or encryption-key errors.
+2. Run a full SHA-256 storage integrity scan (`/reports/integrity`): every revision must end with zero missing and zero mismatched objects (and note any legacy revisions without a checksum).
+3. Sign in, download an existing file, and upload a test file.
+4. Inspect the startup logs for any Flyway, storage, or encryption-key errors.
+5. Once the drill passes, touch an empty `RESTORE-VERIFIED` file inside the verified backup set's directory on `DEST` so `BackupCheck` records the drill timestamp ([monitoring.md](monitoring.md#the-backup)).
 
 ### Step 5 — Switch back to production
 
@@ -528,11 +530,12 @@ Confirm that sampled `storage_key` files exist under the restored storage root (
 
 ## 8. Retention and drills
 
+- **Live-backup consistency window & erased-bytes lifetime (issues 189, 190):** `TrashPurge` enqueues purged bytes into `storage_removal` with a default delay of `FILEMANAGEMENT_STORAGE_REMOVE_AFTER_HOURS=24` hours before `BlobRemovalWorker` deletes them. As long as file capture finishes within `remove-after-hours` of the database dump, every object referenced in the dump still exists during capture (always keep the order: database dump first, files second). Note that erased bytes therefore remain in storage for `remove-after-hours` (plus any S3 bucket non-current version lifecycle, e.g. 30 days, and retained backup sets).
 - **Local retention:** keep at least 7 daily completed sets on the backup disk. Prune only directories that contain a valid `SHA256SUMS` file (never prune `.partial` directories blindly, and never prune if the latest backup or off-host upload failed).
 - **Remote S3 retention:** expire old `SET-ID.tar` and `SET-ID.tar.sha256` pairs together, or manage retention with bucket lifecycle rules and Object Lock.
-- **Monthly restore drills:** run [§7](#restore) into an empty drill target at least once a month and before every major upgrade. A backup that has never been restored is unverified.
+- **Monthly restore drills:** run [§7](#restore) into an empty drill target at least once a month and before every major upgrade, then write an empty `RESTORE-VERIFIED` marker in that completed set's directory. A backup that has never been restored is unverified.
 
-- **Be told when one is missed:** set `FILEMANAGEMENT_MONITORING_BACKUP_DIRECTORY` to `DEST`, and the application tells its administrators when the newest completed set is older than 26 hours ([monitoring.md](monitoring.md#the-backup)). Its account needs to read `DEST`, never to write there.
+- **Be told when a backup or restore drill is missed:** set `FILEMANAGEMENT_MONITORING_BACKUP_DIRECTORY` to `DEST`. The application alerts when the newest completed set (`SHA256SUMS`) is older than `FILEMANAGEMENT_MONITORING_BACKUP_MAX_AGE_HOURS` (26h) or when the newest `RESTORE-VERIFIED` marker in a completed set is missing or older than `FILEMANAGEMENT_MONITORING_RESTORE_MAX_AGE_DAYS` (35 days; `0` disables) ([monitoring.md](monitoring.md#the-backup)). Its account needs to read `DEST`, never to write there.
 
 <a id="debug"></a>
 

@@ -63,6 +63,9 @@ public interface FileDetailsRepository extends JpaRepository<FileDetails, Intege
             """)
     Optional<FileDetails> findByIdWithFileInfo(@Param("id") int id);
 
+    /** One revision verified to belong to the named file (issue 194). */
+    Optional<FileDetails> findByIdAndFileInfoId(int id, int fileInfoId);
+
     /** The public file list with no search: only active versions of active files. */
     @Query(value = """
             SELECT fd FROM FileDetails fd

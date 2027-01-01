@@ -3837,6 +3837,23 @@ For full end-user instructions (Windows Explorer, Microsoft Office, macOS, Linux
 | `permission denied for database` / `database ... does not exist` | The database name in the URL; or `REVOKE CONNECT ... FROM PUBLIC` run on a database the account does not own |
 | `this database's LC_CTYPE (...) folds ASCII only` | The first migration refusing a database created with the `C` locale. Recreate it as [Creating the database and its account](#creating-the-database-and-its-account) says |
 
+### Emergency recovery: restoring an administrator account
+
+The application serialises role changes and account disables on the fixed `ADMIN` role row so normal operation can never remove the last enabled administrator (issue 192). If an installation is ever left without an enabled administrator due to direct database edits or a broken import, restore one directly in PostgreSQL (replace `'Admin'` with the target account's `username`):
+
+```sql
+UPDATE app_user
+SET enabled = 1
+WHERE upper(username) = upper('Admin');
+
+INSERT INTO user_role (user_id, role_id)
+SELECT u.id, r.id
+FROM app_user u, role r
+WHERE upper(u.username) = upper('Admin')
+  AND upper(r.role_name) = 'ADMIN'
+ON CONFLICT DO NOTHING;
+```
+
 ---
 
 ## Related

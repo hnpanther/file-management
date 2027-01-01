@@ -1,5 +1,6 @@
 package com.hnp.filemanagement.webhook;
 
+import com.hnp.filemanagement.folder.domain.S3Address;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -36,7 +37,7 @@ final class WebhookPayloads {
     record Location(String bucket, String keyPrefix, int folderId, String folderTitle) {
 
         String keyOf(String fileName, String extension) {
-            return keyPrefix + fileName + "." + extension;
+            return S3Address.objectKey(keyPrefix, fileName, extension);
         }
     }
 
