@@ -52,44 +52,65 @@ public class GeneralSettingsController {
     @PostMapping
     public String saveGeneralSettings(@AuthenticationPrincipal UserDetailsImpl userDetails,
                                       @RequestParam(value = "publicFilesAnonymous", required = false) String publicFilesAnonymous,
-                                      @RequestParam(value = "imsRootFolderId", required = false) Integer imsRootFolderId,
+                                      @RequestParam(value = "docControlRootFolderId", required = false) Integer docControlRootFolderId,
+                                      @RequestParam(value = "wordTemplateRootFolderId", required = false) Integer wordTemplateRootFolderId,
                                       Model model) {
 
         int principalId = userDetails.getId();
         boolean anonymous = publicFilesAnonymous != null;
         globalGeneralLogging.detail("save general settings, publicFilesAnonymous=" + anonymous
-                + ", imsRootFolderId=" + imsRootFolderId);
+                + ", docControlRootFolderId=" + docControlRootFolderId
+                + ", wordTemplateRootFolderId=" + wordTemplateRootFolderId);
 
         try {
             appSettingService.setPublicFilesAnonymous(anonymous, principalId);
-            appSettingService.setImsRootFolderId(imsRootFolderId, principalId);
+            appSettingService.setDocControlRootFolderId(docControlRootFolderId, principalId);
+            appSettingService.setWordTemplateRootFolderId(wordTemplateRootFolderId, principalId);
             fill(model, true, true, messages.get("form.saved"));
         } catch (RuntimeException e) {
-            fill(model, true, false, e.getMessage());
+            fill(model, true, false, messages.error(e));
         }
         return VIEW;
     }
 
     //SAVE_GENERAL_SETTINGS
     @PreAuthorize("hasAuthority('SAVE_GENERAL_SETTINGS') || hasAuthority('ADMIN')")
-    @PostMapping("/ims-folder/create")
-    public String createImsRootFolder(@AuthenticationPrincipal UserDetailsImpl userDetails,
-                                      @RequestParam(value = "folderName", defaultValue = "IMS") String folderName,
-                                      Model model) {
+    @PostMapping("/doc-control-folder/create")
+    public String createDocControlRootFolder(@AuthenticationPrincipal UserDetailsImpl userDetails,
+                                             @RequestParam(value = "folderName", defaultValue = "DocumentControl") String folderName,
+                                             Model model) {
         int principalId = userDetails.getId();
-        globalGeneralLogging.detail("create dedicated IMS root folder name=" + folderName);
+        globalGeneralLogging.detail("create dedicated Document Control root folder name=" + folderName);
         try {
-            appSettingService.createAndSelectImsRootFolder(folderName, principalId);
-            fill(model, true, true, messages.get("generalSettings.imsFolder.created"));
+            appSettingService.createAndSelectDocControlRootFolder(folderName, principalId);
+            fill(model, true, true, messages.get("generalSettings.docControlFolder.created"));
         } catch (RuntimeException e) {
-            fill(model, true, false, e.getMessage());
+            fill(model, true, false, messages.error(e));
+        }
+        return VIEW;
+    }
+
+    //SAVE_GENERAL_SETTINGS
+    @PreAuthorize("hasAuthority('SAVE_GENERAL_SETTINGS') || hasAuthority('ADMIN')")
+    @PostMapping("/word-template-folder/create")
+    public String createWordTemplateRootFolder(@AuthenticationPrincipal UserDetailsImpl userDetails,
+                                               @RequestParam(value = "folderName", defaultValue = "WordTemplates") String folderName,
+                                               Model model) {
+        int principalId = userDetails.getId();
+        globalGeneralLogging.detail("create dedicated Word Templates root folder name=" + folderName);
+        try {
+            appSettingService.createAndSelectWordTemplateRootFolder(folderName, principalId);
+            fill(model, true, true, messages.get("generalSettings.wordTemplateFolder.created"));
+        } catch (RuntimeException e) {
+            fill(model, true, false, messages.error(e));
         }
         return VIEW;
     }
 
     private void fill(Model model, boolean showMessage, boolean valid, String message) {
         model.addAttribute("publicFilesAnonymous", appSettingService.isPublicFilesAnonymous());
-        model.addAttribute("imsRootFolderId", appSettingService.getImsRootFolderId().orElse(null));
+        model.addAttribute("docControlRootFolderId", appSettingService.getDocControlRootFolderId().orElse(null));
+        model.addAttribute("wordTemplateRootFolderId", appSettingService.getWordTemplateRootFolderId().orElse(null));
         model.addAttribute("rootFolders", appSettingService.listRootCandidateFolders());
         model.addAttribute("showMessage", showMessage);
         model.addAttribute("valid", valid);

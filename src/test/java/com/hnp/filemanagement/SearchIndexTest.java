@@ -166,7 +166,7 @@ class SearchIndexTest extends DatabaseSupport {
     @DisplayName("the indexes are on the expression the queries compare, and the extension is installed")
     void theIndexesExist() {
         List<String> definitions = jdbcTemplate.queryForList(
-                "SELECT indexdef FROM pg_indexes WHERE schemaname = 'public' AND indexname LIKE '%\\_trgm' AND tablename NOT IN ('file_history', 'content_lexicon') AND tablename NOT LIKE 'ims\\_%'",
+                "SELECT indexdef FROM pg_indexes WHERE schemaname = 'public' AND indexname LIKE '%\\_trgm' AND tablename NOT IN ('file_history', 'content_lexicon', 'controlled_document')",
                 String.class);
 
         // Six of files and folders, and the recycle bin's (2.18.0).
@@ -176,9 +176,9 @@ class SearchIndexTest extends DatabaseSupport {
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT indexdef FROM pg_indexes WHERE indexname = 'ix_file_history_search_name_trgm'", String.class))
                 .contains("USING gin (search_name gin_trgm_ops)");
-        // So does the IMS register, code and title in one key (V3.34, the only list left since V3.39); ImsPagesTest asserts that a search uses it.
+        // So does the Document Control register, code and title in one key (V3.34, renamed in V3.48); DocControlPagesTest asserts that a search uses it.
         assertThat(jdbcTemplate.queryForList(
-                "SELECT indexdef FROM pg_indexes WHERE indexname LIKE 'ix\\_ims\\_%\\_search\\_key\\_trgm'", String.class))
+                "SELECT indexdef FROM pg_indexes WHERE indexname = 'ix_cd_search_key_trgm'", String.class))
                 .hasSize(1).allSatisfy(definition -> assertThat(definition).contains("USING gin (search_key gin_trgm_ops)"));
         // And the words of the archive, each a word already (V3.36), for "did you mean".
         assertThat(jdbcTemplate.queryForObject(

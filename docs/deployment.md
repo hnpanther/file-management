@@ -1029,7 +1029,7 @@ still switch a key off or revoke it. If somebody who is not an administrator mak
 **A permission taken from a role signs its holders out** (issue 155), once, as taking the role from a person already did. Not when one is added.
 
 **IMS confidentiality** (issue 153): an approver, coordinator or publisher without the clearance no longer opens or decides a confidential document. **If reviews
-are in progress, run the query in [ims.md](ims.md#3-access-control--organizational-unit-visibility) before the upgrade** and give each person it lists the
+are in progress, run the clearance audit query before the upgrade ([document-control.md](document-control.md)) and give each person it lists the
 clearance, or replace them.
 
 **A folder as one ZIP** - on the explorer for whoever downloads files, and on [API v1](api-v1.md#a-folder-as-one-zip). Nothing to set. Its bounds are 2 GB, 5,000
@@ -3859,7 +3859,7 @@ ON CONFLICT DO NOTHING;
 ## Related
 
 - [arch.md](arch.md) — how the application is built, and what the configuration keys do
-- [ims.md](ims.md) — Integrated Management System (IMS) module, Apache POI Word templates, workflows, and configuration
+- [document-control.md](document-control.md) — Document Control («کنترل و گردش اسناد»), configurable document types, standalone Word (`.docx`) templates, workflows, and configuration
 - [monitoring.md](monitoring.md) — what the application watches about itself, its alerts, and its metrics for Prometheus
 - [webdav.md](webdav.md) — WebDAV network-drive end-user, Windows GPO, and reverse-proxy guide
 - [issues.md](issues.md) — known defects, including [45](issues.md) (`base-dir` concatenation)

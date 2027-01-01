@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl" xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+    <th:block th:replace="~{fragments.html :: head-assets}"></th:block>
+    <title th:text="#{nav.docControl.dashboard}"></title>
+</head>
+<body>
+<div th:replace="~{navbar.html :: navbar}"></div>
+<main class="container-fluid app-content workspace-page">
+    <header class="dc-header">
+        <div>
+            <h1 th:text="#{nav.docControl.dashboard}"></h1>
+            <p>[[#{docControl.ui.dashboard.hint}]]</p>
+        </div>
+        <div class="dc-actions">
+            <a sec:authorize="hasAuthority('DOC_CONTROL_DOCUMENT_MANAGE') || hasAuthority('DOC_CONTROL_SUBMIT_DRAFT') || hasAuthority('ADMIN')"
+               th:href="@{/document-control/documents(open='new')}" class="btn btn-outline-secondary btn-sm">
+                <i class="bi bi-plus-lg" aria-hidden="true"></i>[[#{docControl.ui.document.new}]]</a>
+        </div>
+    </header>
+    <th:block th:replace="~{document-control/parts.html :: flash}"></th:block>
+
+    <div class="mb-5 grid grid-cols-2 gap-3 xl:grid-cols-4">
+        <a sec:authorize="hasAuthority('DOC_CONTROL_DOCUMENT_PAGE') || hasAuthority('ADMIN')"
+           th:href="@{/document-control/documents(status='ACTIVE')}" class="dc-stat">
+            <i class="bi bi-file-earmark-check" aria-hidden="true"></i>
+            <div><strong th:text="${documents.active()}"></strong><span>[[#{docControl.ui.dashboard.active}]]</span></div>
+        </a>
+        <a sec:authorize="hasAuthority('DOC_CONTROL_DOCUMENT_PAGE') || hasAuthority('ADMIN')"
+           th:href="@{/document-control/documents(status='DRAFT')}" class="dc-stat">
+            <i class="bi bi-pencil-square" aria-hidden="true"></i>
+            <div><strong th:text="${documents.draft()}"></strong><span>[[#{docControl.ui.dashboard.draft}]]</span></div>
+        </a>
+        <a sec:authorize="hasAuthority('DOC_CONTROL_INBOX_PAGE') || hasAuthority('ADMIN')" th:href="@{/document-control/inbox}" class="dc-stat">
+            <i class="bi bi-inbox" aria-hidden="true"></i>
+            <div><strong th:text="${approvals.size() + documentTasks.size()}"></strong><span>[[#{docControl.ui.dashboard.waiting}]]</span></div>
+        </a>
+        <a sec:authorize="hasAuthority('DOC_CONTROL_APPROVED_DOCS_PAGE') || hasAuthority('DOC_CONTROL_DOCUMENT_PAGE') || hasAuthority('ADMIN')" th:href="@{/document-control/approved-documents}" class="dc-stat">
+            <i class="bi bi-patch-check" aria-hidden="true"></i>
+            <div><strong class="!text-base">[[#{nav.docControl.approvedDocuments}]]</strong><span>[[#{docControl.ui.dashboard.approved}]]</span></div>
+        </a>
+    </div>
+
+    <section class="card">
+        <div class="card-body">
+            <div class="dc-section-head">
+                <h2>[[#{docControl.ui.dashboard.mine}]]</h2>
+                <a sec:authorize="hasAuthority('DOC_CONTROL_INBOX_PAGE') || hasAuthority('ADMIN')" th:href="@{/document-control/inbox}" class="btn btn-sm btn-primary">[[#{docControl.ui.dashboard.inbox}]]</a>
+            </div>
+            <th:block th:if="${#lists.isEmpty(approvals) and #lists.isEmpty(documentTasks)}"><div th:replace="~{document-control/parts.html :: empty('bi-check2-circle', #{docControl.ui.dashboard.nothing})}"></div></th:block>
+            <ul th:unless="${#lists.isEmpty(approvals) and #lists.isEmpty(documentTasks)}" class="dc-rows">
+                <li th:each="a : ${approvals}" class="flex items-center justify-between gap-3">
+                    <div class="min-w-0">
+                        <a th:href="@{/document-control/documents/{id}(id=${a.documentExternalId()})}" class="block font-medium text-ink-900 hover:text-brand-700" th:text="${a.documentTitle()}"></a>
+                        <span class="dc-code" th:text="${a.documentCode() + ' · ' + a.revisionLabel()}"></span>
+                    </div>
+                    <span class="badge badge-progress">[[#{docControl.ui.inbox.approvals}]]</span>
+                </li>
+                <li th:each="t : ${documentTasks}" class="flex items-center justify-between gap-3">
+                    <div class="min-w-0">
+                        <a th:href="@{/document-control/documents/{id}(id=${t.documentExternalId()})}" class="block font-medium text-ink-900 hover:text-brand-700" th:text="${t.documentTitle()}"></a>
+                        <span class="dc-code" th:text="${t.documentCode()}"></span>
+                    </div>
+                    <span class="text-sm text-ink-600" th:text="${t.title()}"></span>
+                </li>
+            </ul>
+        </div>
+    </section>
+</main>
+<th:block th:replace="~{fragments.html :: scripts}"></th:block>
+</body>
+</html>

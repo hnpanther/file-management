@@ -25,13 +25,15 @@ public interface FolderRepository extends JpaRepository<Folder, Integer> {
 
     interface ExplorerFolder {
         Folder getFolder();
-        String getImsRootId();
+        String getDocControlRootId();
+        String getWordTemplateRootId();
     }
 
-    /** Fetch the write restriction with the level, without a settings lookup per page or child. */
+    /** Fetch the write restrictions with the level, without a settings lookup per page or child. */
     @Query("""
-            SELECT f AS folder, setting.value AS imsRootId FROM Folder f
-            LEFT JOIN AppSetting setting ON setting.key = 'ims.root-folder-id'
+            SELECT f AS folder, dc.value AS docControlRootId, wt.value AS wordTemplateRootId FROM Folder f
+            LEFT JOIN AppSetting dc ON dc.key = 'document-control.root-folder-id'
+            LEFT JOIN AppSetting wt ON wt.key = 'word-template.root-folder-id'
             WHERE f.id = :id
             """)
     Optional<ExplorerFolder> findExplorerFolder(@Param("id") int id);

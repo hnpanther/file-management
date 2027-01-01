@@ -32,8 +32,11 @@ public class AppSettingService {
     /** Whether {@code /files/public-files} and {@code /files/public-download} answer without a sign-in. */
     public static final String PUBLIC_FILES_ANONYMOUS = "public-files.anonymous";
 
-    /** Optional top-level folder under {@code Home} dedicated to the IMS module (reports, controlled docs, forms). */
-    public static final String IMS_ROOT_FOLDER_ID = "ims.root-folder-id";
+    /** Optional top-level folder under {@code Home} dedicated to Document Control (controlled docs & revisions). */
+    public static final String DOC_CONTROL_ROOT_FOLDER_ID = "document-control.root-folder-id";
+
+    /** Optional top-level folder under {@code Home} dedicated to raw Word ({@code .docx}) template files (roadmap 8.27). */
+    public static final String WORD_TEMPLATE_ROOT_FOLDER_ID = "word-template.root-folder-id";
 
     public record RootFolderOption(int id, String name, String displayName) {}
 
@@ -65,9 +68,18 @@ public class AppSettingService {
         saveSetting(PUBLIC_FILES_ANONYMOUS, Boolean.toString(anonymous), principalId);
     }
 
-    /** Returns the configured top-level IMS folder id if set and still active outside the recycle bin. */
-    public Optional<Integer> getImsRootFolderId() {
-        return appSettingRepository.findByKey(IMS_ROOT_FOLDER_ID)
+    /** Returns the configured top-level Document Control folder id if set and still active outside the recycle bin. */
+    public Optional<Integer> getDocControlRootFolderId() {
+        return getDedicatedRootFolderId(DOC_CONTROL_ROOT_FOLDER_ID);
+    }
+
+    /** Returns the configured top-level Word Templates folder id if set and still active outside the recycle bin. */
+    public Optional<Integer> getWordTemplateRootFolderId() {
+        return getDedicatedRootFolderId(WORD_TEMPLATE_ROOT_FOLDER_ID);
+    }
+
+    private Optional<Integer> getDedicatedRootFolderId(String settingKey) {
+        return appSettingRepository.findByKey(settingKey)
                 .map(AppSetting::getValue)
                 .filter(v -> v != null && !v.isBlank())
                 .flatMap(v -> {
@@ -83,7 +95,7 @@ public class AppSettingService {
                 });
     }
 
-    /** Lists all top-level (depth 1) regular folders directly under Home eligible as the IMS root folder. */
+    /** Lists all top-level (depth 1) regular folders directly under Home eligible as a dedicated module root folder. */
     public List<RootFolderOption> listRootCandidateFolders() {
         Folder root = folderService.root();
         return folderRepository.findByParentIdOrderByNameAsc(root.getId()).stream()
@@ -94,34 +106,70 @@ public class AppSettingService {
                 .toList();
     }
 
-    /** Assigns (or clears when {@code folderId == null}) the dedicated top-level IMS folder under Home. */
+    /** Assigns (or clears when {@code folderId == null}) the dedicated top-level Document Control folder under Home. */
     @Transactional
-    public void setImsRootFolderId(Integer folderId, int principalId) {
+    public void setDocControlRootFolderId(Integer folderId, int principalId) {
         if (folderId != null) {
-            Folder folder = folderRepository.findById(folderId)
-                    .orElseThrow(() -> new InvalidDataException("folder not found: id=" + folderId));
-            Folder root = folderService.root();
-            boolean isTopLevelRegular = folder.getKind() == FolderKind.FOLDER
-                    && folder.getParent() != null && folder.getParent().getId().equals(root.getId())
-                    && folder.getPath() != null && !folder.getPath().startsWith("/0/");
-            if (!isTopLevelRegular) {
-                throw new InvalidDataException("IMS root folder must be a regular top-level folder directly under Home");
+            requireTopLevelRegularFolder(folderId, "Document Control");
+            if (getWordTemplateRootFolderId().filter(folderId::equals).isPresent()) {
+                throw new InvalidDataException(
+                        "Document Control and Word Templates root folders must be different",
+                        "generalSettings.rootFolder.conflict");
             }
         }
-        saveSetting(IMS_ROOT_FOLDER_ID, folderId == null ? "" : String.valueOf(folderId), principalId);
+        saveSetting(DOC_CONTROL_ROOT_FOLDER_ID, folderId == null ? "" : String.valueOf(folderId), principalId);
     }
 
-    /** Creates a new top-level folder under Home and sets it as the dedicated IMS root folder. */
+    /** Assigns (or clears when {@code folderId == null}) the dedicated top-level Word Templates folder under Home. */
     @Transactional
-    public int createAndSelectImsRootFolder(String folderName, int principalId) {
-        String name = (folderName == null || folderName.isBlank()) ? "IMS" : folderName.trim();
+    public void setWordTemplateRootFolderId(Integer folderId, int principalId) {
+        if (folderId != null) {
+            requireTopLevelRegularFolder(folderId, "Word Templates");
+            if (getDocControlRootFolderId().filter(folderId::equals).isPresent()) {
+                throw new InvalidDataException(
+                        "Word Templates and Document Control root folders must be different",
+                        "generalSettings.rootFolder.conflict");
+            }
+        }
+        saveSetting(WORD_TEMPLATE_ROOT_FOLDER_ID, folderId == null ? "" : String.valueOf(folderId), principalId);
+    }
+
+    /** Creates a new top-level folder under Home and sets it as the dedicated Document Control root folder. */
+    @Transactional
+    public int createAndSelectDocControlRootFolder(String folderName, int principalId) {
+        String name = (folderName == null || folderName.isBlank()) ? "DocumentControl" : folderName.trim();
+        int folderId = ensureTopLevelRegularFolder(name, principalId);
+        setDocControlRootFolderId(folderId, principalId);
+        return folderId;
+    }
+
+    /** Creates a new top-level folder under Home and sets it as the dedicated Word Templates root folder. */
+    @Transactional
+    public int createAndSelectWordTemplateRootFolder(String folderName, int principalId) {
+        String name = (folderName == null || folderName.isBlank()) ? "WordTemplates" : folderName.trim();
+        int folderId = ensureTopLevelRegularFolder(name, principalId);
+        setWordTemplateRootFolderId(folderId, principalId);
+        return folderId;
+    }
+
+    private void requireTopLevelRegularFolder(int folderId, String label) {
+        Folder folder = folderRepository.findById(folderId)
+                .orElseThrow(() -> new InvalidDataException("folder not found: id=" + folderId));
         Folder root = folderService.root();
-        int folderId = folderRepository.findByParentIdAndNameIgnoreCase(root.getId(), name)
+        boolean isTopLevelRegular = folder.getKind() == FolderKind.FOLDER
+                && folder.getParent() != null && folder.getParent().getId().equals(root.getId())
+                && folder.getPath() != null && !folder.getPath().startsWith("/0/");
+        if (!isTopLevelRegular) {
+            throw new InvalidDataException(label + " root folder must be a regular top-level folder directly under Home");
+        }
+    }
+
+    private int ensureTopLevelRegularFolder(String name, int principalId) {
+        Folder root = folderService.root();
+        return folderRepository.findByParentIdAndNameIgnoreCase(root.getId(), name)
                 .filter(f -> f.getKind() == FolderKind.FOLDER)
                 .map(Folder::getId)
                 .orElseGet(() -> folderService.create(root.getId(), name, name, null, name, principalId).id());
-        setImsRootFolderId(folderId, principalId);
-        return folderId;
     }
 
     private void saveSetting(String key, String value, int principalId) {

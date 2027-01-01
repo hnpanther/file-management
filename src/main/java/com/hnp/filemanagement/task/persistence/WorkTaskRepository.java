@@ -37,7 +37,7 @@ public interface WorkTaskRepository extends JpaRepository<WorkTask, Integer> {
 
     @Query("""
             select t from WorkTask t where t.assigneeUserId = :userId
-              and t.subjectType = 'CONTROLLED_DOCUMENT' and t.kind in ('DOCUMENT_IMS_CHECK','DOCUMENT_FINALIZE')
+              and t.subjectType = 'CONTROLLED_DOCUMENT' and t.kind in ('DOCUMENT_CONTROL_CHECK','DOCUMENT_FINALIZE')
               and t.status = com.hnp.filemanagement.task.domain.WorkTaskStatus.OPEN
             """)
     List<WorkTask> openDocumentPools(int userId);

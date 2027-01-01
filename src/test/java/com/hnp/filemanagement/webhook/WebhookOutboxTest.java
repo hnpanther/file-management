@@ -385,7 +385,7 @@ class WebhookOutboxTest extends DatabaseSupport {
         assertThat(deliveriesOf(sub)).hasSize(4);
     }
 
-    @Autowired private com.hnp.filemanagement.ims.core.domain.OrgUnitService units;
+    @Autowired private com.hnp.filemanagement.doccontrol.core.domain.OrgUnitService units;
 
     @Test
     @DisplayName("Events use the acting user's current role and unit and an inclusive per-format size")

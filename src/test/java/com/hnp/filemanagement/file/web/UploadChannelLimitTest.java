@@ -1,6 +1,6 @@
 package com.hnp.filemanagement.file.web;
 
-import com.hnp.filemanagement.ims.port.ImsContent;
+import com.hnp.filemanagement.doccontrol.port.DocControlContent;
 import com.hnp.filemanagement.file.domain.UploadChannel;
 import com.hnp.filemanagement.file.domain.UploadChannelLimit;
 import com.hnp.filemanagement.file.domain.UploadPolicyService;
@@ -18,7 +18,7 @@ import com.hnp.filemanagement.identity.domain.User;
 import com.hnp.filemanagement.identity.persistence.RoleRepository;
 import com.hnp.filemanagement.identity.persistence.UserRepository;
 import com.hnp.filemanagement.identity.security.UserDetailsImpl;
-import com.hnp.filemanagement.ims.port.ImsDocumentPort;
+import com.hnp.filemanagement.doccontrol.port.DocControlDocumentPort;
 import com.hnp.filemanagement.s3api.S3Controller;
 import com.hnp.filemanagement.settings.domain.AppSettingService;
 import com.hnp.filemanagement.support.DatabaseSupport;
@@ -114,7 +114,7 @@ class UploadChannelLimitTest extends DatabaseSupport {
     @Autowired
     private AppSettingService settings;
     @Autowired
-    private ImsDocumentPort imsDocuments;
+    private DocControlDocumentPort imsDocuments;
     @Autowired
     private PasswordEncoder passwordEncoder;
     @Autowired
@@ -132,7 +132,7 @@ class UploadChannelLimitTest extends DatabaseSupport {
     void setUp() {
         systemWideRules = jdbc.queryForList("SELECT policy_id, extension, max_size_bytes FROM upload_policy_rule WHERE policy_id = "
                 + SYSTEM_WIDE);
-        imsRootFolder = jdbc.queryForList("SELECT setting_value FROM app_setting WHERE setting_key = ?", AppSettingService.IMS_ROOT_FOLDER_ID);
+        imsRootFolder = jdbc.queryForList("SELECT setting_value FROM app_setting WHERE setting_key = ?", AppSettingService.DOC_CONTROL_ROOT_FOLDER_ID);
         owner = TestData.user();
         owner.setPassword(passwordEncoder.encode(PASSWORD));
         owner.getRoles().add(roleRepository.findByRoleNameIgnoreCase(FixedRole.ADMIN.roleName()).orElseGet(() -> {
@@ -157,9 +157,9 @@ class UploadChannelLimitTest extends DatabaseSupport {
         jdbc.update("DELETE FROM upload_policy_rule WHERE policy_id = " + SYSTEM_WIDE);
         systemWideRules.forEach(rule -> jdbc.update("INSERT INTO upload_policy_rule (policy_id, extension, max_size_bytes) VALUES (?, ?, ?)",
                 rule.get("policy_id"), rule.get("extension"), rule.get("max_size_bytes")));
-        jdbc.update("DELETE FROM app_setting WHERE setting_key = ?", AppSettingService.IMS_ROOT_FOLDER_ID);
+        jdbc.update("DELETE FROM app_setting WHERE setting_key = ?", AppSettingService.DOC_CONTROL_ROOT_FOLDER_ID);
         imsRootFolder.forEach(setting -> jdbc.update("INSERT INTO app_setting (setting_key, setting_value) VALUES (?, ?)",
-                AppSettingService.IMS_ROOT_FOLDER_ID, setting.get("setting_value")));
+                AppSettingService.DOC_CONTROL_ROOT_FOLDER_ID, setting.get("setting_value")));
         if (adminRoleIsMine) {
             int role = roleRepository.findByRoleNameIgnoreCase(FixedRole.ADMIN.roleName()).orElseThrow().getId();
             jdbc.update("DELETE FROM user_role WHERE role_id = ?", role);
@@ -352,17 +352,17 @@ class UploadChannelLimitTest extends DatabaseSupport {
     @Test
     @DisplayName("the IMS: what a person uploads is held to it, what the IMS makes is not")
     void ims() {
-        limit(UploadChannel.IMS);
-        int root = settings.createAndSelectImsRootFolder("ImsChannel" + TestData.nextSequence(), owner.getId());
-        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(new MockHttpServletRequest("POST", "/ims/documents")));
+        limit(UploadChannel.DOC_CONTROL);
+        int root = settings.createAndSelectDocControlRootFolder("ImsChannel" + TestData.nextSequence(), owner.getId());
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(new MockHttpServletRequest("POST", "/document-control/documents")));
         String name = "n" + TestData.nextSequence();
 
         imsDocuments.requireUploadSize("a.txt", LIMIT);
         assertThatThrownBy(() -> imsDocuments.requireUploadSize("a.txt", LIMIT + 1)).hasMessageContaining("limit");
-        imsDocuments.storeUploadedFile(root, name + "-1.txt", "text/plain", ImsContent.of(text(LIMIT)), "x", owner.getId());
-        assertThatThrownBy(() -> imsDocuments.storeUploadedFile(root, name + "-2.txt", "text/plain", ImsContent.of(text(LIMIT + 1)), "x", owner.getId()))
+        imsDocuments.storeUploadedFile(root, name + "-1.txt", "text/plain", DocControlContent.of(text(LIMIT)), "x", owner.getId());
+        assertThatThrownBy(() -> imsDocuments.storeUploadedFile(root, name + "-2.txt", "text/plain", DocControlContent.of(text(LIMIT + 1)), "x", owner.getId()))
                 .hasMessageContaining("limit");
-        assertThatThrownBy(() -> imsDocuments.storeNewDraft(root, name + "-3.txt", "text/plain", ImsContent.of(text(LIMIT + 1)), "x", owner.getId()))
+        assertThatThrownBy(() -> imsDocuments.storeNewDraft(root, name + "-3.txt", "text/plain", DocControlContent.of(text(LIMIT + 1)), "x", owner.getId()))
                 .hasMessageContaining("limit");
         imsDocuments.storeGeneratedFile(root, name + "-4.txt", "text/plain", text(LIMIT + 1), "x", owner.getId());
         assertThat(jdbc.queryForObject("SELECT count(*) FROM file_info WHERE file_name LIKE ?", Integer.class, name + "%")).isEqualTo(2);

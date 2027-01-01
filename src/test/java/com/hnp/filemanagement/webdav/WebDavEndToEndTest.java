@@ -350,16 +350,16 @@ class WebDavEndToEndTest extends DatabaseSupport {
         var auth = httpBasic(admin.getUsername(), RAW_PASS);
         String base = "/dav/" + sharedRoot.getName() + "/Projects/";
         mockMvc.perform(put(base + "before.txt").content("original").with(auth)).andExpect(status().isCreated());
-        Integer previous = settings.getImsRootFolderId().orElse(null);
+        Integer previous = settings.getDocControlRootFolderId().orElse(null);
         try {
-            settings.setImsRootFolderId(sharedRoot.getId(), admin.getId());
+            settings.setDocControlRootFolderId(sharedRoot.getId(), admin.getId());
             for (String name : List.of("new.txt", "before.txt", "~WRL22.tmp")) {
                 mockMvc.perform(put(base + name).content("changed").with(auth)).andExpect(status().isForbidden());
             }
             mockMvc.perform(delete(base + "before.txt").with(auth)).andExpect(status().isForbidden());
             mockMvc.perform(get(base + "before.txt").with(auth)).andExpect(content().string("original"));
         } finally {
-            settings.setImsRootFolderId(previous, admin.getId());
+            settings.setDocControlRootFolderId(previous, admin.getId());
         }
     }
 

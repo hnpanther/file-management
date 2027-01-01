@@ -422,45 +422,45 @@ public enum PermissionEnum {
     // ===================================================================================================
     // IMS Module — Integrated Management System (roadmap Phase 8) =======================================
 
-    // ImsDashboardController @GetMapping("/ims")
-    IMS_DASHBOARD_PAGE,
+    // DocControlDashboardController @GetMapping("/document-control")
+    DOC_CONTROL_DASHBOARD_PAGE,
 
-    // ImsDashboardController @GetMapping("/ims/inbox")
-    IMS_INBOX_PAGE,
+    // DocControlDashboardController @GetMapping("/document-control/inbox")
+    DOC_CONTROL_INBOX_PAGE,
 
-    // ImsDocumentController @GetMapping("/ims/approved-documents") - approved/effective IMS documents per unit
-    IMS_APPROVED_DOCS_PAGE,
+    // ControlledDocumentController @GetMapping("/document-control/approved-documents") - approved/effective IMS documents per unit
+    DOC_CONTROL_APPROVED_DOCS_PAGE,
 
-    // ImsDocumentController @PostMapping("/ims/documents/submit-draft") - submit own draft document for IMS coding
-    IMS_DOCUMENT_SUBMIT_DRAFT,
+    // ControlledDocumentController @PostMapping("/document-control/documents/submit-draft") - submit own draft document for IMS coding
+    DOC_CONTROL_SUBMIT_DRAFT,
 
     // Confidentiality gate for IMS records marked CONFIDENTIAL (roadmap 8.14)
-    IMS_READ_CONFIDENTIAL,
+    DOC_CONTROL_READ_CONFIDENTIAL,
 
     // Confidentiality gate for IMS records marked HIGHLY_CONFIDENTIAL (roadmap 8.14)
-    IMS_READ_HIGHLY_CONFIDENTIAL,
+    DOC_CONTROL_READ_HIGHLY_CONFIDENTIAL,
 
-    // ImsDocumentController @GetMapping("/ims/documents/**") & ImsFormTemplateController @GetMapping("/ims/templates/**")
-    IMS_DOCUMENT_PAGE,
+    // ControlledDocumentController @GetMapping("/document-control/documents/**") & WordTemplateController @GetMapping("/word-templates/**")
+    DOC_CONTROL_DOCUMENT_PAGE,
 
-    // ImsDocumentController @PostMapping("/ims/documents", revisions, links),
-    // @PostMapping("/ims/documents/{id}/revisions/{revId}/hand-over") - or IMS_DOCUMENT_PUBLISH
-    IMS_DOCUMENT_MANAGE,
+    // ControlledDocumentController @PostMapping("/document-control/documents", revisions, links),
+    // @PostMapping("/document-control/documents/{id}/revisions/{revId}/hand-over") - or DOC_CONTROL_DOCUMENT_PUBLISH
+    DOC_CONTROL_DOCUMENT_MANAGE,
 
-    // ImsDocumentController @PostMapping("/ims/documents/{id}/revisions/{revId}/approve|publish|obsolete")
-    IMS_DOCUMENT_PUBLISH,
+    // ControlledDocumentController @PostMapping("/document-control/documents/{id}/revisions/{revId}/approve|publish|obsolete")
+    DOC_CONTROL_DOCUMENT_PUBLISH,
 
-    // ImsFormTemplateController @PostMapping("/ims/templates/**")
-    IMS_FORM_TEMPLATE_MANAGE,
+    // WordTemplateController @PostMapping("/word-templates/**")
+    WORD_TEMPLATE_MANAGE,
 
-    // ImsFormTemplateController @PostMapping("/ims/templates/{id}/submit")
-    IMS_FORM_SUBMIT,
+    // WordTemplateController @PostMapping("/word-templates/{id}/submit")
+    WORD_TEMPLATE_USE,
 
-    // ImsSettingsController @GetMapping/@PostMapping("/ims/settings/**")
-    IMS_SETTINGS_MANAGE,
+    // DocControlSettingsController @GetMapping/@PostMapping("/document-control/settings/**")
+    DOC_CONTROL_SETTINGS_MANAGE,
 
-    // IMS master data endpoints and ImsScopeService across all units
-    IMS_COORDINATE,
+    // IMS master data endpoints and DocControlScopeService across all units
+    DOC_CONTROL_COORDINATE,
 
     // ===================================================================================================
     // WebDAV Network Drive (roadmap 13.19) ==============================================================

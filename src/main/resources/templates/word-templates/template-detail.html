@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl" xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+    <th:block th:replace="~{fragments.html :: head-assets}"></th:block>
+    <title th:text="${template.title()}"></title>
+</head>
+<body>
+<div th:replace="~{navbar.html :: navbar}"></div>
+<main class="container-fluid app-content workspace-page">
+    <header class="dc-header">
+        <div>
+            <span class="dc-code" th:text="${template.templateKey()}"></span>
+            <div class="dc-header-title">
+                <h1 th:text="${template.title()}"></h1>
+                <span th:replace="~{document-control/parts.html :: state('templateState', ${publishedVersion != null ? 'PUBLISHED' : 'DRAFT'})}"></span>
+            </div>
+            <p th:if="${!#strings.isEmpty(template.description())}" th:text="${template.description()}"></p>
+        </div>
+        <a th:href="@{/word-templates}" class="btn btn-outline-secondary btn-sm">[[#{docControl.ui.template.back}]]</a>
+    </header>
+    <th:block th:replace="~{document-control/parts.html :: flash}"></th:block>
+
+    <div th:if="${generatedFileInfoId != null}" class="alert alert-info mb-4 flex flex-wrap items-center justify-between gap-2" role="status" id="wt-generated-file-link">
+        <span th:text="#{wordTemplate.flash.fileReady(${generatedFileName})}"></span>
+        <a th:href="@{/files/file-info/{id}(id=${generatedFileInfoId})}" class="btn btn-sm btn-primary">
+            <i class="bi bi-file-earmark-word" aria-hidden="true"></i>[[#{docControl.ui.submission.file}]]
+        </a>
+    </div>
+
+    <div th:if="${!wordTemplateRootConfigured}" sec:authorize="hasAuthority('WORD_TEMPLATE_MANAGE') || hasAuthority('ADMIN')"
+         class="alert alert-warning mb-4" role="alert" th:text="#{wordTemplate.error.rootFolderNotConfigured}"></div>
+
+    <section th:if="${publishedVersion != null}" sec:authorize="hasAuthority('WORD_TEMPLATE_USE') || hasAuthority('ADMIN')" class="card mb-5">
+        <div class="card-body">
+            <div class="dc-section-head"><h2>[[#{docControl.ui.template.fill}]]</h2></div>
+            <form th:action="@{/word-templates/{id}/submit(id=${template.externalId()})}" method="post" class="dc-form dc-form-narrow">
+                <label class="dc-field"><span class="is-required">[[#{docControl.ui.submission.title}]]</span>
+                    <input type="text" name="title" required class="form-control" th:placeholder="#{docControl.ui.submission.title.example}"></label>
+
+                <label class="dc-field" th:if="${template.allowTargetOverride() or template.targetFolderId() == null}">
+                    <span class="is-required">[[#{wordTemplate.targetFolder.label}]]</span>
+                    <select name="targetFolderId" required class="form-control">
+                        <option value="">[[#{docControl.ui.choose}]]</option>
+                        <option th:each="wf : ${writableFolders}" th:value="${wf.id()}"
+                                th:selected="${folderId != null and folderId == wf.id()}"
+                                th:text="${wf.label()}"></option>
+                    </select>
+                </label>
+                <div class="dc-field" th:if="${!template.allowTargetOverride() and template.targetFolderId() != null}">
+                    <span>[[#{wordTemplate.targetFolder.label}]]</span>
+                    <input type="hidden" name="targetFolderId" th:value="${template.targetFolderId()}">
+                    <p class="form-control bg-ink-50 text-ink-700" th:text="${template.targetFolderLabel() ?: ('#' + template.targetFolderId())}"></p>
+                </div>
+
+                <label th:if="${@docControlNav.enabled()}" class="dc-field"><span>[[#{docControl.ui.submission.document}]]</span>
+                    <select name="controlledDocumentId" class="form-control" th:attr="data-source=@{/document-control/documents/search}"><option value="">[[#{docControl.ui.none}]]</option></select></label>
+
+                <th:block th:each="f : ${publishedVersion.fields()}">
+                    <label th:if="${f.type() == 'checkbox'}" class="dc-check self-end"><input type="checkbox" th:name="${'field_' + f.key()}" value="true"><span th:text="${f.label()}"></span></label>
+                    <div th:if="${f.type() == 'jalali_date'}" class="dc-field"><span th:classappend="${f.required()} ? 'is-required'" th:text="${f.label()}"></span>
+                        <th:block th:replace="~{fragments.html :: jalali-date-picker('fld-' + ${f.key()}, 'field_' + ${f.key()}, '')}"></th:block></div>
+                    <label th:if="${f.type() == 'text' or f.type() == 'number' or f.type() == 'textarea' or f.type() == 'select'}" class="dc-field" th:classappend="${f.type() == 'textarea'} ? 'is-wide'">
+                        <span th:classappend="${f.required()} ? 'is-required'" th:text="${f.label()}"></span>
+                        <input th:if="${f.type() == 'text'}" type="text" th:name="${'field_' + f.key()}" th:required="${f.required()}" class="form-control">
+                        <input th:if="${f.type() == 'number'}" type="number" step="any" th:name="${'field_' + f.key()}" th:required="${f.required()}" class="form-control" dir="ltr">
+                        <textarea th:if="${f.type() == 'textarea'}" rows="3" th:name="${'field_' + f.key()}" th:required="${f.required()}" class="form-control"></textarea>
+                        <select th:if="${f.type() == 'select'}" th:name="${'field_' + f.key()}" th:required="${f.required()}" class="form-control">
+                            <option value="">[[#{docControl.ui.choose}]]</option>
+                            <option th:each="opt : ${f.options()}" th:value="${opt}" th:text="${opt}"></option>
+                        </select>
+                    </label>
+                    <div th:if="${f.type() == 'repeating_group'}" class="is-wide" th:attr="data-keys=${#strings.listJoin(f.columns().![key()], ',')}"
+                         x-data="wtGroupRows($el.dataset.keys.split(','))">
+                        <span class="mb-1 block text-xs font-medium text-ink-700" th:text="${f.label()}"></span>
+                        <input type="hidden" th:name="${'group_' + f.key()}" :value="json">
+                        <div class="overflow-x-auto rounded-[var(--radius-card)] border border-ink-200">
+                            <table class="dc-table">
+                                <thead><tr><th th:each="c : ${f.columns()}" th:text="${c.label()}"></th><th></th></tr></thead>
+                                <tbody><template x-for="(r, i) in rows" :key="r.uid"><tr>
+                                    <td th:each="c : ${f.columns()}"><input th:type="${c.type() == 'number'} ? 'number' : 'text'" step="any" class="form-control" th:aria-label="${c.label()}" th:attr="data-key=${'v_' + c.key()}"
+                                        :value="r[$el.dataset.key]" @input="r[$el.dataset.key] = $event.target.value"></td>
+                                    <td><button type="button" class="btn btn-sm btn-danger-outline" x-show="rows.length > 1" @click="remove(i)">[[#{docControl.ui.remove}]]</button></td>
+                                </tr></template></tbody>
+                            </table>
+                        </div>
+                        <button type="button" class="btn btn-sm btn-outline-secondary mt-2" @click="add()"><i class="bi bi-plus-lg" aria-hidden="true"></i>[[#{docControl.ui.row.add}]]</button>
+                    </div>
+                </th:block>
+                <div class="is-wide"><button type="submit" class="btn btn-primary"><i class="bi bi-file-earmark-word" aria-hidden="true"></i>[[#{docControl.ui.submission.save}]]</button></div>
+            </form>
+        </div>
+    </section>
+
+    <div th:if="${publishedVersion == null}" sec:authorize="!(hasAuthority('WORD_TEMPLATE_MANAGE') || hasAuthority('ADMIN'))" class="dc-list">
+        <div th:replace="~{document-control/parts.html :: empty('bi-ui-checks', #{docControl.ui.template.unpublished})}"></div>
+    </div>
+
+    <details sec:authorize="hasAuthority('WORD_TEMPLATE_MANAGE') || hasAuthority('ADMIN')" class="card dc-more"
+             th:open="${publishedVersion == null or latestVersion == null or latestVersion.status() == 'DRAFT'}">
+        <summary class="px-5 py-4">[[#{docControl.ui.template.design}]]
+            <span th:if="${latestVersion != null}" class="badge" dir="ltr" th:text="${'v' + latestVersion.versionNumber()}"></span>
+            <th:block th:if="${latestVersion != null}"><span th:replace="~{document-control/parts.html :: state('templateState', ${latestVersion.status()})}"></span></th:block></summary>
+        <div class="flex flex-col gap-6 border-t border-ink-100 p-5">
+            <section>
+                <h3 class="text-sm font-semibold" th:text="#{wordTemplate.settings.title}"></h3>
+                <form th:action="@{/word-templates/{id}/settings(id=${template.externalId()})}" method="post" class="dc-form mt-3">
+                    <label class="dc-field sm:col-span-2"><span class="is-required">[[#{docControl.ui.title}]]</span>
+                        <input type="text" name="title" th:value="${template.title()}" required class="form-control"></label>
+                    <label class="dc-field"><span>[[#{wordTemplate.targetFolder.default}]]</span>
+                        <select name="targetFolderId" class="form-control">
+                            <option value="">[[#{wordTemplate.targetFolder.chooseAtFill}]]</option>
+                            <option th:each="wf : ${writableFolders}" th:value="${wf.id()}"
+                                    th:selected="${template.targetFolderId() != null and template.targetFolderId() == wf.id()}"
+                                    th:text="${wf.label()}"></option>
+                        </select></label>
+                    <label class="dc-field"><span>[[#{wordTemplate.fileNamePattern}]]</span>
+                        <input type="text" name="fileNamePattern" th:value="${template.fileNamePattern()}" class="form-control technical" dir="ltr" placeholder="{{submission_code}}">
+                        <small>[[#{wordTemplate.fileNamePattern.hint}]]</small></label>
+                    <label class="dc-field"><span>[[#{wordTemplate.outputMode}]]</span>
+                        <select name="outputMode" class="form-control">
+                            <option value="NEW_OR_VERSION" th:selected="${template.outputMode() != 'NEW_FILE'}" th:text="#{wordTemplate.outputMode.NEW_OR_VERSION}"></option>
+                            <option value="NEW_FILE" th:selected="${template.outputMode() == 'NEW_FILE'}" th:text="#{wordTemplate.outputMode.NEW_FILE}"></option>
+                        </select></label>
+                    <label class="dc-check self-end"><input type="checkbox" name="allowTargetOverride" value="true" th:checked="${template.allowTargetOverride()}">
+                        <span>[[#{wordTemplate.allowTargetOverride}]]</span></label>
+                    <label class="dc-field sm:col-span-2"><span>[[#{docControl.ui.note}]]</span>
+                        <input type="text" name="description" th:value="${template.description()}" class="form-control"></label>
+                    <div class="is-wide"><button type="submit" class="btn btn-sm btn-outline-secondary">[[#{docControl.ui.save}]]</button></div>
+                </form>
+            </section>
+
+            <section th:attr="data-schema=${latestVersion != null ? latestVersion.schemaJson() : ''}" x-data="wtFormDesigner($el.dataset.schema)" class="border-t border-ink-100 pt-5">
+                <h3 class="text-sm font-semibold">[[#{docControl.ui.design.fields}]]</h3>
+                <p th:if="${latestVersion != null and latestVersion.status() == 'PUBLISHED'}" class="mt-1 text-xs text-ink-500">[[#{docControl.ui.design.published}]]</p>
+                <form th:action="@{/word-templates/{id}/schema(id=${template.externalId()})}" method="post" class="mt-3 flex flex-col gap-2">
+                    <input type="hidden" name="schemaJson" :value="json">
+                    <template x-for="(f, i) in fields" :key="f.uid">
+                        <div class="rounded-[var(--radius-control)] border border-ink-200 p-3">
+                            <div class="flex flex-wrap items-end gap-2">
+                                <label class="dc-field min-w-48 flex-1"><span>[[#{docControl.ui.design.label}]]</span><input type="text" x-model="f.label" required class="form-control"></label>
+                                <label class="dc-field w-40"><span>[[#{docControl.ui.type}]]</span>
+                                    <select x-model="f.type" class="form-control" data-searchable="false">
+                                        <th:block th:replace="~{document-control/parts.html :: options('fieldType', ${ {'text','textarea','number','jalali_date','select','checkbox','repeating_group'} }, 'text')}"></th:block>
+                                    </select></label>
+                                <label class="dc-field w-36"><span>[[#{docControl.ui.design.key}]]</span><input type="text" x-model="f.key" required pattern="[A-Za-z0-9_]+" dir="ltr" class="form-control technical"></label>
+                                <label class="dc-check" x-show="f.type !== 'repeating_group'"><input type="checkbox" x-model="f.required"><span>[[#{docControl.ui.design.required}]]</span></label>
+                                <div class="dc-actions">
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" :disabled="i === 0" @click="move(i, -1)" th:aria-label="#{docControl.ui.design.up}" th:title="#{docControl.ui.design.up}"><i class="bi bi-arrow-up" aria-hidden="true"></i></button>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" :disabled="i === fields.length - 1" @click="move(i, 1)" th:aria-label="#{docControl.ui.design.down}" th:title="#{docControl.ui.design.down}"><i class="bi bi-arrow-down" aria-hidden="true"></i></button>
+                                    <button type="button" class="btn btn-sm btn-danger-outline" x-show="fields.length > 1" @click="fields.splice(i, 1)">[[#{docControl.ui.remove}]]</button>
+                                </div>
+                            </div>
+                            <label class="dc-field mt-2" x-show="f.type === 'select'"><span>[[#{docControl.ui.design.options}]]</span><textarea x-model="f.options" rows="3" class="form-control"></textarea></label>
+                            <template x-if="f.type === 'repeating_group'">
+                                <div class="mt-3 border-s-2 border-ink-200 ps-3">
+                                    <span class="mb-1 block text-xs font-medium text-ink-700">[[#{docControl.ui.design.columns}]]</span>
+                                    <template x-for="(c, j) in f.columns" :key="c.uid">
+                                        <div class="mb-2 flex flex-wrap items-center gap-2">
+                                            <input type="text" x-model="c.label" required class="form-control w-auto min-w-40 flex-1" th:placeholder="#{docControl.ui.design.column}" th:aria-label="#{docControl.ui.design.column}">
+                                            <input type="text" x-model="c.key" required pattern="[A-Za-z0-9_]+" dir="ltr" class="form-control technical w-36" th:aria-label="#{docControl.ui.design.key}">
+                                            <button type="button" class="btn btn-sm btn-danger-outline" @click="f.columns.splice(j, 1)">[[#{docControl.ui.remove}]]</button>
+                                        </div>
+                                    </template>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" @click="addColumn(f)"><i class="bi bi-plus-lg" aria-hidden="true"></i>[[#{docControl.ui.design.column.add}]]</button>
+                                </div>
+                            </template>
+                        </div>
+                    </template>
+                    <div class="dc-actions">
+                        <button type="button" class="btn btn-sm btn-outline-secondary" @click="add()"><i class="bi bi-plus-lg" aria-hidden="true"></i>[[#{docControl.ui.design.add}]]</button>
+                        <button type="submit" class="btn btn-sm btn-primary">[[#{docControl.ui.design.save}]]</button>
+                    </div>
+                </form>
+            </section>
+
+            <section th:if="${latestVersion != null}" class="border-t border-ink-100 pt-5">
+                <h3 class="text-sm font-semibold">[[#{docControl.ui.design.word}]]</h3>
+                <p class="mt-1 text-xs leading-6 text-ink-500">[[#{docControl.ui.design.word.hint}]]</p>
+                <div class="dc-actions mt-3">
+                    <a th:href="@{/word-templates/versions/{id}/starter.docx(id=${latestVersion.externalId()})}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-download" aria-hidden="true"></i>[[#{docControl.ui.design.sample}]]</a>
+                    <form th:if="${latestVersion.status() == 'DRAFT'}" class="dc-actions" method="post" enctype="multipart/form-data"
+                          th:action="@{/word-templates/{t}/versions/{v}/docx(t=${template.externalId()},v=${latestVersion.externalId()})}">
+                        <input type="file" name="docxFile" accept=".docx" required class="form-control w-auto" th:aria-label="#{docControl.ui.design.word}">
+                        <button type="submit" class="btn btn-sm btn-outline-secondary" th:disabled="${!wordTemplateRootConfigured}">[[#{docControl.ui.upload}]]</button>
+                    </form>
+                    <a th:if="${latestVersion.docxTemplateRef() != null and latestVersion.docxTemplateRef().accessible()}"
+                       th:href="@{/files/file-info/{id}(id=${latestVersion.docxTemplateRef().fileInfoId()})}" class="text-sm">
+                        <i class="bi bi-check-circle text-green-700" aria-hidden="true"></i> <span th:text="${latestVersion.docxTemplateRef().fileName()}"></span></a>
+                </div>
+                <div th:if="${!#lists.isEmpty(latestVersion.detectedPlaceholders())}" class="dc-actions mt-3">
+                    <span class="text-xs text-ink-500">[[#{docControl.ui.design.found}]]</span>
+                    <code th:each="ph : ${latestVersion.detectedPlaceholders()}" class="badge" dir="ltr" th:text="${ph}"></code>
+                </div>
+
+                <!-- Pre-publish validation report (roadmap 8.27 step 6) -->
+                <div th:if="${validationReport != null}" class="mt-4 flex flex-col gap-2" id="wt-validation-report">
+                    <div th:if="${!#lists.isEmpty(validationReport.unknownPlaceholders())}" class="alert alert-danger mb-0" role="alert">
+                        <strong th:text="#{wordTemplate.validation.unknownPlaceholders(${#strings.listJoin(validationReport.unknownPlaceholders(), ', ')})}"></strong>
+                    </div>
+                    <div th:if="${!#lists.isEmpty(validationReport.loopErrors())}" class="alert alert-danger mb-0" role="alert">
+                        <strong th:text="#{wordTemplate.validation.loopErrors(${#strings.listJoin(validationReport.loopErrors(), ', ')})}"></strong>
+                    </div>
+                    <div th:if="${validationReport.dryRunError() != null}" class="alert alert-danger mb-0" role="alert">
+                        <strong th:text="#{wordTemplate.validation.dryRunFailed}"></strong>
+                    </div>
+                    <div th:if="${!#lists.isEmpty(validationReport.unusedSchemaFields())}" class="alert alert-warning mb-0" role="status">
+                        <span th:text="#{wordTemplate.validation.unusedFields(${#strings.listJoin(validationReport.unusedSchemaFields(), ', ')})}"></span>
+                    </div>
+                    <div th:if="${validationReport.valid() and #lists.isEmpty(validationReport.unusedSchemaFields())}" class="alert alert-success mb-0" role="status">
+                        <i class="bi bi-check-circle ms-1" aria-hidden="true"></i>
+                        <span th:text="#{wordTemplate.validation.passed}"></span>
+                    </div>
+                </div>
+            </section>
+
+            <section th:if="${latestVersion != null and latestVersion.status() == 'DRAFT'}" class="border-t border-ink-100 pt-5">
+                <h3 class="text-sm font-semibold">[[#{docControl.ui.design.publish}]]</h3>
+                <p class="mt-1 text-xs text-ink-500">[[#{docControl.ui.design.publish.hint}]]</p>
+                <form th:action="@{/word-templates/{t}/versions/{v}/publish(t=${template.externalId()},v=${latestVersion.externalId()})}" method="post" class="mt-3">
+                    <button type="submit" class="btn btn-primary"
+                            th:disabled="${validationReport != null and validationReport.hasErrors()}">[[#{docControl.ui.design.publish.do}]]</button>
+                </form>
+            </section>
+        </div>
+    </details>
+</main>
+<th:block th:replace="~{fragments.html :: scripts}"></th:block>
+<script th:src="@{/js/word-template-forms.js}"></script>
+<th:block th:replace="~{document-control/parts.html :: scripts}"></th:block>
+</body>
+</html>

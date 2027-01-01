@@ -88,6 +88,7 @@ public class FileController {
     private final MetadataFormView metadataFormView;
     private final MetadataView metadataView;
     private final FileMetadataService fileMetadataService;
+    private final com.hnp.filemanagement.wordtemplate.domain.WordTemplateProvenanceService wordTemplateProvenanceService;
 
     private final int defaultPageSize;
 
@@ -101,13 +102,15 @@ public class FileController {
                           FileLockService fileLockService,
                           com.hnp.filemanagement.file.domain.FileExcelExportService fileExcelExportService,
                           com.hnp.filemanagement.webhook.FolderWebhookService folderWebhookService,
-                          RetentionProtection retentionProtection, LegalHolds legalHolds) {
+                          RetentionProtection retentionProtection, LegalHolds legalHolds,
+                          com.hnp.filemanagement.wordtemplate.domain.WordTemplateProvenanceService wordTemplateProvenanceService) {
         this.retentionProtection = retentionProtection;
         this.legalHolds = legalHolds;
         this.metadataForms = metadataForms;
         this.metadataFormView = metadataFormView;
         this.metadataView = metadataView;
         this.fileMetadataService = fileMetadataService;
+        this.wordTemplateProvenanceService = wordTemplateProvenanceService;
         this.globalGeneralLogging = globalGeneralLogging;
         this.fileService = fileService;
         this.uploadPolicyService = uploadPolicyService;
@@ -368,6 +371,7 @@ public class FileController {
         model.addAttribute("lock", page.lock());
         // Given by itself, out of a folder the reader does not read: what there is to read, and nothing to do (roadmap 13.25).
         model.addAttribute("openedOnly", page.openedOnly());
+        model.addAttribute("wordTemplateProvenance", wordTemplateProvenanceService.ofFile(fileInfoId).orElse(null));
         model.addAttribute("seesAccess", holds(userDetails, "ACCESS_REPORT_PAGE")
                 || page.writable() && holds(userDetails, "WHO_HAS_ACCESS"));
         model.addAttribute("lockRules", fileLockService.rules());

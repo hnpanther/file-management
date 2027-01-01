@@ -192,6 +192,13 @@
                         <i class="bi bi-upload" aria-hidden="true"></i>
                         <span th:text="#{explorer.uploadHere}">بارگذاری در این پوشه</span>
                     </a>
+                    <!-- Create a Word document from a published template straight into this working folder (roadmap 8.27 step 2). -->
+                    <a class="btn btn-secondary btn-sm" x-show="writable" x-cloak id="folder-from-template-link"
+                       th:data-base="@{/word-templates(folderId='')}" :href="folder ? $el.dataset.base + folder.id : '#'"
+                       sec:authorize="hasAuthority('WORD_TEMPLATE_USE') || hasAuthority('WORD_TEMPLATE_MANAGE') || hasAuthority('ADMIN')">
+                        <i class="bi bi-file-earmark-word" aria-hidden="true"></i>
+                        <span class="hidden md:inline" th:text="#{explorer.fromTemplate}">ساخت از قالب</span>
+                    </a>
                     <!--
                       Managing the tree (Phase 7 step 4; any depth since V2.9): a new child while
                       the depth limit allows one, a rename, a move, and a delete of an empty

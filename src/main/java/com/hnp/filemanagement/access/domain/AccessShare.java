@@ -5,7 +5,7 @@ import com.hnp.filemanagement.folder.domain.Folder;
 import com.hnp.filemanagement.identity.domain.ApiKey;
 import com.hnp.filemanagement.identity.domain.Role;
 import com.hnp.filemanagement.identity.domain.User;
-import com.hnp.filemanagement.ims.core.domain.OrgUnit;
+import com.hnp.filemanagement.doccontrol.core.domain.OrgUnit;
 import com.hnp.filemanagement.shared.domain.AbstractEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;

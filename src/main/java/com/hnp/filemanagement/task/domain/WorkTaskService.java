@@ -64,7 +64,7 @@ public class WorkTaskService {
                                   Integer verifierUserId, WorkTaskPriority priority, Instant dueAt,
                                   String linkUrl, boolean notifyAssignee, int principalId) {
         if (title == null || title.isBlank()) {
-            throw new InvalidDataException("task title is required", "ims.error.requiredField");
+            throw new InvalidDataException("task title is required", "docControl.error.requiredField");
         }
         Instant now = Instant.now(clock);
         WorkTask task = new WorkTask();
@@ -93,7 +93,7 @@ public class WorkTaskService {
             notificationService.notifyUser(assigneeUserId, NotificationKind.TASK_ASSIGNED,
                     "وظیفه جدید: " + task.getTitle(),
                     description, subjectType, subjectId,
-                    linkUrl != null ? linkUrl : "/ims/inbox",
+                    linkUrl != null ? linkUrl : "/document-control/inbox",
                     "task-assigned:" + task.getId() + ":" + assigneeUserId);
         }
         return toDto(task, loadUserNames(List.of(task)), now);
@@ -108,17 +108,17 @@ public class WorkTaskService {
     // and author assignments remain valid independently of coordinator privileges.
     private List<WorkTask> eligibleTasks(List<WorkTask> tasks) {
         if (tasks.stream().noneMatch(t -> !t.getStatus().isTerminal()
-                && ("DOCUMENT_FINALIZE".equals(t.getKind()) || "DOCUMENT_IMS_CHECK".equals(t.getKind())))) {
+                && ("DOCUMENT_FINALIZE".equals(t.getKind()) || "DOCUMENT_CONTROL_CHECK".equals(t.getKind())))) {
             return tasks;
         }
         var publishers = new HashSet<>(userRepository.findActiveUserIdsWithPermission(
-                PermissionEnum.IMS_DOCUMENT_PUBLISH, FixedRole.ADMIN.roleName()));
+                PermissionEnum.DOC_CONTROL_DOCUMENT_PUBLISH, FixedRole.ADMIN.roleName()));
         var managers = new HashSet<>(publishers);
         managers.addAll(userRepository.findActiveUserIdsWithPermission(
-                PermissionEnum.IMS_DOCUMENT_MANAGE, FixedRole.ADMIN.roleName()));
+                PermissionEnum.DOC_CONTROL_DOCUMENT_MANAGE, FixedRole.ADMIN.roleName()));
         return tasks.stream().filter(t -> t.getStatus().isTerminal() || switch (t.getKind()) {
             case "DOCUMENT_FINALIZE" -> publishers.contains(t.getAssigneeUserId());
-            case "DOCUMENT_IMS_CHECK" -> managers.contains(t.getAssigneeUserId());
+            case "DOCUMENT_CONTROL_CHECK" -> managers.contains(t.getAssigneeUserId());
             default -> true;
         }).toList();
     }
@@ -133,8 +133,8 @@ public class WorkTaskService {
     @org.springframework.context.event.EventListener
     @Transactional
     public void retireLostAssignments(com.hnp.filemanagement.identity.domain.RoleService.RolePermissionsRemoved event) {
-        if (event.removed().contains(PermissionEnum.IMS_DOCUMENT_PUBLISH)
-                || event.removed().contains(PermissionEnum.IMS_DOCUMENT_MANAGE)) {
+        if (event.removed().contains(PermissionEnum.DOC_CONTROL_DOCUMENT_PUBLISH)
+                || event.removed().contains(PermissionEnum.DOC_CONTROL_DOCUMENT_MANAGE)) {
             event.userIds().forEach(userId -> retireLostAssignmentsOf(userId, event.actorId()));
         }
     }
@@ -160,7 +160,7 @@ public class WorkTaskService {
 
     private void retirePooled(WorkTask task, int userId, int actorId) {
         cancelExternally(task.getId(), "تغییر دسترسی مسئول سند", actorId);
-        if ("DOCUMENT_IMS_CHECK".equals(task.getKind())) {
+        if ("DOCUMENT_CONTROL_CHECK".equals(task.getKind())) {
             notificationService.retirePooledRequests(task.getSubjectType(), task.getSubjectId(),
                     NotificationKind.DOCUMENT_RETURNED, Set.of(userId));
         }
@@ -177,9 +177,9 @@ public class WorkTaskService {
         long open = 0;
         for (WorkTaskRepository.KindCount count : taskRepository.countInboxByKind(userId)) {
             boolean counts = switch (count.getKind()) {
-                case "DOCUMENT_FINALIZE" -> isPooledFor(userId, PermissionEnum.IMS_DOCUMENT_PUBLISH);
-                case "DOCUMENT_IMS_CHECK" -> isPooledFor(userId, PermissionEnum.IMS_DOCUMENT_PUBLISH)
-                        || isPooledFor(userId, PermissionEnum.IMS_DOCUMENT_MANAGE);
+                case "DOCUMENT_FINALIZE" -> isPooledFor(userId, PermissionEnum.DOC_CONTROL_DOCUMENT_PUBLISH);
+                case "DOCUMENT_CONTROL_CHECK" -> isPooledFor(userId, PermissionEnum.DOC_CONTROL_DOCUMENT_PUBLISH)
+                        || isPooledFor(userId, PermissionEnum.DOC_CONTROL_DOCUMENT_MANAGE);
                 case null, default -> true;
             };
             if (counts) open += count.getTotal();
@@ -259,7 +259,7 @@ public class WorkTaskService {
                     complete ? "COMPLETE WORK TASK" : "CANCEL WORK TASK",
                     (complete ? "Complete" : "Cancel") + " pooled workflow task id=" + task.getId() + " (" + kind + ")");
         }
-        if ("DOCUMENT_IMS_CHECK".equals(kind)) {
+        if ("DOCUMENT_CONTROL_CHECK".equals(kind)) {
             notificationService.retirePooledRequests(subjectType, subjectId,
                     NotificationKind.DOCUMENT_REVIEW_REQUESTED, recipients);
             notificationService.retirePooledRequests(subjectType, subjectId,

@@ -235,7 +235,7 @@ public class FolderAccessService {
 
     /** Refuses unless documents may be filed into this folder - the check for a new file (roadmap 7.2 step 3, reader 5). */
     public void requireWriteAccess(FolderAccess access, Folder folder) {
-        requireOutsideIms(folder);
+        requireOutsideManagedRoots(folder);
         requireOutsideBin(folder);
         if (!access.canWrite(folder.getPath())) {
             throw new AccessDeniedException("no write access to folder id=" + folder.getId());
@@ -248,7 +248,7 @@ public class FolderAccessService {
      * folder is for what is in it: whoever files into a bucket must not rename what every integration addresses.
      */
     public void requireChangeAccess(FolderAccess access, Folder folder) {
-        requireOutsideIms(folder);
+        requireOutsideManagedRoots(folder);
         requireOutsideBin(folder);
         requireWriteAccess(access, folder.getParent());
     }
@@ -266,38 +266,49 @@ public class FolderAccessService {
     }
 
     public boolean allowsWrite(FolderAccess access, Folder folder) {
-        return !Bin.holds(folder) && access.canWrite(folder.getPath()) && !isImsManaged(folder);
+        return !Bin.holds(folder) && access.canWrite(folder.getPath()) && !isModuleManaged(folder);
     }
 
-    boolean isImsManaged(Folder folder) {
-        return insideIms(folder, settings.findByKey("ims.root-folder-id").map(setting -> setting.getValue()).orElse(null));
+    private static final List<String> MANAGED_ROOT_SETTING_KEYS = List.of(
+            "document-control.root-folder-id",
+            "word-template.root-folder-id");
+
+    boolean isModuleManaged(Folder folder) {
+        for (String key : MANAGED_ROOT_SETTING_KEYS) {
+            if (insideManagedRoot(folder, settings.findByKey(key).map(setting -> setting.getValue()).orElse(null))) {
+                return true;
+            }
+        }
+        return false;
     }
 
-    static boolean insideIms(Folder folder, String rootId) {
+    static boolean insideManagedRoot(Folder folder, String rootId) {
         return rootId != null && !rootId.isBlank() && folder.getPath().contains("/" + rootId.trim() + "/");
     }
 
-    private void requireOutsideIms(Folder folder) {
-        if (isImsManaged(folder)) {
-            throw new AccessDeniedException("تغییر فایل‌های این پوشه فقط از طریق سامانه IMS مجاز است.");
+    private void requireOutsideManagedRoots(Folder folder) {
+        if (isModuleManaged(folder)) {
+            throw new AccessDeniedException("تغییر فایل‌های این پوشه فقط از طریق بخش اختصاصی آن مجاز است.");
         }
     }
 
-    /** Moving or deleting an ancestor would also relocate the managed tree. */
+    /** Moving or deleting an ancestor would also relocate a module-managed tree. */
     public void requireMovableTree(Folder folder) {
-        requireOutsideIms(folder);
-        settings.findByKey("ims.root-folder-id").map(setting -> setting.getValue())
-                .filter(id -> id.matches("[0-9]+"))
-                .flatMap(id -> folderRepository.findById(Integer.valueOf(id)))
-                .filter(root -> root.getPath().startsWith(folder.getPath()))
-                .ifPresent(root -> {
-                    throw new AccessDeniedException("این پوشه شامل مسیر اختصاصی IMS است.");
-                });
+        requireOutsideManagedRoots(folder);
+        for (String key : MANAGED_ROOT_SETTING_KEYS) {
+            settings.findByKey(key).map(setting -> setting.getValue())
+                    .filter(id -> id.matches("[0-9]+"))
+                    .flatMap(id -> folderRepository.findById(Integer.valueOf(id)))
+                    .filter(root -> root.getPath().startsWith(folder.getPath()))
+                    .ifPresent(root -> {
+                        throw new AccessDeniedException("این پوشه شامل مسیر اختصاصی سامانه است.");
+                    });
+        }
     }
 
     /** A new version or format is a write to the file's current folder. */
     public void requireWriteAccess(FolderAccess access, FileInfo file) {
-        requireOutsideIms(file.getFolder());
+        requireOutsideManagedRoots(file.getFolder());
         requireOutsideBin(file);
         if (!holdsOn(access, file, FolderPermission.WRITE)) {
             throw new AccessDeniedException("no write access to the folder of file id=" + file.getId());

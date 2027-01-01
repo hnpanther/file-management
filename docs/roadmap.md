@@ -2588,7 +2588,15 @@ deployed, so nothing was in use.
 So **8.16, 8.17, 8.18 and 8.20 are withdrawn**, and 8.12 - 8.14, 8.21 and 8.23 as far as they speak of them; they stay above as the record of what was thought.
 The code as it was is at the commit `b89df78`.
 
-### 8.26 The module by what it does: from "IMS" to document control — **planned 2026-12-31, not started**
+### 8.26 The module by what it does: from "IMS" to document control — **steps 1–2 done 2027-01-01 (`V3.48`); step 3 deferred to issue 175**
+
+> **Steps 1 and 2 shipped in `V3.48` (2027-01-01).** Package `com.hnp.filemanagement.doccontrol`, routes `/document-control/**`,
+> role `DOC_CONTROL_MANAGER` («مسئول کنترل اسناد»), permissions `DOC_CONTROL_*`, setting `document-control.root-folder-id`,
+> upload channel `DOC_CONTROL`, and all 10 renamed tables are live; `docs/ims.md` is now `docs/document-control.md`.
+> `controlled_document_type` (seeded with `PR`, `WI`, `BL`, `FR`, `PL`, `ST`) and `/document-control/settings/document-types`
+> manage custom prefixes, review cycles, active toggles, prefix immutability once in use, and default multi-stage approval
+> routes pre-loaded on first-cycle submission (`ControlledDocumentTypeTest`). Step 3 (`org_unit` → `identity`) stays deferred
+> to issue 175.
 
 **Asked by the owner**: the module's name and reach made general, while it may still be changed freely - it has never been deployed (production runs 2.16.1, the last migration on `main` is `V3.21`,
 and its first migration is `V3.26`).
@@ -2632,7 +2640,17 @@ a contract or a circular cannot be added without a release. This, more than the 
 **Done when**: `grep -ri ims` over the code, the messages and the pages finds only the applied migrations; a database at today's version is brought up with documents in every state, and each of them
 goes on through its approval; a new kind is added on the page and a document of it is numbered, approved and published.
 
-### 8.27 Word templates for the whole application — **planned 2026-12-31, not started**
+### 8.27 Word templates for the whole application — **steps 1, 2, 6 done 2027-01-01 (`V3.48`); steps 3–5, 7–8 planned**
+
+> **Steps 1, 2, and 6 shipped in `V3.48` (2027-01-01).** Standalone `com.hnp.filemanagement.wordtemplate` module at
+> `/word-templates/**` with `WORD_TEMPLATE_USE` (in `USER`) and `WORD_TEMPLATE_MANAGE`, independent of
+> `filemanagement.document-control.enabled`, with its own protected raw-templates root folder `word-template.root-folder-id`
+> in `/settings/general` and `WordTemplateTrashPurgeGuard`. Pre-publish validation (`DocxTemplateValidator`) hard-blocks
+> unknown placeholders, unclosed/mismatched loops, and dry-run fill errors while surfacing unused schema fields as warnings.
+> Generated `.docx` files save directly into real user working folders via normal DMS `FileService` write access/quotas/locks
+> using configurable filename patterns (`{{contract_no}}-{{date}}`) and `NEW_OR_VERSION` / `NEW_FILE` modes, with a
+> «ساخت از قالب» button in DMS Explorer and template/version provenance shown on `/files/file-info/{id}`
+> (`WordTemplateStandaloneAndValidationTest`). Steps 3–5, 7–8 remain planned.
 
 **Asked by the owner**: the Word templates made more general and wider.
 

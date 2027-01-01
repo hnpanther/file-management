@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl" xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+    <th:block th:replace="~{fragments.html :: head-assets}"></th:block>
+    <title th:text="#{nav.wordTemplates}"></title>
+</head>
+<body>
+<div th:replace="~{navbar.html :: navbar}"></div>
+<main class="container-fluid app-content workspace-page" x-data="{ panel: '' }">
+    <header class="dc-header">
+        <div>
+            <h1 th:text="#{nav.wordTemplates}"></h1>
+            <p>[[#{docControl.ui.templates.hint}]]</p>
+        </div>
+        <div class="dc-actions">
+            <button sec:authorize="hasAuthority('WORD_TEMPLATE_MANAGE') || hasAuthority('ADMIN')" type="button" class="btn btn-primary btn-sm"
+                    @click="panel = panel ? '' : 'new'" :aria-expanded="panel === 'new'"><i class="bi bi-plus-lg" aria-hidden="true"></i>[[#{docControl.ui.template.new}]]</button>
+            <a th:href="@{/word-templates/export.xlsx(q=${q})}" class="btn btn-outline-secondary btn-sm">
+                <i class="bi bi-file-earmark-excel" aria-hidden="true"></i><span th:text="#{excel.export}"></span></a>
+        </div>
+    </header>
+    <th:block th:replace="~{document-control/parts.html :: flash}"></th:block>
+
+    <div th:if="${selectedFolderLabel != null}" class="alert alert-info mb-4" role="status" id="wt-selected-folder-banner">
+        <i class="bi bi-folder2-open ms-1" aria-hidden="true"></i>
+        <span th:text="#{wordTemplate.explorerBanner(${selectedFolderLabel})}"></span>
+    </div>
+    <div th:if="${!wordTemplateRootConfigured}" sec:authorize="hasAuthority('WORD_TEMPLATE_MANAGE') || hasAuthority('ADMIN')"
+         class="alert alert-warning mb-4" role="alert" th:text="#{wordTemplate.error.rootFolderNotConfigured}"></div>
+
+    <section sec:authorize="hasAuthority('WORD_TEMPLATE_MANAGE') || hasAuthority('ADMIN')" class="dc-panel" x-show="panel === 'new'" x-cloak>
+        <div th:replace="~{document-control/parts.html :: panel-head(#{docControl.ui.template.new}, #{docControl.ui.template.new.hint})}"></div>
+        <form th:action="@{/word-templates}" method="post" class="dc-form">
+            <label class="dc-field sm:col-span-2"><span class="is-required">[[#{docControl.ui.title}]]</span><input type="text" name="title" required class="form-control" th:placeholder="#{docControl.ui.template.title.example}"></label>
+            <label class="dc-field"><span class="is-required">[[#{docControl.ui.template.key}]]</span><input type="text" name="templateKey" required class="form-control technical" dir="ltr" placeholder="FR_MEETING"></label>
+            <label class="dc-field"><span>[[#{docControl.ui.document.type}]]</span>
+                <select name="documentType" class="form-control">
+                    <th:block th:replace="~{document-control/parts.html :: options('docType', ${ {'FR','PR','WI','BL'} }, 'FR')}"></th:block>
+                </select></label>
+            <label class="dc-field"><span>[[#{docControl.ui.unit.owner}]]</span>
+                <select name="ownerUnitId" class="form-control"><option value="">[[#{docControl.ui.unit.all}]]</option>
+                    <th:block th:replace="~{document-control/parts.html :: units(${units}, null)}"></th:block></select></label>
+            <label class="dc-field"><span>[[#{wordTemplate.targetFolder.default}]]</span>
+                <select name="targetFolderId" class="form-control">
+                    <option value="">[[#{wordTemplate.targetFolder.chooseAtFill}]]</option>
+                    <option th:each="wf : ${writableFolders}" th:value="${wf.id()}" th:text="${wf.label()}"></option>
+                </select></label>
+            <label class="dc-field"><span>[[#{wordTemplate.fileNamePattern}]]</span>
+                <input type="text" name="fileNamePattern" class="form-control technical" dir="ltr" placeholder="{{submission_code}}">
+                <small>[[#{wordTemplate.fileNamePattern.hint}]]</small></label>
+            <label class="dc-field"><span>[[#{wordTemplate.outputMode}]]</span>
+                <select name="outputMode" class="form-control">
+                    <option value="NEW_OR_VERSION" th:text="#{wordTemplate.outputMode.NEW_OR_VERSION}"></option>
+                    <option value="NEW_FILE" th:text="#{wordTemplate.outputMode.NEW_FILE}"></option>
+                </select></label>
+            <label class="dc-check self-end"><input type="checkbox" name="allowTargetOverride" value="true" checked>
+                <span>[[#{wordTemplate.allowTargetOverride}]]</span></label>
+            <label class="dc-field sm:col-span-2"><span>[[#{docControl.ui.note}]]</span><input type="text" name="description" class="form-control"></label>
+            <div class="is-wide"><button type="submit" class="btn btn-primary">[[#{docControl.ui.template.save}]]</button></div>
+        </form>
+    </section>
+
+    <section class="dc-list mb-5">
+        <th:block th:replace="~{fragments.html :: dc-search-bar('/word-templates', ${q}, #{docControl.ui.templates.search})}"></th:block>
+        <th:block th:if="${#lists.isEmpty(templates)}"><div th:replace="~{document-control/parts.html :: empty('bi-ui-checks', #{docControl.ui.templates.none})}"></div></th:block>
+        <div th:unless="${#lists.isEmpty(templates)}" class="overflow-x-auto">
+            <table class="dc-table">
+                <thead><tr><th>[[#{docControl.ui.template}]]</th><th class="hidden md:table-cell">[[#{wordTemplate.targetFolder.default}]]</th><th class="hidden md:table-cell">[[#{docControl.ui.unit.owner}]]</th><th>[[#{docControl.ui.state}]]</th><th></th></tr></thead>
+                <tbody>
+                <tr th:each="t : ${templates}">
+                    <td class="is-main">
+                        <a th:href="${folderId != null} ? @{/word-templates/{id}(id=${t.externalId()},folderId=${folderId})} : @{/word-templates/{id}(id=${t.externalId()})}" th:text="${t.title()}"></a>
+                        <span class="dc-code" th:text="${t.templateKey()}"></span>
+                    </td>
+                    <td class="hidden md:table-cell text-xs text-ink-600" th:text="${t.targetFolderLabel()} ?: #{wordTemplate.targetFolder.chooseAtFill}"></td>
+                    <td class="hidden md:table-cell" th:text="${t.ownerUnitName()} ?: #{docControl.ui.unit.all}"></td>
+                    <td><span th:replace="~{document-control/parts.html :: state('templateState', ${t.publishedVersionNumber() != null ? 'PUBLISHED' : 'DRAFT'})}"></span></td>
+                    <td><a th:if="${t.publishedVersionNumber() != null}" sec:authorize="hasAuthority('WORD_TEMPLATE_USE') || hasAuthority('ADMIN')"
+                           th:href="${folderId != null} ? @{/word-templates/{id}(id=${t.externalId()},folderId=${folderId})} : @{/word-templates/{id}(id=${t.externalId()})}"
+                           class="btn btn-sm btn-primary">[[#{docControl.ui.template.fill}]]</a></td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+        <th:block th:replace="~{fragments.html :: dc-pagination('/word-templates', ${q}, ${pageSlice})}"></th:block>
+    </section>
+
+    <section th:if="${!#lists.isEmpty(submissions)}" class="card">
+        <div class="card-body">
+            <div class="dc-section-head"><h2>[[#{docControl.ui.submissions}]]</h2></div>
+            <ul class="dc-rows">
+                <li th:each="s : ${submissions}" class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="min-w-0"><strong class="font-medium text-ink-900" th:text="${s.title()}"></strong>
+                        <p class="mt-0.5 text-xs text-ink-500"><span class="dc-code" th:text="${s.submissionCode()}"></span> · <span th:text="${s.templateTitle()}"></span></p></div>
+                    <a th:if="${s.generatedFileRef() != null and s.generatedFileRef().accessible()}" class="btn btn-sm btn-outline-secondary"
+                       th:href="@{/files/file-info/{id}(id=${s.generatedFileRef().fileInfoId()})}"><i class="bi bi-file-earmark-word" aria-hidden="true"></i>[[#{docControl.ui.submission.file}]]</a>
+                    <span th:if="${s.generatedFileRef() != null and !s.generatedFileRef().accessible()}" class="text-xs text-ink-500" th:text="#{docControl.document.restricted}"></span>
+                </li>
+            </ul>
+        </div>
+    </section>
+</main>
+<th:block th:replace="~{fragments.html :: scripts}"></th:block>
+<th:block th:replace="~{document-control/parts.html :: scripts}"></th:block>
+</body>
+</html>

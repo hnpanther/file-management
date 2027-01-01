@@ -217,8 +217,8 @@ public class DataInitializer {
         missing.removeAll(existing);
 
         // Preserve a pre-upgrade custom role and its members without promoting them.
-        if (missing.contains(PermissionEnum.IMS_COORDINATE)) {
-            String name = FixedRole.IMS_MANAGER.roleName();
+        if (missing.contains(PermissionEnum.DOC_CONTROL_COORDINATE)) {
+            String name = FixedRole.DOC_CONTROL_MANAGER.roleName();
             roleRepository.findByRoleNameIgnoreCase(name).ifPresent(existingRole -> {
                 existingRole.setRoleName(unusedName(name + PREVIOUS_SUFFIX));
                 roleRepository.saveAndFlush(existingRole);

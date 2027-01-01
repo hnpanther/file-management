@@ -25,8 +25,8 @@ class UploadChannelTest {
         assertThat(at("", "/api/v2/docs/a.pdf")).isEqualTo(UploadChannel.API_V2);
         assertThat(at("", "/dav/Work/a.docx")).isEqualTo(UploadChannel.DAV);
         assertThat(at("", "/s3/docs/a.pdf")).isEqualTo(UploadChannel.S3);
-        assertThat(at("", "/ims/documents")).isEqualTo(UploadChannel.IMS);
-        assertThat(at("/fm", "/fm/ims/documents")).isEqualTo(UploadChannel.IMS);
+        assertThat(at("", "/document-control/documents")).isEqualTo(UploadChannel.DOC_CONTROL);
+        assertThat(at("/fm", "/fm/document-control/documents")).isEqualTo(UploadChannel.DOC_CONTROL);
         assertThat(at("", "/%73%33/docs/a.pdf")).as("the handler is found decoded, and so is this").isEqualTo(UploadChannel.S3);
     }
 

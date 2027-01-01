@@ -101,6 +101,16 @@
                             </div>
                         </dd>
                     </div>
+                    <div class="md:col-span-2" th:if="${wordTemplateProvenance != null}" id="file-word-template-provenance">
+                        <dt th:text="#{file.provenance.label}">منشأ قالب Word</dt>
+                        <dd class="flex flex-wrap items-center gap-2">
+                            <span class="badge badge-progress" th:text="#{file.provenance.badge(${wordTemplateProvenance.templateTitle()}, ${wordTemplateProvenance.versionNumber()})}"></span>
+                            <a sec:authorize="hasAuthority('WORD_TEMPLATE_USE') || hasAuthority('WORD_TEMPLATE_MANAGE') || hasAuthority('ADMIN')"
+                               th:href="@{/word-templates/{id}(id=${wordTemplateProvenance.templateExternalId()})}"
+                               class="text-xs text-brand-700 hover:underline"
+                               th:text="#{file.provenance.openTemplate}">مشاهدهٔ قالب</a>
+                        </dd>
+                    </div>
                 </dl>
                 <!-- The file's metadata - its newest revision's (roadmap 12.2) - and where to change it. -->
                 <div class="form-section" id="file-metadata">

@@ -41,7 +41,7 @@ public enum FixedRole {
 
     ADMIN,
     USER,
-    IMS_MANAGER;
+    DOC_CONTROL_MANAGER;
 
     /**
      * What the USER role holds. A group added here reaches every account on the next start; one
@@ -55,11 +55,13 @@ public enum FixedRole {
             PermissionGroup.TRASH,
             PermissionGroup.FOLDER_MANAGE,
             PermissionGroup.SHARE_LINKS,
-            PermissionGroup.IMS_CORE));
+            PermissionGroup.DOC_CONTROL_CORE,
+            PermissionGroup.WORD_TEMPLATES_USE));
 
-    /** Full IMS business scope. No platform, identity, signature or grant administration. */
-    private static final Set<PermissionEnum> IMS_PERMISSIONS = Collections.unmodifiableSet(PermissionGroup.membersOf(
-            PermissionGroup.IMS_CORE, PermissionGroup.IMS_DOCUMENT_CONTROL, PermissionGroup.IMS_COORDINATION));
+    /** Full Document Control and Word Templates business scope. No platform, identity, signature or grant administration. */
+    private static final Set<PermissionEnum> DOC_CONTROL_PERMISSIONS = Collections.unmodifiableSet(PermissionGroup.membersOf(
+            PermissionGroup.DOC_CONTROL_CORE, PermissionGroup.DOC_CONTROL_MANAGEMENT, PermissionGroup.DOC_CONTROL_COORDINATION,
+            PermissionGroup.WORD_TEMPLATES_USE, PermissionGroup.WORD_TEMPLATES_ADMIN));
 
     /** The role's name as stored in {@code role.role_name}. */
     public String roleName() {
@@ -75,7 +77,7 @@ public enum FixedRole {
         return switch (this) {
             case USER -> USER_PERMISSIONS;
             case ADMIN -> everything();
-            case IMS_MANAGER -> IMS_PERMISSIONS;
+            case DOC_CONTROL_MANAGER -> DOC_CONTROL_PERMISSIONS;
         };
     }
 

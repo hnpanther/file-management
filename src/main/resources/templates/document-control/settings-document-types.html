@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl" xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+    <th:block th:replace="~{fragments.html :: head-assets}"></th:block>
+    <title th:text="#{docControl.docTypes.pageTitle}"></title>
+</head>
+<body>
+<div th:replace="~{navbar.html :: navbar}"></div>
+<main class="container-fluid app-content workspace-page" x-data="{ panel: '' }">
+    <header class="dc-header">
+        <div>
+            <h1 th:text="#{docControl.docTypes.heading}"></h1>
+            <p th:text="#{docControl.docTypes.hint}"></p>
+        </div>
+        <div class="dc-actions">
+            <button type="button" class="btn btn-primary btn-sm"
+                    @click="panel = panel === 'new' ? '' : 'new'" :aria-expanded="panel === 'new'">
+                <i class="bi bi-plus-lg" aria-hidden="true"></i><span th:text="#{docControl.docTypes.new}"></span>
+            </button>
+        </div>
+    </header>
+    <th:block th:replace="~{document-control/parts.html :: flash}"></th:block>
+
+    <section class="dc-panel" x-show="panel === 'new'" x-cloak>
+        <div th:replace="~{document-control/parts.html :: panel-head(#{docControl.docTypes.new}, #{docControl.docTypes.new.hint})}"></div>
+        <form th:action="@{/document-control/settings/document-types}" method="post" class="flex flex-col gap-4">
+            <div class="dc-form">
+                <label class="dc-field">
+                    <span class="is-required" th:text="#{docControl.docTypes.prefix}"></span>
+                    <input type="text" name="codePrefix" required pattern="[A-Za-z0-9]{2,12}" maxlength="12"
+                           class="form-control technical" dir="ltr" placeholder="CN">
+                    <small th:text="#{docControl.docTypes.prefixHint}"></small>
+                </label>
+                <label class="dc-field sm:col-span-2">
+                    <span class="is-required" th:text="#{docControl.ui.title}"></span>
+                    <input type="text" name="title" required maxlength="200" class="form-control"
+                           th:placeholder="#{docControl.docTypes.titleExample}">
+                </label>
+                <label class="dc-field">
+                    <span th:text="#{docControl.ui.document.cycle}"></span>
+                    <input type="number" name="reviewPeriodMonths" value="12" min="1" max="120" required class="form-control">
+                </label>
+            </div>
+
+            <div class="border-t border-ink-100 pt-4"
+                 th:attr="data-role-approver=#{docControl.ui.approval.role},data-role-final=#{docControl.ui.approval.role.final},data-optional='true'"
+                 x-data="dcStageApproverBuilder()">
+                <div class="mb-2">
+                    <strong class="text-sm" th:text="#{docControl.docTypes.defaultRoute}"></strong>
+                    <p class="text-xs text-ink-500" th:text="#{docControl.docTypes.defaultRouteHint}"></p>
+                </div>
+                <div class="flex flex-col gap-3">
+                    <template x-for="(st, sIdx) in stages" :key="st.uid">
+                        <fieldset class="m-0 rounded-[var(--radius-card)] border border-ink-200 bg-white p-3">
+                            <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+                                <strong class="text-xs">[[#{docControl.ui.approval.stage}]] <span x-text="(sIdx + 1).toLocaleString('fa-IR')"></span></strong>
+                                <div class="dc-actions">
+                                    <select x-model="st.rule" x-show="st.members.length > 1" class="form-control w-auto py-1 text-xs" th:aria-label="#{docControl.ui.approval.rule}">
+                                        <option value="ALL">[[#{docControl.ui.approval.rule.all}]]</option>
+                                        <option value="ANY">[[#{docControl.ui.approval.rule.any}]]</option>
+                                    </select>
+                                    <button type="button" @click="removeStage(sIdx)" x-show="stages.length > 1" class="btn btn-sm btn-danger-outline">[[#{docControl.ui.approval.stage.remove}]]</button>
+                                </div>
+                            </div>
+                            <template x-for="(m, mIdx) in st.members" :key="m.uid">
+                                <div class="mb-2 flex flex-wrap items-end gap-2">
+                                    <input type="hidden" name="approverStages" :value="sIdx + 1">
+                                    <input type="hidden" name="approverStageRules" :value="st.rule">
+                                    <input type="hidden" name="approverUserIds" :value="m.userId">
+                                    <label class="dc-field relative min-w-52 flex-1"><span>[[#{docControl.ui.approval.person}]]</span>
+                                        <input type="text" x-model="m.query" autocomplete="off" class="form-control" th:placeholder="#{docControl.ui.person.search}"
+                                               @input="typed(m)" @input.debounce.200ms="searchUser(sIdx, mIdx)"
+                                               @focus="m.userId || searchUser(sIdx, mIdx)" @keydown.escape="m.results = []" @blur="closeSoon(m)">
+                                        <div x-show="m.results && m.results.length > 0" class="dc-choice-list">
+                                            <template x-for="u in m.results" :key="u.id">
+                                                <button type="button" @click="pickUser(sIdx, mIdx, u)" class="block w-full rounded px-2.5 py-1.5 text-start hover:bg-brand-50" x-text="u.label"></button>
+                                            </template>
+                                        </div>
+                                    </label>
+                                    <label class="dc-field min-w-40"><span>[[#{docControl.ui.approval.as}]]</span>
+                                        <input type="text" name="approverRoles" x-model="m.role" class="form-control"></label>
+                                    <button type="button" @click="removeMember(sIdx, mIdx)" x-show="st.members.length > 1" class="btn btn-sm btn-danger-outline">[[#{docControl.ui.remove}]]</button>
+                                </div>
+                            </template>
+                            <button type="button" @click="addMember(sIdx)" class="btn btn-sm btn-outline-secondary">
+                                <i class="bi bi-person-plus" aria-hidden="true"></i>[[#{docControl.ui.approval.person.add}]]
+                            </button>
+                        </fieldset>
+                    </template>
+                    <div class="dc-actions">
+                        <button type="button" @click="addStage()" class="btn btn-sm btn-outline-secondary">
+                            <i class="bi bi-plus-lg" aria-hidden="true"></i>[[#{docControl.ui.approval.stage.add}]]
+                        </button>
+                        <label class="dc-check"><input type="radio" name="defaultApprovalMode" value="SEQUENTIAL" checked><span>[[#{docControl.ui.approval.sequential}]]</span></label>
+                        <label class="dc-check"><input type="radio" name="defaultApprovalMode" value="PARALLEL"><span>[[#{docControl.ui.approval.parallel}]]</span></label>
+                    </div>
+                </div>
+            </div>
+
+            <div>
+                <button type="submit" class="btn btn-primary" th:text="#{docControl.ui.save}"></button>
+            </div>
+        </form>
+    </section>
+
+    <section class="dc-list">
+        <div th:if="${#lists.isEmpty(documentTypes)}" th:insert="~{document-control/parts.html :: empty('bi-tags', #{docControl.docTypes.empty})}"></div>
+        <div th:unless="${#lists.isEmpty(documentTypes)}" class="flex flex-col divide-y divide-ink-100">
+            <details th:each="dt : ${documentTypes}" class="dc-more">
+                <summary class="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="dc-code" th:text="${dt.codePrefix()}"></span>
+                        <strong class="text-sm font-semibold text-ink-900" th:text="${dt.title()}"></strong>
+                        <span class="badge" th:classappend="${dt.active()} ? 'badge-success' : ''"
+                              th:text="${dt.active()} ? #{docControl.docTypes.active} : #{docControl.docTypes.inactive}"></span>
+                        <span class="text-xs text-ink-500" th:text="#{docControl.docTypes.reviewCycleSummary(${dt.reviewPeriodMonths()})}"></span>
+                        <span class="text-xs text-ink-500" th:text="#{docControl.docTypes.docCount(${dt.documentCount()})}"></span>
+                        <span th:if="${!#lists.isEmpty(dt.defaultRoute())}" class="badge badge-progress"
+                              th:text="#{docControl.docTypes.routeStepsCount(${dt.defaultRoute().size()})}"></span>
+                    </div>
+                </summary>
+                <div class="border-t border-ink-100 bg-ink-50/40 p-4">
+                    <form th:action="@{/document-control/settings/document-types/{id}(id=${dt.id()})}" method="post" class="flex flex-col gap-4">
+                        <div class="dc-form">
+                            <label class="dc-field">
+                                <span class="is-required" th:text="#{docControl.docTypes.prefix}"></span>
+                                <input type="text" name="codePrefix" th:value="${dt.codePrefix()}" required
+                                       pattern="[A-Za-z0-9]{2,12}" maxlength="12"
+                                       th:readonly="${dt.documentCount() > 0}"
+                                       class="form-control technical" dir="ltr">
+                                <small th:if="${dt.documentCount() > 0}" th:text="#{docControl.docTypes.prefixLockedHint}"></small>
+                            </label>
+                            <label class="dc-field sm:col-span-2">
+                                <span class="is-required" th:text="#{docControl.ui.title}"></span>
+                                <input type="text" name="title" th:value="${dt.title()}" required maxlength="200" class="form-control">
+                            </label>
+                            <label class="dc-field">
+                                <span th:text="#{docControl.ui.document.cycle}"></span>
+                                <input type="number" name="reviewPeriodMonths" th:value="${dt.reviewPeriodMonths()}" min="1" max="120" required class="form-control">
+                            </label>
+                        </div>
+
+                        <div class="border-t border-ink-200 pt-3"
+                             th:attr="data-role-approver=#{docControl.ui.approval.role},data-role-final=#{docControl.ui.approval.role.final}"
+                             x-data="dcStageApproverBuilder()">
+                            <div hidden>
+                                <span th:each="rs : ${dt.defaultRoute()}"
+                                      th:attr="data-prior-stage=${rs.stageNumber()},data-rule=${rs.stageRule()},data-role=${rs.roleLabel()},data-user=${rs.approverUserId()},data-label=${rs.approverName()}"></span>
+                            </div>
+                            <strong class="mb-2 block text-xs font-semibold text-ink-700" th:text="#{docControl.docTypes.defaultRoute}"></strong>
+                            <div class="flex flex-col gap-3">
+                                <template x-for="(st, sIdx) in stages" :key="st.uid">
+                                    <fieldset class="m-0 rounded-[var(--radius-card)] border border-ink-200 bg-white p-3">
+                                        <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+                                            <strong class="text-xs">[[#{docControl.ui.approval.stage}]] <span x-text="(sIdx + 1).toLocaleString('fa-IR')"></span></strong>
+                                            <div class="dc-actions">
+                                                <select x-model="st.rule" x-show="st.members.length > 1" class="form-control w-auto py-1 text-xs" th:aria-label="#{docControl.ui.approval.rule}">
+                                                    <option value="ALL">[[#{docControl.ui.approval.rule.all}]]</option>
+                                                    <option value="ANY">[[#{docControl.ui.approval.rule.any}]]</option>
+                                                </select>
+                                                <button type="button" @click="removeStage(sIdx)" x-show="stages.length > 1" class="btn btn-sm btn-danger-outline">[[#{docControl.ui.approval.stage.remove}]]</button>
+                                            </div>
+                                        </div>
+                                        <template x-for="(m, mIdx) in st.members" :key="m.uid">
+                                            <div class="mb-2 flex flex-wrap items-end gap-2">
+                                                <input type="hidden" name="approverStages" :value="sIdx + 1">
+                                                <input type="hidden" name="approverStageRules" :value="st.rule">
+                                                <input type="hidden" name="approverUserIds" :value="m.userId">
+                                                <label class="dc-field relative min-w-52 flex-1"><span>[[#{docControl.ui.approval.person}]]</span>
+                                                    <input type="text" x-model="m.query" autocomplete="off" class="form-control" th:placeholder="#{docControl.ui.person.search}"
+                                                           @input="typed(m)" @input.debounce.200ms="searchUser(sIdx, mIdx)"
+                                                           @focus="m.userId || searchUser(sIdx, mIdx)" @keydown.escape="m.results = []" @blur="closeSoon(m)">
+                                                    <div x-show="m.results && m.results.length > 0" class="dc-choice-list">
+                                                        <template x-for="u in m.results" :key="u.id">
+                                                            <button type="button" @click="pickUser(sIdx, mIdx, u)" class="block w-full rounded px-2.5 py-1.5 text-start hover:bg-brand-50" x-text="u.label"></button>
+                                                        </template>
+                                                    </div>
+                                                </label>
+                                                <label class="dc-field min-w-40"><span>[[#{docControl.ui.approval.as}]]</span>
+                                                    <input type="text" name="approverRoles" x-model="m.role" class="form-control"></label>
+                                                <button type="button" @click="removeMember(sIdx, mIdx)" x-show="st.members.length > 1" class="btn btn-sm btn-danger-outline">[[#{docControl.ui.remove}]]</button>
+                                            </div>
+                                        </template>
+                                        <button type="button" @click="addMember(sIdx)" class="btn btn-sm btn-outline-secondary">
+                                            <i class="bi bi-person-plus" aria-hidden="true"></i>[[#{docControl.ui.approval.person.add}]]
+                                        </button>
+                                    </fieldset>
+                                </template>
+                                <div class="dc-actions">
+                                    <button type="button" @click="addStage()" class="btn btn-sm btn-outline-secondary">
+                                        <i class="bi bi-plus-lg" aria-hidden="true"></i>[[#{docControl.ui.approval.stage.add}]]
+                                    </button>
+                                    <label class="dc-check"><input type="radio" name="defaultApprovalMode" value="SEQUENTIAL" th:checked="${dt.defaultApprovalMode() != 'PARALLEL'}"><span>[[#{docControl.ui.approval.sequential}]]</span></label>
+                                    <label class="dc-check"><input type="radio" name="defaultApprovalMode" value="PARALLEL" th:checked="${dt.defaultApprovalMode() == 'PARALLEL'}"><span>[[#{docControl.ui.approval.parallel}]]</span></label>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="dc-actions">
+                            <button type="submit" class="btn btn-primary btn-sm" th:text="#{docControl.ui.save}"></button>
+                        </div>
+                    </form>
+
+                    <div class="mt-3 flex flex-wrap items-center gap-2 border-t border-ink-200 pt-3">
+                        <form th:action="@{/document-control/settings/document-types/{id}/toggle(id=${dt.id()})}" method="post">
+                            <input type="hidden" name="active" th:value="${!dt.active()}">
+                            <button type="submit" class="btn btn-sm btn-outline-secondary"
+                                    th:text="${dt.active()} ? #{docControl.docTypes.deactivate} : #{docControl.docTypes.activate}"></button>
+                        </form>
+                        <form th:if="${dt.documentCount() == 0}"
+                              th:action="@{/document-control/settings/document-types/{id}/delete(id=${dt.id()})}" method="post">
+                            <button type="submit" class="btn btn-sm btn-danger-outline" th:text="#{docControl.ui.remove}"></button>
+                        </form>
+                    </div>
+                </div>
+            </details>
+        </div>
+    </section>
+</main>
+<th:block th:replace="~{fragments.html :: scripts}"></th:block>
+<script th:src="@{/js/doc-control-approval.js}"></script>
+<th:block th:replace="~{document-control/parts.html :: scripts}"></th:block>
+</body>
+</html>

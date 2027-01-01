@@ -74,7 +74,7 @@ A request made with an API key **runs as the key's creator** for the record - `a
   * **USER** - what every account is given: reading, writing, deleting files, managing folders, share links
     (`FixedRole.USER_PERMISSIONS`) - and **no grant**. With folder access on, a person with USER alone reaches their
     own personal folder (a direct `WRITE` grant) and nothing else.
-  * **IMS_MANAGER** (مسئول IMS) covers IMS operations across units, including confidential records and
+  * **DOC_CONTROL_MANAGER** (مسئول کنترل اسناد) covers Document Control & Word Templates operations across units, including confidential records and
     master data. It grants no platform settings, role administration, WebDAV or raw folder access.
     The role is assigned explicitly. A custom role already named IMS_MANAGER is preserved under an unused
     IMS_MANAGER_PREVIOUS name when the coordination permission is first seeded. Its members stay with that role.
@@ -294,7 +294,7 @@ reads the same statements (`AccessGrantReader`), so the two cannot disagree.
 | Force-unlock another user's checked-out file (roadmap 13.4) | `FORCE_UNLOCK_FILE` (`FILE_LOCK_ADMIN`, `ADMIN` by default) | `WRITE` on the file's folder |
 | Run an on-demand SHA-256 storage integrity check (roadmap 13.2) | `RUN_INTEGRITY_CHECK` (`SETTINGS_ADMIN`) | - (whole storage) |
 | Mount folders as a network drive over WebDAV (`/dav/**`, roadmap 13.19, [docs/webdav.md](webdav.md)) | `WEBDAV_ACCESS` (`WEBDAV`, `ADMIN` by default; NOT in `USER`) | Each operation checks the same endpoint permission (`DOWNLOAD_FILE`, `SAVE_NEW_FILE`, `SAVE_NEW_FILE_DETAILS`, `REST_CREATE_FOLDER`, `REST_DELETE_FILE_INFO`, `REST_DELETE_FOLDER`, `REST_DELETE_FOLDER_TREE`, `CHECK_OUT_FILE`, …) and the user's folder/class grants (`READ` or `WRITE`) |
-| Integrated Management System (`/ims/**`, [docs/ims.md](ims.md)) | `USER` receives `IMS_CORE`. `IMS_MANAGER` adds document control and coordination. `IMS_ADMIN` covers sensitive IMS settings. | Enforces three layers: endpoint permission, `org_unit` role grants + participation + confidentiality (`ImsScopeService`), and DMS folder grants on linked documents (`DOC-LINK` redaction) |
+| Document Control (`/document-control/**`) & Word Templates (`/word-templates/**`, [docs/document-control.md](document-control.md)) | `USER` receives `DOC_CONTROL_CORE` and `WORD_TEMPLATES_USE`. `DOC_CONTROL_MANAGER` adds `DOC_CONTROL_MANAGEMENT`, `DOC_CONTROL_COORDINATION`, and `WORD_TEMPLATES_ADMIN`. `DOC_CONTROL_ADMIN` covers sensitive org-unit grants. | Enforces endpoint permissions, `org_unit` role grants + participation + confidentiality (`DocControlScopeService`), and normal DMS folder `WRITE` grants on generated Word template outputs |
 | Change one's own local password (roadmap 13.14) | any signed-in local user (`isAuthenticated()`, `/account/change-password`) | - (own account only; AD-only accounts excluded) |
 
 ---

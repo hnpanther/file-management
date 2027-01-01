@@ -68,7 +68,8 @@ com.hnp.filemanagement
 ├── identity/   users, roles, permissions, API keys, local password policy (13.14); security/
 │               (sign-in, Active Directory, forced password change, the filter chains) and
 │               bootstrap/ (the fixed roles and the first administrator)
-├── ims/        modular Integrated Management System (Phase 8, docs/ims.md): isolated behind
+├── doccontrol/ modular Document Control (Phase 8, docs/document-control.md): isolated behind
+├── wordtemplate/ standalone Word (.docx) template builder & generator (roadmap 8.27): independent of doccontrol
 │               port/ and adapter/ (checked by ImsModuleBoundaryTest); core/ (org units, scope,
 │               numbering, the inbox), and document/ (controlled documents and their approval,
 │               versioned form builder & pure-Java .docx engine)
@@ -1011,7 +1012,7 @@ carries `@PreAuthorize("hasAuthority('X') || hasAuthority('ADMIN')")`.
 
 ### Roles: two fixed, the rest edited on a three-tab page (1.9.0)
 
-* **`FixedRole`** defines three built-in roles. **IMS_MANAGER** coordinates IMS across units, with no platform privileges. **ADMIN** is
+* **`FixedRole`** defines three built-in roles. **DOC_CONTROL_MANAGER** coordinates Document Control across units, with no platform privileges. **ADMIN** is
   everything, and says so: the name gives its holders the `ADMIN` wildcard and passes every folder
   check (`FolderAccessService`); the role *holds* every assignable permission row
   (`FixedRole.everything()`, computed from `PermissionEnum`, so a constant added in a release is

@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl" xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+    <th:block th:replace="~{fragments.html :: head-assets}"></th:block>
+    <title th:text="#{nav.docControl.inbox}"></title>
+</head>
+<body>
+<div th:replace="~{navbar.html :: navbar}"></div>
+<main class="container-fluid app-content workspace-page"
+      th:with="nothing=${#lists.isEmpty(pendingDocApprovals) and #lists.isEmpty(docInboxItems)}">
+    <header class="dc-header">
+        <div>
+            <h1 th:text="#{nav.docControl.inbox}"></h1>
+            <p>[[#{docControl.ui.inbox.hint}]]</p>
+        </div>
+        <div class="dc-actions">
+            <span th:if="${mySignature != null}" class="badge badge-success"><i class="bi bi-pen me-1" aria-hidden="true"></i>[[#{docControl.ui.inbox.signature}]]</span>
+            <a th:href="@{/document-control/inbox/export.xlsx(q=${q})}" class="btn btn-outline-secondary btn-sm">
+                <i class="bi bi-file-earmark-excel" aria-hidden="true"></i><span th:text="#{excel.export}"></span></a>
+        </div>
+    </header>
+    <th:block th:replace="~{document-control/parts.html :: flash}"></th:block>
+
+    <div class="dc-list mb-5"><th:block th:replace="~{fragments.html :: dc-search-bar('/document-control/inbox', ${q}, #{docControl.ui.inbox.search})}"></th:block>
+        <th:block th:if="${nothing}"><div th:replace="~{document-control/parts.html :: empty('bi-check2-circle', #{docControl.ui.dashboard.nothing})}"></div></th:block></div>
+
+    <section th:if="${!#lists.isEmpty(pendingDocApprovals)}" class="card mb-5">
+        <div class="card-body">
+            <div class="dc-section-head"><h2>[[#{docControl.ui.inbox.approvals}]] <span class="dc-count" th:text="${pendingDocApprovals.size()}"></span></h2></div>
+            <ul class="dc-rows">
+                <li th:each="pa : ${pendingDocApprovals}" class="flex flex-wrap items-start justify-between gap-3">
+                    <div class="min-w-0">
+                        <a th:href="@{/document-control/documents/{id}(id=${pa.documentExternalId()})}" class="font-semibold text-ink-900 hover:text-brand-700" th:text="${pa.documentTitle()}"></a>
+                        <p class="mt-0.5 text-xs text-ink-500"><span class="dc-code" th:text="${pa.documentCode() + ' · ' + pa.revisionLabel()}"></span>
+                            · <span th:text="${pa.roleLabel()}"></span></p>
+                    </div>
+                    <div class="dc-actions">
+                        <a th:href="@{/document-control/documents/{id}(id=${pa.documentExternalId()})}" class="btn btn-sm btn-primary">[[#{docControl.ui.inbox.see}]]</a>
+                        <details name="dc-ask" class="dc-ask">
+                            <summary class="btn btn-sm btn-outline-secondary">[[#{docControl.ui.decide}]]</summary>
+                            <form th:action="@{/document-control/documents/{d}/revisions/{r}/approvers/{s}/decide(d=${pa.documentExternalId()},r=${pa.revisionExternalId()},s=${pa.stepExternalId()})}" method="post">
+                                <input type="hidden" name="returnTo" value="/document-control/inbox">
+                                <input type="text" name="comment" class="form-control" th:placeholder="#{docControl.ui.task.verify.note}" th:aria-label="#{docControl.ui.note}">
+                                <div class="dc-actions">
+                                    <button type="submit" name="approved" value="true" class="btn btn-sm btn-primary">[[#{docControl.ui.inbox.sign}]]</button>
+                                    <button type="submit" name="approved" value="false" class="btn btn-sm btn-danger-outline">[[#{docControl.ui.return}]]</button>
+                                </div>
+                            </form>
+                        </details>
+                    </div>
+                </li>
+            </ul>
+        </div>
+    </section>
+
+    <section th:if="${!#lists.isEmpty(docInboxItems)}" class="card mb-5">
+        <div class="card-body">
+            <div class="dc-section-head"><h2>[[#{docControl.ui.inbox.documents}]] <span class="dc-count" th:text="${docInboxItems.size()}"></span></h2></div>
+            <ul class="dc-rows">
+                <li th:each="di : ${docInboxItems}" class="flex flex-wrap items-start justify-between gap-3">
+                    <div class="min-w-0">
+                        <a th:href="@{/document-control/documents/{id}(id=${di.documentExternalId()})}" class="font-semibold text-ink-900 hover:text-brand-700" th:text="${di.documentTitle()}"></a>
+                        <span th:if="${di.kind() == 'DOCUMENT_CONTROL_CHECK'}" class="badge badge-progress">[[#{docControl.ui.inbox.check}]]</span>
+                        <span th:if="${di.kind() == 'DOCUMENT_FINALIZE'}" class="badge badge-success">[[#{docControl.ui.inbox.finalize}]]</span>
+                        <span th:if="${di.kind() == 'DOCUMENT_DRAFT_REVISION'}" class="badge badge-warning">[[#{docControl.ui.inbox.fix}]]</span>
+                        <p class="mt-0.5 text-xs text-ink-500"><span class="dc-code" th:text="${di.documentCode()}"></span> · <span dir="ltr" th:text="${@jalali.format(di.createdAt())}"></span></p>
+                        <p class="mt-1 text-sm text-ink-700" th:text="${di.description() != null ? di.description() : di.title()}"></p>
+                    </div>
+                    <a th:href="@{/document-control/documents/{id}(id=${di.documentExternalId()})}" class="btn btn-sm btn-primary">[[#{docControl.ui.inbox.go}]]</a>
+                </li>
+            </ul>
+        </div>
+    </section>
+
+    <details class="card dc-more mb-4" th:if="${!#lists.isEmpty(decisions)}">
+        <summary class="px-5 py-4">[[#{docControl.ui.inbox.decisions}]]</summary>
+        <div class="overflow-x-auto border-t border-ink-100">
+            <table class="dc-table">
+                <thead><tr><th>[[#{docControl.ui.document}]]</th><th>[[#{docControl.ui.document.version}]]</th><th>[[#{docControl.ui.inbox.action}]]</th><th>[[#{docControl.ui.note}]]</th><th>[[#{docControl.ui.when}]]</th></tr></thead>
+                <tbody><tr th:each="item : ${decisions}">
+                    <td><a th:if="${item.externalId() != null}" th:href="@{/document-control/documents/{id}(id=${item.externalId()})}" th:text="${item.code() + ' — ' + item.title()}"></a>
+                        <span th:unless="${item.externalId() != null}" th:text="${item.code()}"></span></td>
+                    <td class="dc-code" th:text="${item.revision()}"></td>
+                    <td th:text="${#messages.msg('docControl.action.' + item.status())}"></td>
+                    <td th:text="${item.comment()}"></td>
+                    <td class="dc-date" dir="ltr" th:text="${@jalali.format(item.decidedAt())}"></td>
+                </tr></tbody>
+            </table>
+        </div>
+    </details>
+</main>
+<th:block th:replace="~{fragments.html :: scripts}"></th:block>
+<th:block th:replace="~{document-control/parts.html :: scripts}"></th:block>
+</body>
+</html>

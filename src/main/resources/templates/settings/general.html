@@ -48,15 +48,29 @@
                 </div>
 
                 <div class="form-group border-t border-ink-100 pt-4 mt-4">
-                    <label for="imsRootFolderId" class="control-label" th:text="#{generalSettings.imsFolder.title}">پوشهٔ اختصاصی ماژول IMS (در ریشهٔ Home)</label>
-                    <p class="mb-2 text-xs text-ink-500" th:text="#{generalSettings.imsFolder.hint}">
-                        مانند پوشهٔ Profiles، می‌توانید یک پوشه در ریشهٔ Home را به ماژول IMS اختصاص دهید تا اسناد کنترل‌شدهٔ امضاشده و فرم‌های تولیدشده به‌طور خودکار در زیرپوشه‌های آن ذخیره شوند و از حذف تصادفی محافظت گردد.
+                    <label for="docControlRootFolderId" class="control-label" th:text="#{generalSettings.docControlFolder.title}">پوشهٔ اختصاصی کنترل و گردش اسناد (در ریشهٔ Home)</label>
+                    <p class="mb-2 text-xs text-ink-500" th:text="#{generalSettings.docControlFolder.hint}">
+                        مانند پوشهٔ Profiles، می‌توانید یک پوشه در ریشهٔ Home را به کنترل و گردش اسناد اختصاص دهید تا اسناد کنترل‌شده و نسخه‌های امضاشده به‌طور خودکار در زیرپوشه‌های آن ذخیره شوند و از حذف تصادفی محافظت گردد.
                     </p>
-                    <select id="imsRootFolderId" name="imsRootFolderId" class="form-control max-w-md"
+                    <select id="docControlRootFolderId" name="docControlRootFolderId" class="form-control max-w-md"
                             th:attr="disabled=${#authorization.expression('hasAuthority(''SAVE_GENERAL_SETTINGS'') || hasAuthority(''ADMIN'')')} ? null : 'disabled'">
-                        <option value="" th:text="#{generalSettings.imsFolder.none}">— بدون پوشهٔ اختصاصی (انتخاب دستی) —</option>
+                        <option value="" th:text="#{generalSettings.docControlFolder.none}">— بدون پوشهٔ اختصاصی (انتخاب دستی) —</option>
                         <option th:each="rf : ${rootFolders}" th:value="${rf.id()}"
-                                th:selected="${imsRootFolderId != null and imsRootFolderId == rf.id()}"
+                                th:selected="${docControlRootFolderId != null and docControlRootFolderId == rf.id()}"
+                                th:text="${'Home / ' + rf.displayName() + ' (' + rf.name() + ')'}"></option>
+                    </select>
+                </div>
+
+                <div class="form-group border-t border-ink-100 pt-4 mt-4">
+                    <label for="wordTemplateRootFolderId" class="control-label" th:text="#{generalSettings.wordTemplateFolder.title}">پوشهٔ اختصاصی قالب‌های خام Word (در ریشهٔ Home)</label>
+                    <p class="mb-2 text-xs text-ink-500" th:text="#{generalSettings.wordTemplateFolder.hint}">
+                        فایل‌های خام قالب‌های Word در این پوشه نگهداری و از ویرایش یا حذف تصادفی محافظت می‌شوند. فایل‌های ساخته‌شده از روی قالب در پوشه‌های کاری خود کاربران ذخیره می‌شوند.
+                    </p>
+                    <select id="wordTemplateRootFolderId" name="wordTemplateRootFolderId" class="form-control max-w-md"
+                            th:attr="disabled=${#authorization.expression('hasAuthority(''SAVE_GENERAL_SETTINGS'') || hasAuthority(''ADMIN'')')} ? null : 'disabled'">
+                        <option value="" th:text="#{generalSettings.wordTemplateFolder.none}">— بدون پوشهٔ اختصاصی —</option>
+                        <option th:each="rf : ${rootFolders}" th:value="${rf.id()}"
+                                th:selected="${wordTemplateRootFolderId != null and wordTemplateRootFolderId == rf.id()}"
                                 th:text="${'Home / ' + rf.displayName() + ' (' + rf.name() + ')'}"></option>
                     </select>
                 </div>
@@ -71,22 +85,40 @@
         </div>
     </section>
 
-    <section class="card max-w-3xl" aria-labelledby="ims-folder-create-title"
-             sec:authorize="hasAuthority('SAVE_GENERAL_SETTINGS') || hasAuthority('ADMIN')">
-        <div class="card-body">
-            <h2 id="ims-folder-create-title" class="mb-1 text-base font-semibold" th:text="#{generalSettings.imsFolder.createTitle}">ایجاد سریع پوشهٔ اختصاصی IMS در ریشهٔ Home</h2>
-            <p class="mb-3 text-xs text-ink-500" th:text="#{generalSettings.imsFolder.createHint}">
-                اگر هنوز پوشه‌ای برای IMS در ریشه نساخته‌اید، نام آن را وارد کنید تا مستقیم زیر Home ساخته و به‌عنوان پوشهٔ IMS انتخاب شود.
-            </p>
-            <form th:action="@{/settings/general/ims-folder/create}" method="post" class="flex flex-wrap items-center gap-2">
-                <input type="text" name="folderName" value="IMS" required class="form-control !max-w-xs technical" dir="ltr">
-                <button type="submit" class="btn btn-outline-secondary btn-sm">
-                    <i class="bi bi-folder-plus" aria-hidden="true"></i>
-                    <span th:text="#{generalSettings.imsFolder.createBtn}">ایجاد و انتخاب پوشهٔ IMS</span>
-                </button>
-            </form>
-        </div>
-    </section>
+    <div class="grid max-w-3xl gap-4 md:grid-cols-2"
+         sec:authorize="hasAuthority('SAVE_GENERAL_SETTINGS') || hasAuthority('ADMIN')">
+        <section class="card" aria-labelledby="doc-control-folder-create-title">
+            <div class="card-body">
+                <h2 id="doc-control-folder-create-title" class="mb-1 text-base font-semibold" th:text="#{generalSettings.docControlFolder.createTitle}">ایجاد سریع پوشهٔ کنترل اسناد در ریشهٔ Home</h2>
+                <p class="mb-3 text-xs text-ink-500" th:text="#{generalSettings.docControlFolder.createHint}">
+                    اگر هنوز پوشه‌ای برای کنترل اسناد در ریشه نساخته‌اید، نام آن را وارد کنید تا مستقیم زیر Home ساخته و انتخاب شود.
+                </p>
+                <form th:action="@{/settings/general/doc-control-folder/create}" method="post" class="flex flex-wrap items-center gap-2">
+                    <input type="text" name="folderName" value="DocumentControl" required class="form-control !max-w-xs technical" dir="ltr">
+                    <button type="submit" class="btn btn-outline-secondary btn-sm">
+                        <i class="bi bi-folder-plus" aria-hidden="true"></i>
+                        <span th:text="#{generalSettings.docControlFolder.createBtn}">ایجاد و انتخاب پوشه</span>
+                    </button>
+                </form>
+            </div>
+        </section>
+
+        <section class="card" aria-labelledby="word-template-folder-create-title">
+            <div class="card-body">
+                <h2 id="word-template-folder-create-title" class="mb-1 text-base font-semibold" th:text="#{generalSettings.wordTemplateFolder.createTitle}">ایجاد سریع پوشهٔ قالب‌های Word در ریشهٔ Home</h2>
+                <p class="mb-3 text-xs text-ink-500" th:text="#{generalSettings.wordTemplateFolder.createHint}">
+                    نام پوشهٔ نگهداری فایل‌های خام قالب‌های Word را وارد کنید تا مستقیم زیر Home ساخته و انتخاب شود.
+                </p>
+                <form th:action="@{/settings/general/word-template-folder/create}" method="post" class="flex flex-wrap items-center gap-2">
+                    <input type="text" name="folderName" value="WordTemplates" required class="form-control !max-w-xs technical" dir="ltr">
+                    <button type="submit" class="btn btn-outline-secondary btn-sm">
+                        <i class="bi bi-folder-plus" aria-hidden="true"></i>
+                        <span th:text="#{generalSettings.wordTemplateFolder.createBtn}">ایجاد و انتخاب پوشه</span>
+                    </button>
+                </form>
+            </div>
+        </section>
+    </div>
 </main>
 
 <th:block th:replace="~{fragments.html :: scripts}"></th:block>

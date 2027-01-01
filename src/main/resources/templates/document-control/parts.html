@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl" xmlns="http://www.w3.org/1999/xhtml" xmlns:th="http://www.thymeleaf.org">
+<body>
+<!-- What the last thing done said -->
+<th:block th:fragment="flash">
+    <div th:if="${dcSuccess != null}" class="alert alert-success" role="status" th:text="${dcSuccess}"></div>
+    <div th:if="${dcError != null}" class="alert alert-warning" role="alert" th:text="${dcError}"></div>
+</th:block>
+
+<!-- A record's state in words: kind is the bundle's prefix (state, templateState) -->
+<span th:fragment="state(kind, value)" class="badge" th:with="among=${'|' + value + '|'}"
+      th:classappend="${#strings.contains('|ACTIVE|EFFECTIVE|APPROVED|CLOSED|COMPLETED|VERIFIED|REPORT_APPROVED|PUBLISHED|', among)} ? 'badge-success'
+          : (${#strings.contains('|RETURNED|REOPENED|INEFFECTIVE|OBSOLETE|CANCELLED|REMOVED|', among)} ? 'badge-danger'
+          : (${#strings.contains('|DRAFT|PLANNED|OPEN|SUPERSEDED|SKIPPED|WAITING|REPLACED|NO_ACTION_REQUIRED|DEFERRED|RETIRED|', among)} ? '' : 'badge-progress'))"
+      th:text="${#messages.msgOrNull('docControl.' + kind + '.' + value) ?: value}"></span>
+
+<!-- Shown only where a record is not for everybody -->
+<span th:fragment="level(value)" th:if="${value != null and value.name() != 'ORDINARY'}" class="badge badge-warning">
+    <i class="bi bi-lock me-1" aria-hidden="true"></i><span th:text="${#messages.msg('docControl.level.' + value.name())}"></span>
+</span>
+
+<!-- The options of a select, named by the bundle -->
+<th:block th:fragment="options(kind, values, selected)">
+    <option th:each="v : ${values}" th:value="${v}" th:selected="${v == selected}" th:text="${#messages.msg('docControl.' + kind + '.' + v)}"></option>
+</th:block>
+<th:block th:fragment="units(units, selected)">
+    <option th:each="u : ${units}" th:value="${u.id()}" th:selected="${selected != null and selected == u.id()}"
+            th:text="${u.name() + ' (' + u.code() + ')'}"></option>
+</th:block>
+
+<!-- One person, searched by name or personnel number on the server -->
+<select th:fragment="person(name, label, none, required)" class="form-control" th:name="${name}" th:required="${required}"
+        th:attr="aria-label=${label},data-source=@{/document-control/users/search(document=${clearedFor})}">
+    <option value="" th:text="${none}"></option>
+</select>
+
+<!-- A list with nothing in it -->
+<div th:fragment="empty(icon, text)" class="dc-empty">
+    <i class="bi" th:classappend="${icon}" aria-hidden="true"></i>
+    <strong th:text="${text}"></strong>
+</div>
+
+<!-- Where a record stands on its way -->
+<ol th:fragment="progress(kind, status)" class="dc-steps" th:if="${!#lists.isEmpty(@dcProgress.of(kind, status))}" th:aria-label="#{docControl.ui.progress}">
+    <li th:each="step : ${@dcProgress.of(kind, status)}" class="dc-step" th:classappend="${'is-' + step.mark()}"
+        th:attr="aria-current=${step.mark() == 'current' ? 'step' : null}" th:text="${#messages.msg(step.message())}"></li>
+</ol>
+
+<!-- What has happened to a record, folded away until it is wanted -->
+<details th:fragment="history(events, kind)" th:if="${!#lists.isEmpty(events)}" class="card dc-more mb-5">
+    <summary class="px-5 py-4">[[#{docControl.ui.history}]]</summary>
+    <div class="overflow-x-auto border-t border-ink-100">
+        <table class="dc-table">
+            <thead><tr><th>[[#{docControl.ui.when}]]</th><th>[[#{docControl.ui.state}]]</th><th>[[#{docControl.ui.who}]]</th><th>[[#{docControl.ui.note}]]</th></tr></thead>
+            <tbody>
+            <tr th:each="ev : ${events}">
+                <td class="dc-date" dir="ltr" th:text="${@jalali.format(ev.createdAt())}"></td>
+                <td th:text="${#messages.msgOrNull('docControl.' + kind + '.' + ev.toState()) ?: ev.toState()}"></td>
+                <td th:text="${ev.actorName()}"></td>
+                <td th:text="${ev.reason()}"></td>
+            </tr>
+            </tbody>
+        </table>
+    </div>
+</details>
+
+<!-- A panel's heading with its close button; the panel is the page's x-data "panel" -->
+<div th:fragment="panel-head(title, hint)" class="dc-panel-head">
+    <div>
+        <h2 th:text="${title}"></h2>
+        <p th:if="${hint != null}" th:text="${hint}"></p>
+    </div>
+    <button type="button" class="btn btn-sm btn-outline-secondary" @click="panel = ''">[[#{docControl.ui.close}]]</button>
+</div>
+
+<!-- The scripts the IMS pages with forms use -->
+<th:block th:fragment="scripts">
+    <script th:src="@{/js/doc-control-select.js}" th:attr="data-placeholder=#{docControl.ui.choose},data-none=#{docControl.ui.choose.none}" defer></script>
+</th:block>
+</body>
+</html>

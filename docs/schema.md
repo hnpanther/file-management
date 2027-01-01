@@ -112,7 +112,7 @@ written by Hibernate in the JVM's zone; `created_by` / `updated_by` are foreign 
 the magic-number columns described in [arch.md](arch.md#magic-number-columns).
 
 <!-- generated from information_schema by SchemaDocumentationTest: do not edit below this line -->
-_As of migration `V3.47`. Types and defaults are PostgreSQL's own; every table is in the `public` schema of a `UTF8` database with ICU's root collation ([deployment.md](deployment.md#creating-the-database-and-its-account))._
+_As of migration `V3.48`. Types and defaults are PostgreSQL's own; every table is in the `public` schema of a `UTF8` database with ICU's root collation ([deployment.md](deployment.md#creating-the-database-and-its-account))._
 
 ### `access_review`
 
@@ -325,6 +325,201 @@ _As of migration `V3.47`. Types and defaults are PostgreSQL's own; every table i
 
 * **primary key** `word`
 * **index** `ix_content_lexicon_word_trgm` (`word`, trigram GIN for `LIKE '%term%'` (`gin_trgm_ops`))
+
+### `controlled_document`
+
+| Column | Type | Null | Default | Notes |
+|---|---|---|---|---|
+| `id` | `integer` | no |  | identity |
+| `external_id` | `varchar(36)` | no |  |  |
+| `code` | `varchar(64)` | no |  |  |
+| `document_type` | `varchar(24)` | no |  |  |
+| `title` | `varchar(250)` | no |  |  |
+| `owner_unit_id` | `integer` | yes |  |  |
+| `folder_id` | `integer` | yes |  |  |
+| `file_info_id` | `integer` | yes |  |  |
+| `review_cycle_months` | `integer` | no | `12` |  |
+| `next_review_date` | `date` | yes |  |  |
+| `status` | `varchar(24)` | no |  |  |
+| `confidentiality` | `varchar(32)` | no | `ORDINARY` |  |
+| `version` | `integer` | no | `0` |  |
+| `created_by_user_id` | `integer` | no |  |  |
+| `created_at` | `timestamptz(0)` | no |  |  |
+| `updated_at` | `timestamptz(0)` | yes |  |  |
+| `search_key` | `text` | no |  |  |
+
+* **primary key** `id`
+* **unique** `uq_cd_code_upper` (`upper(code)`)
+* **unique** `uq_cd_external_id` (`external_id`)
+* **foreign key** `fk_cd_created_by` `created_by_user_id` → `app_user` (`id`)
+* **foreign key** `fk_cd_file_info` `file_info_id` → `file_info` (`id`)
+* **foreign key** `fk_cd_folder` `folder_id` → `folder` (`id`)
+* **foreign key** `fk_cd_unit` `owner_unit_id` → `org_unit` (`id`)
+* **index** `fk_cd_created_by` (`created_by_user_id`)
+* **index** `ix_cd_created` (`created_at`, `id`)
+* **index** `ix_cd_file_info` (`file_info_id`)
+* **index** `ix_cd_folder` (`folder_id`)
+* **index** `ix_cd_search_key_trgm` (`search_key`, trigram GIN for `LIKE '%term%'` (`gin_trgm_ops`))
+* **index** `ix_cd_status_review` (`status`, `next_review_date`)
+* **index** `ix_cd_unit` (`owner_unit_id`)
+
+### `controlled_document_approval_step`
+
+| Column | Type | Null | Default | Notes |
+|---|---|---|---|---|
+| `id` | `integer` | no |  | identity |
+| `external_id` | `varchar(36)` | no |  |  |
+| `revision_id` | `integer` | no |  |  |
+| `review_cycle` | `integer` | no | `1` |  |
+| `step_order` | `integer` | no | `1` |  |
+| `role_label` | `varchar(120)` | no |  |  |
+| `approver_user_id` | `integer` | no |  |  |
+| `status` | `varchar(20)` | no |  |  |
+| `decision_comment` | `varchar(2000)` | yes |  |  |
+| `decided_at` | `timestamptz(0)` | yes |  |  |
+| `decided_by_user_id` | `integer` | yes |  |  |
+| `replaced_by_user_id` | `integer` | yes |  |  |
+| `change_reason` | `varchar(1000)` | yes |  |  |
+| `work_task_id` | `integer` | yes |  |  |
+| `created_by_user_id` | `integer` | no |  |  |
+| `created_at` | `timestamptz(0)` | no |  |  |
+| `updated_at` | `timestamptz(0)` | yes |  |  |
+| `stage_number` | `integer` | no | `1` |  |
+| `stage_rule` | `varchar(10)` | no | `ALL` |  |
+
+* **primary key** `id`
+* **unique** `uq_cdas_external_id` (`external_id`)
+* **foreign key** `fk_cdas_approver` `approver_user_id` → `app_user` (`id`)
+* **foreign key** `fk_cdas_created_by` `created_by_user_id` → `app_user` (`id`)
+* **foreign key** `fk_cdas_decided_by` `decided_by_user_id` → `app_user` (`id`)
+* **foreign key** `fk_cdas_replaced_by` `replaced_by_user_id` → `app_user` (`id`)
+* **foreign key** `fk_cdas_revision` `revision_id` → `controlled_document_revision` (`id`), on delete cascade
+* **foreign key** `fk_cdas_work_task` `work_task_id` → `work_task` (`id`), on delete set null
+* **index** `fk_cdas_created_by` (`created_by_user_id`)
+* **index** `fk_cdas_decided_by` (`decided_by_user_id`)
+* **index** `fk_cdas_replaced_by` (`replaced_by_user_id`)
+* **index** `fk_cdas_work_task` (`work_task_id`)
+* **index** `ix_cdas_approver_status` (`approver_user_id`, `status`)
+* **index** `ix_cdas_revision_cycle` (`revision_id`, `review_cycle`, `step_order`, `id`)
+
+### `controlled_document_revision`
+
+| Column | Type | Null | Default | Notes |
+|---|---|---|---|---|
+| `id` | `integer` | no |  | identity |
+| `external_id` | `varchar(36)` | no |  |  |
+| `document_id` | `integer` | no |  |  |
+| `revision_number` | `integer` | no |  |  |
+| `revision_label` | `varchar(32)` | no |  |  |
+| `file_details_id` | `integer` | yes |  |  |
+| `change_summary` | `varchar(2000)` | yes |  |  |
+| `status` | `varchar(24)` | no |  |  |
+| `effective_from` | `date` | yes |  |  |
+| `superseded_at` | `timestamptz(0)` | yes |  |  |
+| `approved_by_user_id` | `integer` | yes |  |  |
+| `approved_at` | `timestamptz(0)` | yes |  |  |
+| `published_by_user_id` | `integer` | yes |  |  |
+| `published_at` | `timestamptz(0)` | yes |  |  |
+| `created_by_user_id` | `integer` | no |  |  |
+| `created_at` | `timestamptz(0)` | no |  |  |
+| `review_cycle` | `integer` | no | `1` |  |
+| `returned_reason` | `varchar(1000)` | yes |  |  |
+| `signed_file_info_id` | `integer` | yes |  |  |
+| `signed_file_details_id` | `integer` | yes |  |  |
+| `approval_mode` | `varchar(16)` | no | `SEQUENTIAL` |  |
+
+* **primary key** `id`
+* **unique** `uq_cdr_doc_rev` (`document_id`, `revision_number`)
+* **unique** `uq_cdr_external_id` (`external_id`)
+* **unique** `uq_cdr_one_effective` (`document_id`, only where `((status)::text = 'EFFECTIVE'::text)`)
+* **foreign key** `fk_cdr_approved_by` `approved_by_user_id` → `app_user` (`id`)
+* **foreign key** `fk_cdr_created_by` `created_by_user_id` → `app_user` (`id`)
+* **foreign key** `fk_cdr_document` `document_id` → `controlled_document` (`id`), on delete cascade
+* **foreign key** `fk_cdr_file_details` `file_details_id` → `file_details` (`id`)
+* **foreign key** `fk_cdr_published_by` `published_by_user_id` → `app_user` (`id`)
+* **foreign key** `fk_cdr_signed_file_details` `signed_file_details_id` → `file_details` (`id`), on delete set null
+* **foreign key** `fk_cdr_signed_file_info` `signed_file_info_id` → `file_info` (`id`), on delete set null
+* **index** `fk_cdr_approved_by` (`approved_by_user_id`)
+* **index** `fk_cdr_created_by` (`created_by_user_id`)
+* **index** `fk_cdr_published_by` (`published_by_user_id`)
+* **index** `ix_cdr_document` (`document_id`)
+* **index** `ix_cdr_file_details` (`file_details_id`, only where `(file_details_id IS NOT NULL)`)
+* **index** `ix_cdr_signed_file_details` (`signed_file_details_id`, only where `(signed_file_details_id IS NOT NULL)`)
+* **index** `ix_cdr_signed_file_info` (`signed_file_info_id`, only where `(signed_file_info_id IS NOT NULL)`)
+
+### `controlled_document_type`
+
+| Column | Type | Null | Default | Notes |
+|---|---|---|---|---|
+| `id` | `integer` | no |  | identity |
+| `code_prefix` | `varchar(16)` | no |  |  |
+| `title` | `varchar(200)` | no |  |  |
+| `review_period_months` | `integer` | no | `12` |  |
+| `active` | `boolean` | no | `true` |  |
+| `default_approval_mode` | `varchar(16)` | no | `SEQUENTIAL` |  |
+| `default_route_json` | `jsonb` | yes |  |  |
+| `created_by_user_id` | `integer` | yes |  |  |
+| `created_at` | `timestamptz(0)` | no | `now()` |  |
+| `updated_by_user_id` | `integer` | yes |  |  |
+| `updated_at` | `timestamptz(0)` | yes |  |  |
+
+* **primary key** `id`
+* **unique** `uq_cdt_prefix_upper` (`upper(code_prefix)`)
+* **foreign key** `fk_cdt_created_by` `created_by_user_id` → `app_user` (`id`), on delete set null
+* **foreign key** `fk_cdt_updated_by` `updated_by_user_id` → `app_user` (`id`), on delete set null
+* **index** `fk_cdt_created_by` (`created_by_user_id`)
+* **index** `fk_cdt_updated_by` (`updated_by_user_id`)
+
+### `doc_control_number_sequence`
+
+| Column | Type | Null | Default | Notes |
+|---|---|---|---|---|
+| `scope_key` | `varchar(100)` | no |  |  |
+| `last_value` | `bigint` | no | `0` |  |
+| `updated_at` | `timestamptz(0)` | no |  |  |
+
+* **primary key** `scope_key`
+
+### `doc_control_record_event`
+
+| Column | Type | Null | Default | Notes |
+|---|---|---|---|---|
+| `id` | `integer` | no |  | identity |
+| `subject_type` | `varchar(50)` | no |  |  |
+| `subject_id` | `integer` | no |  |  |
+| `command` | `varchar(64)` | no |  |  |
+| `from_state` | `varchar(40)` | yes |  |  |
+| `to_state` | `varchar(40)` | yes |  |  |
+| `actor_user_id` | `integer` | no |  |  |
+| `reason` | `varchar(1000)` | yes |  |  |
+| `changes_json` | `jsonb` | yes |  |  |
+| `created_at` | `timestamptz(0)` | no |  |  |
+
+* **primary key** `id`
+* **foreign key** `fk_dce_actor` `actor_user_id` → `app_user` (`id`)
+* **index** `fk_dce_actor` (`actor_user_id`)
+* **index** `ix_dce_subject` (`subject_type`, `subject_id`, `created_at`)
+
+### `doc_control_role_unit_grant`
+
+| Column | Type | Null | Default | Notes |
+|---|---|---|---|---|
+| `id` | `integer` | no |  | identity |
+| `role_id` | `integer` | no |  |  |
+| `org_unit_id` | `integer` | no |  |  |
+| `include_below` | `boolean` | no | `true` |  |
+| `verb` | `varchar(16)` | no |  |  |
+| `created_by_user_id` | `integer` | no |  |  |
+| `created_at` | `timestamptz(0)` | no |  |  |
+
+* **primary key** `id`
+* **unique** `uq_dcrug_role_unit_verb` (`role_id`, `org_unit_id`, `verb`)
+* **foreign key** `fk_dcrug_created_by` `created_by_user_id` → `app_user` (`id`)
+* **foreign key** `fk_dcrug_role` `role_id` → `role` (`id`), on delete cascade
+* **foreign key** `fk_dcrug_unit` `org_unit_id` → `org_unit` (`id`), on delete cascade
+* **index** `fk_dcrug_created_by` (`created_by_user_id`)
+* **index** `ix_dcrug_role` (`role_id`)
+* **index** `ix_dcrug_unit` (`org_unit_id`)
 
 ### `file_content`
 
@@ -783,287 +978,6 @@ _As of migration `V3.47`. Types and defaults are PostgreSQL's own; every table i
 * **index** `ix_folder_webhook_rule_actor_role` (`actor_role_id`, only where `(actor_role_id IS NOT NULL)`)
 * **index** `ix_folder_webhook_rule_actor_unit` (`actor_unit_id`, only where `(actor_unit_id IS NOT NULL)`)
 * **index** `ix_fwr_enabled` (`enabled`)
-
-### `ims_controlled_document`
-
-| Column | Type | Null | Default | Notes |
-|---|---|---|---|---|
-| `id` | `integer` | no |  | identity |
-| `external_id` | `varchar(36)` | no |  |  |
-| `code` | `varchar(64)` | no |  |  |
-| `document_type` | `varchar(24)` | no |  |  |
-| `title` | `varchar(250)` | no |  |  |
-| `owner_unit_id` | `integer` | yes |  |  |
-| `folder_id` | `integer` | yes |  |  |
-| `file_info_id` | `integer` | yes |  |  |
-| `review_cycle_months` | `integer` | no | `12` |  |
-| `next_review_date` | `date` | yes |  |  |
-| `status` | `varchar(24)` | no |  |  |
-| `confidentiality` | `varchar(32)` | no | `ORDINARY` |  |
-| `version` | `integer` | no | `0` |  |
-| `created_by_user_id` | `integer` | no |  |  |
-| `created_at` | `timestamptz(0)` | no |  |  |
-| `updated_at` | `timestamptz(0)` | yes |  |  |
-| `search_key` | `text` | no |  |  |
-
-* **primary key** `id`
-* **unique** `uq_ims_cd_code_upper` (`upper(code)`)
-* **unique** `uq_ims_cd_external_id` (`external_id`)
-* **foreign key** `fk_ims_cd_created_by` `created_by_user_id` → `app_user` (`id`)
-* **foreign key** `fk_ims_cd_file_info` `file_info_id` → `file_info` (`id`)
-* **foreign key** `fk_ims_cd_folder` `folder_id` → `folder` (`id`)
-* **foreign key** `fk_ims_cd_unit` `owner_unit_id` → `org_unit` (`id`)
-* **index** `fk_ims_cd_created_by` (`created_by_user_id`)
-* **index** `ix_ims_cd_created` (`created_at`, `id`)
-* **index** `ix_ims_cd_file_info` (`file_info_id`)
-* **index** `ix_ims_cd_folder` (`folder_id`)
-* **index** `ix_ims_cd_search_key_trgm` (`search_key`, trigram GIN for `LIKE '%term%'` (`gin_trgm_ops`))
-* **index** `ix_ims_cd_status_review` (`status`, `next_review_date`)
-* **index** `ix_ims_cd_unit` (`owner_unit_id`)
-
-### `ims_document_approval_step`
-
-| Column | Type | Null | Default | Notes |
-|---|---|---|---|---|
-| `id` | `integer` | no |  | identity |
-| `external_id` | `varchar(36)` | no |  |  |
-| `revision_id` | `integer` | no |  |  |
-| `review_cycle` | `integer` | no | `1` |  |
-| `step_order` | `integer` | no | `1` |  |
-| `role_label` | `varchar(120)` | no |  |  |
-| `approver_user_id` | `integer` | no |  |  |
-| `status` | `varchar(20)` | no |  |  |
-| `decision_comment` | `varchar(2000)` | yes |  |  |
-| `decided_at` | `timestamptz(0)` | yes |  |  |
-| `decided_by_user_id` | `integer` | yes |  |  |
-| `replaced_by_user_id` | `integer` | yes |  |  |
-| `change_reason` | `varchar(1000)` | yes |  |  |
-| `work_task_id` | `integer` | yes |  |  |
-| `created_by_user_id` | `integer` | no |  |  |
-| `created_at` | `timestamptz(0)` | no |  |  |
-| `updated_at` | `timestamptz(0)` | yes |  |  |
-| `stage_number` | `integer` | no | `1` |  |
-| `stage_rule` | `varchar(10)` | no | `ALL` |  |
-
-* **primary key** `id`
-* **unique** `uq_ims_das_external_id` (`external_id`)
-* **foreign key** `fk_ims_das_approver` `approver_user_id` → `app_user` (`id`)
-* **foreign key** `fk_ims_das_created_by` `created_by_user_id` → `app_user` (`id`)
-* **foreign key** `fk_ims_das_decided_by` `decided_by_user_id` → `app_user` (`id`)
-* **foreign key** `fk_ims_das_replaced_by` `replaced_by_user_id` → `app_user` (`id`)
-* **foreign key** `fk_ims_das_revision` `revision_id` → `ims_document_revision` (`id`), on delete cascade
-* **foreign key** `fk_ims_das_work_task` `work_task_id` → `work_task` (`id`), on delete set null
-* **index** `fk_ims_das_created_by` (`created_by_user_id`)
-* **index** `fk_ims_das_decided_by` (`decided_by_user_id`)
-* **index** `fk_ims_das_replaced_by` (`replaced_by_user_id`)
-* **index** `fk_ims_das_work_task` (`work_task_id`)
-* **index** `ix_ims_das_approver_status` (`approver_user_id`, `status`)
-* **index** `ix_ims_das_revision_cycle` (`revision_id`, `review_cycle`, `step_order`, `id`)
-
-### `ims_document_revision`
-
-| Column | Type | Null | Default | Notes |
-|---|---|---|---|---|
-| `id` | `integer` | no |  | identity |
-| `external_id` | `varchar(36)` | no |  |  |
-| `document_id` | `integer` | no |  |  |
-| `revision_number` | `integer` | no |  |  |
-| `revision_label` | `varchar(32)` | no |  |  |
-| `file_details_id` | `integer` | yes |  |  |
-| `change_summary` | `varchar(2000)` | yes |  |  |
-| `status` | `varchar(24)` | no |  |  |
-| `effective_from` | `date` | yes |  |  |
-| `superseded_at` | `timestamptz(0)` | yes |  |  |
-| `approved_by_user_id` | `integer` | yes |  |  |
-| `approved_at` | `timestamptz(0)` | yes |  |  |
-| `published_by_user_id` | `integer` | yes |  |  |
-| `published_at` | `timestamptz(0)` | yes |  |  |
-| `created_by_user_id` | `integer` | no |  |  |
-| `created_at` | `timestamptz(0)` | no |  |  |
-| `review_cycle` | `integer` | no | `1` |  |
-| `returned_reason` | `varchar(1000)` | yes |  |  |
-| `signed_file_info_id` | `integer` | yes |  |  |
-| `signed_file_details_id` | `integer` | yes |  |  |
-| `approval_mode` | `varchar(16)` | no | `SEQUENTIAL` |  |
-
-* **primary key** `id`
-* **unique** `uq_ims_dr_doc_rev` (`document_id`, `revision_number`)
-* **unique** `uq_ims_dr_external_id` (`external_id`)
-* **unique** `uq_ims_dr_one_effective` (`document_id`, only where `((status)::text = 'EFFECTIVE'::text)`)
-* **foreign key** `fk_ims_dr_approved_by` `approved_by_user_id` → `app_user` (`id`)
-* **foreign key** `fk_ims_dr_created_by` `created_by_user_id` → `app_user` (`id`)
-* **foreign key** `fk_ims_dr_document` `document_id` → `ims_controlled_document` (`id`), on delete cascade
-* **foreign key** `fk_ims_dr_file_details` `file_details_id` → `file_details` (`id`)
-* **foreign key** `fk_ims_dr_published_by` `published_by_user_id` → `app_user` (`id`)
-* **foreign key** `fk_ims_dr_signed_file_details` `signed_file_details_id` → `file_details` (`id`), on delete set null
-* **foreign key** `fk_ims_dr_signed_file_info` `signed_file_info_id` → `file_info` (`id`), on delete set null
-* **index** `fk_ims_dr_approved_by` (`approved_by_user_id`)
-* **index** `fk_ims_dr_created_by` (`created_by_user_id`)
-* **index** `fk_ims_dr_published_by` (`published_by_user_id`)
-* **index** `ix_ims_dr_document` (`document_id`)
-* **index** `ix_ims_dr_file_details` (`file_details_id`, only where `(file_details_id IS NOT NULL)`)
-* **index** `ix_ims_dr_signed_file_details` (`signed_file_details_id`, only where `(signed_file_details_id IS NOT NULL)`)
-* **index** `ix_ims_dr_signed_file_info` (`signed_file_info_id`, only where `(signed_file_info_id IS NOT NULL)`)
-
-### `ims_form_submission`
-
-| Column | Type | Null | Default | Notes |
-|---|---|---|---|---|
-| `id` | `integer` | no |  | identity |
-| `external_id` | `varchar(36)` | no |  |  |
-| `submission_code` | `varchar(64)` | no |  |  |
-| `template_version_id` | `integer` | no |  |  |
-| `controlled_document_id` | `integer` | yes |  |  |
-| `title` | `varchar(250)` | no |  |  |
-| `data_json` | `jsonb` | no |  |  |
-| `generated_file_info_id` | `integer` | yes |  |  |
-| `generated_file_details_id` | `integer` | yes |  |  |
-| `status` | `varchar(24)` | no |  |  |
-| `submitted_by_user_id` | `integer` | no |  |  |
-| `created_at` | `timestamptz(0)` | no |  |  |
-| `updated_at` | `timestamptz(0)` | yes |  |  |
-
-* **primary key** `id`
-* **unique** `uq_ims_fs_code_upper` (`upper(submission_code)`)
-* **unique** `uq_ims_fs_external_id` (`external_id`)
-* **foreign key** `fk_ims_fs_cdoc` `controlled_document_id` → `ims_controlled_document` (`id`)
-* **foreign key** `fk_ims_fs_gen_file` `generated_file_info_id` → `file_info` (`id`)
-* **foreign key** `fk_ims_fs_gen_rev` `generated_file_details_id` → `file_details` (`id`)
-* **foreign key** `fk_ims_fs_submitted_by` `submitted_by_user_id` → `app_user` (`id`)
-* **foreign key** `fk_ims_fs_tpl_ver` `template_version_id` → `ims_form_template_version` (`id`)
-* **index** `fk_ims_fs_submitted_by` (`submitted_by_user_id`)
-* **index** `ix_ims_fs_cdoc` (`controlled_document_id`)
-* **index** `ix_ims_fs_gen_file` (`generated_file_info_id`, only where `(generated_file_info_id IS NOT NULL)`)
-* **index** `ix_ims_fs_gen_rev` (`generated_file_details_id`, only where `(generated_file_details_id IS NOT NULL)`)
-* **index** `ix_ims_fs_tpl_ver` (`template_version_id`)
-
-### `ims_form_template`
-
-| Column | Type | Null | Default | Notes |
-|---|---|---|---|---|
-| `id` | `integer` | no |  | identity |
-| `external_id` | `varchar(36)` | no |  |  |
-| `template_key` | `varchar(64)` | no |  |  |
-| `title` | `varchar(250)` | no |  |  |
-| `description` | `varchar(1000)` | yes |  |  |
-| `document_type` | `varchar(24)` | no |  |  |
-| `target_folder_id` | `integer` | yes |  |  |
-| `owner_unit_id` | `integer` | yes |  |  |
-| `active` | `boolean` | no | `true` |  |
-| `created_by_user_id` | `integer` | no |  |  |
-| `created_at` | `timestamptz(0)` | no |  |  |
-| `updated_at` | `timestamptz(0)` | yes |  |  |
-
-* **primary key** `id`
-* **unique** `uq_ims_ft_external_id` (`external_id`)
-* **unique** `uq_ims_ft_key_upper` (`upper(template_key)`)
-* **foreign key** `fk_ims_ft_created_by` `created_by_user_id` → `app_user` (`id`)
-* **foreign key** `fk_ims_ft_folder` `target_folder_id` → `folder` (`id`)
-* **foreign key** `fk_ims_ft_unit` `owner_unit_id` → `org_unit` (`id`)
-* **index** `fk_ims_ft_created_by` (`created_by_user_id`)
-* **index** `ix_ims_ft_folder` (`target_folder_id`)
-* **index** `ix_ims_ft_unit` (`owner_unit_id`)
-
-### `ims_form_template_version`
-
-| Column | Type | Null | Default | Notes |
-|---|---|---|---|---|
-| `id` | `integer` | no |  | identity |
-| `external_id` | `varchar(36)` | no |  |  |
-| `template_id` | `integer` | no |  |  |
-| `version_number` | `integer` | no |  |  |
-| `schema_json` | `jsonb` | no |  |  |
-| `docx_file_info_id` | `integer` | yes |  |  |
-| `docx_file_details_id` | `integer` | yes |  |  |
-| `placeholders_json` | `jsonb` | yes |  |  |
-| `status` | `varchar(24)` | no |  |  |
-| `published_by_user_id` | `integer` | yes |  |  |
-| `published_at` | `timestamptz(0)` | yes |  |  |
-| `created_by_user_id` | `integer` | no |  |  |
-| `created_at` | `timestamptz(0)` | no |  |  |
-
-* **primary key** `id`
-* **unique** `uq_ims_ftv_external_id` (`external_id`)
-* **unique** `uq_ims_ftv_template_ver` (`template_id`, `version_number`)
-* **foreign key** `fk_ims_ftv_created_by` `created_by_user_id` → `app_user` (`id`)
-* **foreign key** `fk_ims_ftv_docx_file` `docx_file_info_id` → `file_info` (`id`)
-* **foreign key** `fk_ims_ftv_docx_rev` `docx_file_details_id` → `file_details` (`id`)
-* **foreign key** `fk_ims_ftv_published_by` `published_by_user_id` → `app_user` (`id`)
-* **foreign key** `fk_ims_ftv_template` `template_id` → `ims_form_template` (`id`), on delete cascade
-* **index** `fk_ims_ftv_created_by` (`created_by_user_id`)
-* **index** `fk_ims_ftv_published_by` (`published_by_user_id`)
-* **index** `ix_ims_ftv_docx_file` (`docx_file_info_id`, only where `(docx_file_info_id IS NOT NULL)`)
-* **index** `ix_ims_ftv_docx_rev` (`docx_file_details_id`, only where `(docx_file_details_id IS NOT NULL)`)
-* **index** `ix_ims_ftv_template` (`template_id`)
-
-### `ims_number_sequence`
-
-| Column | Type | Null | Default | Notes |
-|---|---|---|---|---|
-| `scope_key` | `varchar(100)` | no |  |  |
-| `last_value` | `bigint` | no | `0` |  |
-| `updated_at` | `timestamptz(0)` | no |  |  |
-
-* **primary key** `scope_key`
-
-### `ims_record_event`
-
-| Column | Type | Null | Default | Notes |
-|---|---|---|---|---|
-| `id` | `integer` | no |  | identity |
-| `subject_type` | `varchar(50)` | no |  |  |
-| `subject_id` | `integer` | no |  |  |
-| `command` | `varchar(64)` | no |  |  |
-| `from_state` | `varchar(40)` | yes |  |  |
-| `to_state` | `varchar(40)` | yes |  |  |
-| `actor_user_id` | `integer` | no |  |  |
-| `reason` | `varchar(1000)` | yes |  |  |
-| `changes_json` | `jsonb` | yes |  |  |
-| `created_at` | `timestamptz(0)` | no |  |  |
-
-* **primary key** `id`
-* **foreign key** `fk_ims_event_actor` `actor_user_id` → `app_user` (`id`)
-* **index** `fk_ims_event_actor` (`actor_user_id`)
-* **index** `ix_ims_event_subject` (`subject_type`, `subject_id`, `created_at`)
-
-### `ims_role_unit_grant`
-
-| Column | Type | Null | Default | Notes |
-|---|---|---|---|---|
-| `id` | `integer` | no |  | identity |
-| `role_id` | `integer` | no |  |  |
-| `org_unit_id` | `integer` | no |  |  |
-| `include_below` | `boolean` | no | `true` |  |
-| `verb` | `varchar(16)` | no |  |  |
-| `created_by_user_id` | `integer` | no |  |  |
-| `created_at` | `timestamptz(0)` | no |  |  |
-
-* **primary key** `id`
-* **unique** `uq_ims_rug_role_unit_verb` (`role_id`, `org_unit_id`, `verb`)
-* **foreign key** `fk_ims_rug_created_by` `created_by_user_id` → `app_user` (`id`)
-* **foreign key** `fk_ims_rug_role` `role_id` → `role` (`id`), on delete cascade
-* **foreign key** `fk_ims_rug_unit` `org_unit_id` → `org_unit` (`id`), on delete cascade
-* **index** `fk_ims_rug_created_by` (`created_by_user_id`)
-* **index** `ix_ims_rug_role` (`role_id`)
-* **index** `ix_ims_rug_unit` (`org_unit_id`)
-
-### `ims_user_signature`
-
-| Column | Type | Null | Default | Notes |
-|---|---|---|---|---|
-| `id` | `integer` | no |  | identity |
-| `user_id` | `integer` | no |  |  |
-| `display_title` | `varchar(150)` | yes |  |  |
-| `content_type` | `varchar(50)` | no |  |  |
-| `image_bytes` | `bytea` | no |  |  |
-| `updated_by_user_id` | `integer` | no |  |  |
-| `updated_at` | `timestamptz(0)` | no |  |  |
-
-* **primary key** `id`
-* **unique** `uq_ims_us_user` (`user_id`)
-* **foreign key** `fk_ims_us_updated_by` `updated_by_user_id` → `app_user` (`id`)
-* **foreign key** `fk_ims_us_user` `user_id` → `app_user` (`id`), on delete cascade
-* **index** `fk_ims_us_updated_by` (`updated_by_user_id`)
 
 ### `legal_hold`
 
@@ -1658,6 +1572,24 @@ _As of migration `V3.47`. Types and defaults are PostgreSQL's own; every table i
 * **foreign key** `fk_user_role_user_id` `user_id` → `app_user` (`id`)
 * **index** `fk_user_role_role_id` (`role_id`)
 
+### `user_signature`
+
+| Column | Type | Null | Default | Notes |
+|---|---|---|---|---|
+| `id` | `integer` | no |  | identity |
+| `user_id` | `integer` | no |  |  |
+| `display_title` | `varchar(150)` | yes |  |  |
+| `content_type` | `varchar(50)` | no |  |  |
+| `image_bytes` | `bytea` | no |  |  |
+| `updated_by_user_id` | `integer` | no |  |  |
+| `updated_at` | `timestamptz(0)` | no |  |  |
+
+* **primary key** `id`
+* **unique** `uq_us_user` (`user_id`)
+* **foreign key** `fk_us_updated_by` `updated_by_user_id` → `app_user` (`id`)
+* **foreign key** `fk_us_user` `user_id` → `app_user` (`id`), on delete cascade
+* **index** `fk_us_updated_by` (`updated_by_user_id`)
+
 ### `webhook`
 
 | Column | Type | Null | Default | Notes |
@@ -1737,6 +1669,100 @@ _As of migration `V3.47`. Types and defaults are PostgreSQL's own; every table i
 * **index** `ix_webhook_delivery_finished` (`occurred_at`, only where `((state)::text = ANY ((ARRAY['DELIVERED'::character varying, 'FAILED'::character varying])::text[]))`)
 * **index** `ix_webhook_delivery_lease` (`lease_until`, only where `((state)::text = 'SENDING'::text)`)
 * **index** `ix_webhook_delivery_page` (`webhook_id`, `occurred_at`, `id`)
+
+### `word_template`
+
+| Column | Type | Null | Default | Notes |
+|---|---|---|---|---|
+| `id` | `integer` | no |  | identity |
+| `external_id` | `varchar(36)` | no |  |  |
+| `template_key` | `varchar(64)` | no |  |  |
+| `title` | `varchar(250)` | no |  |  |
+| `description` | `varchar(1000)` | yes |  |  |
+| `document_type` | `varchar(24)` | no |  |  |
+| `target_folder_id` | `integer` | yes |  |  |
+| `owner_unit_id` | `integer` | yes |  |  |
+| `active` | `boolean` | no | `true` |  |
+| `created_by_user_id` | `integer` | no |  |  |
+| `created_at` | `timestamptz(0)` | no |  |  |
+| `updated_at` | `timestamptz(0)` | yes |  |  |
+| `file_name_pattern` | `varchar(200)` | yes |  |  |
+| `allow_target_override` | `boolean` | no | `true` |  |
+| `output_mode` | `varchar(20)` | no | `NEW_OR_VERSION` |  |
+
+* **primary key** `id`
+* **unique** `uq_wt_external_id` (`external_id`)
+* **unique** `uq_wt_key_upper` (`upper(template_key)`)
+* **foreign key** `fk_wt_created_by` `created_by_user_id` → `app_user` (`id`)
+* **foreign key** `fk_wt_folder` `target_folder_id` → `folder` (`id`)
+* **foreign key** `fk_wt_unit` `owner_unit_id` → `org_unit` (`id`)
+* **index** `fk_wt_created_by` (`created_by_user_id`)
+* **index** `ix_wt_folder` (`target_folder_id`)
+* **index** `ix_wt_unit` (`owner_unit_id`)
+
+### `word_template_submission`
+
+| Column | Type | Null | Default | Notes |
+|---|---|---|---|---|
+| `id` | `integer` | no |  | identity |
+| `external_id` | `varchar(36)` | no |  |  |
+| `submission_code` | `varchar(64)` | no |  |  |
+| `template_version_id` | `integer` | no |  |  |
+| `controlled_document_id` | `integer` | yes |  |  |
+| `title` | `varchar(250)` | no |  |  |
+| `data_json` | `jsonb` | no |  |  |
+| `generated_file_info_id` | `integer` | yes |  |  |
+| `generated_file_details_id` | `integer` | yes |  |  |
+| `status` | `varchar(24)` | no |  |  |
+| `submitted_by_user_id` | `integer` | no |  |  |
+| `created_at` | `timestamptz(0)` | no |  |  |
+| `updated_at` | `timestamptz(0)` | yes |  |  |
+
+* **primary key** `id`
+* **unique** `uq_wts_code_upper` (`upper(submission_code)`)
+* **unique** `uq_wts_external_id` (`external_id`)
+* **foreign key** `fk_wts_cdoc` `controlled_document_id` → `controlled_document` (`id`)
+* **foreign key** `fk_wts_gen_file` `generated_file_info_id` → `file_info` (`id`)
+* **foreign key** `fk_wts_gen_rev` `generated_file_details_id` → `file_details` (`id`)
+* **foreign key** `fk_wts_submitted_by` `submitted_by_user_id` → `app_user` (`id`)
+* **foreign key** `fk_wts_tpl_ver` `template_version_id` → `word_template_version` (`id`)
+* **index** `fk_wts_submitted_by` (`submitted_by_user_id`)
+* **index** `ix_wts_cdoc` (`controlled_document_id`)
+* **index** `ix_wts_gen_file` (`generated_file_info_id`, only where `(generated_file_info_id IS NOT NULL)`)
+* **index** `ix_wts_gen_rev` (`generated_file_details_id`, only where `(generated_file_details_id IS NOT NULL)`)
+* **index** `ix_wts_tpl_ver` (`template_version_id`)
+
+### `word_template_version`
+
+| Column | Type | Null | Default | Notes |
+|---|---|---|---|---|
+| `id` | `integer` | no |  | identity |
+| `external_id` | `varchar(36)` | no |  |  |
+| `template_id` | `integer` | no |  |  |
+| `version_number` | `integer` | no |  |  |
+| `schema_json` | `jsonb` | no |  |  |
+| `docx_file_info_id` | `integer` | yes |  |  |
+| `docx_file_details_id` | `integer` | yes |  |  |
+| `placeholders_json` | `jsonb` | yes |  |  |
+| `status` | `varchar(24)` | no |  |  |
+| `published_by_user_id` | `integer` | yes |  |  |
+| `published_at` | `timestamptz(0)` | yes |  |  |
+| `created_by_user_id` | `integer` | no |  |  |
+| `created_at` | `timestamptz(0)` | no |  |  |
+
+* **primary key** `id`
+* **unique** `uq_wtv_external_id` (`external_id`)
+* **unique** `uq_wtv_template_ver` (`template_id`, `version_number`)
+* **foreign key** `fk_wtv_created_by` `created_by_user_id` → `app_user` (`id`)
+* **foreign key** `fk_wtv_docx_file` `docx_file_info_id` → `file_info` (`id`)
+* **foreign key** `fk_wtv_docx_rev` `docx_file_details_id` → `file_details` (`id`)
+* **foreign key** `fk_wtv_published_by` `published_by_user_id` → `app_user` (`id`)
+* **foreign key** `fk_wtv_template` `template_id` → `word_template` (`id`), on delete cascade
+* **index** `fk_wtv_created_by` (`created_by_user_id`)
+* **index** `fk_wtv_published_by` (`published_by_user_id`)
+* **index** `ix_wtv_docx_file` (`docx_file_info_id`, only where `(docx_file_info_id IS NOT NULL)`)
+* **index** `ix_wtv_docx_rev` (`docx_file_details_id`, only where `(docx_file_details_id IS NOT NULL)`)
+* **index** `ix_wtv_template` (`template_id`)
 
 ### `work_task`
 

@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl" xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+    <th:block th:replace="~{fragments.html :: head-assets}"></th:block>
+    <title th:text="#{nav.docControl.settings.orgUnits}"></title>
+</head>
+<body>
+<div th:replace="~{navbar.html :: navbar}"></div>
+<main class="container-fluid app-content workspace-page" x-data="{ panel: '' }">
+    <header class="dc-header">
+        <div>
+            <h1 th:text="#{nav.docControl.settings.orgUnits}"></h1>
+            <p>[[#{docControl.ui.units.hint}]]</p>
+        </div>
+        <div class="dc-actions">
+            <button type="button" class="btn btn-primary btn-sm" @click="panel = panel === 'new' ? '' : 'new'" :aria-expanded="panel === 'new'">
+                <i class="bi bi-plus-lg" aria-hidden="true"></i>[[#{docControl.ui.unit.new}]]</button>
+            <button sec:authorize="hasAuthority('DOC_CONTROL_SETTINGS_MANAGE') || hasAuthority('ADMIN')" type="button" class="btn btn-outline-secondary btn-sm"
+                    @click="panel = panel === 'member' ? '' : 'member'" :aria-expanded="panel === 'member'"><i class="bi bi-person-plus" aria-hidden="true"></i>[[#{docControl.ui.unit.member.add}]]</button>
+            <a th:href="@{/document-control/settings/org-units/export.xlsx(q=${q})}" class="btn btn-outline-secondary btn-sm">
+                <i class="bi bi-file-earmark-excel" aria-hidden="true"></i><span th:text="#{excel.export}"></span></a>
+        </div>
+    </header>
+    <th:block th:replace="~{document-control/parts.html :: flash}"></th:block>
+
+    <section class="dc-panel" x-show="panel === 'new'" x-cloak>
+        <div th:replace="~{document-control/parts.html :: panel-head(#{docControl.ui.unit.new}, #{docControl.ui.unit.new.hint})}"></div>
+        <form th:action="@{/document-control/settings/org-units}" method="post" class="dc-form dc-form-narrow">
+            <label class="dc-field"><span class="is-required">[[#{docControl.ui.unit.name}]]</span><input type="text" name="name" required class="form-control"></label>
+            <label class="dc-field"><span class="is-required">[[#{docControl.ui.unit.code}]]</span><input type="text" name="code" required class="form-control technical" dir="ltr" placeholder="QLT"></label>
+            <label class="dc-field"><span>[[#{docControl.ui.unit.parent}]]</span>
+                <select name="parentId" class="form-control"><option value="">[[#{docControl.ui.unit.root}]]</option>
+                    <th:block th:replace="~{document-control/parts.html :: units(${allUnits}, null)}"></th:block></select></label>
+            <label class="dc-field"><span>[[#{docControl.ui.unit.supervisor}]]</span>
+                <select th:replace="~{document-control/parts.html :: person('supervisorUserId', #{docControl.ui.unit.supervisor}, #{docControl.ui.none}, false)}"></select></label>
+            <div class="is-wide"><button type="submit" class="btn btn-primary btn-sm">[[#{docControl.ui.unit.save}]]</button></div>
+        </form>
+    </section>
+    <section sec:authorize="hasAuthority('DOC_CONTROL_SETTINGS_MANAGE') || hasAuthority('ADMIN')" class="dc-panel" x-show="panel === 'member'" x-cloak>
+        <div th:replace="~{document-control/parts.html :: panel-head(#{docControl.ui.unit.member.add}, #{docControl.ui.unit.member.hint})}"></div>
+        <form th:action="@{/document-control/settings/org-units/assign-user}" method="post" class="dc-form dc-form-narrow">
+            <label class="dc-field"><span class="is-required">[[#{docControl.ui.who}]]</span><select th:replace="~{document-control/parts.html :: person('userId', #{docControl.ui.who}, #{docControl.ui.person.search}, true)}"></select></label>
+            <label class="dc-field"><span class="is-required">[[#{docControl.ui.unit}]]</span>
+                <select name="orgUnitId" required class="form-control"><option value="">[[#{docControl.ui.choose}]]</option>
+                    <th:block th:replace="~{document-control/parts.html :: units(${allUnits}, null)}"></th:block></select></label>
+            <div class="is-wide"><button type="submit" class="btn btn-primary btn-sm">[[#{docControl.ui.save}]]</button></div>
+        </form>
+    </section>
+
+    <section class="dc-list mb-5">
+        <th:block th:replace="~{fragments.html :: dc-search-bar('/document-control/settings/org-units', ${q}, #{docControl.ui.units.search})}"></th:block>
+        <th:block th:if="${#lists.isEmpty(units)}"><div th:replace="~{document-control/parts.html :: empty('bi-building', #{docControl.ui.units.none})}"></div></th:block>
+        <div th:unless="${#lists.isEmpty(units)}" class="overflow-x-auto">
+            <table class="dc-table">
+                <thead><tr><th>[[#{docControl.ui.unit}]]</th><th class="hidden sm:table-cell">[[#{docControl.ui.unit.supervisor}]]</th><th class="hidden md:table-cell">[[#{docControl.ui.unit.members}]]</th><th>[[#{docControl.ui.state}]]</th><th></th></tr></thead>
+                <tbody>
+                <tr th:each="u : ${units}">
+                    <td><strong class="block font-semibold text-ink-900" th:text="${u.name()}"></strong><span class="dc-code" th:text="${u.code()}"></span></td>
+                    <td class="hidden sm:table-cell" th:text="${u.supervisorName() ?: '—'}"></td>
+                    <td class="hidden md:table-cell">
+                        <span th:if="${#lists.isEmpty(u.members())}">—</span>
+                        <details th:unless="${#lists.isEmpty(u.members())}" class="dc-more">
+                            <summary>[[#{docControl.ui.unit.members.count(${u.members().size()})}]]</summary>
+                            <ul class="dc-rows mt-2">
+                                <li th:each="m : ${u.members()}" class="flex items-center justify-between gap-2">
+                                    <span th:text="${m.displayLabel()}"></span>
+                                    <form sec:authorize="hasAuthority('DOC_CONTROL_SETTINGS_MANAGE') || hasAuthority('ADMIN')" th:action="@{/document-control/settings/org-units/remove-user}" method="post">
+                                        <input type="hidden" name="userId" th:value="${m.id()}">
+                                        <button type="submit" class="btn btn-sm btn-danger-outline">[[#{docControl.ui.unit.member.remove}]]</button>
+                                    </form>
+                                </li>
+                            </ul>
+                        </details>
+                    </td>
+                    <td><span class="badge" th:classappend="${u.active()} ? 'badge-success'" th:text="${u.active()} ? #{docControl.ui.active} : #{docControl.ui.inactive}"></span></td>
+                    <td>
+                        <div sec:authorize="hasAuthority('DOC_CONTROL_SETTINGS_MANAGE') || hasAuthority('ADMIN')" class="dc-actions">
+                            <details name="dc-ask" class="dc-ask">
+                                <summary class="btn btn-sm btn-outline-secondary">[[#{docControl.ui.unit.supervisor.change}]]</summary>
+                                <form th:action="@{/document-control/settings/org-units/{id}/supervisor(id=${u.id()})}" method="post">
+                                    <input type="hidden" name="name" th:value="${u.name()}">
+                                    <input type="hidden" name="active" th:value="${u.active()}">
+                                    <select th:replace="~{document-control/parts.html :: person('supervisorUserId', #{docControl.ui.unit.supervisor}, #{docControl.ui.person.search}, true)}"></select>
+                                    <button type="submit" class="btn btn-sm btn-primary">[[#{docControl.ui.save}]]</button>
+                                </form>
+                                <form th:if="${u.supervisorUserId() != null}" th:action="@{/document-control/settings/org-units/{id}/clear-supervisor(id=${u.id()})}" method="post">
+                                    <button type="submit" class="btn btn-sm btn-danger-outline">[[#{docControl.ui.unit.supervisor.clear}]]</button>
+                                </form>
+                            </details>
+                            <form th:action="@{/document-control/settings/org-units/{id}/toggle(id=${u.id()})}" method="post">
+                                <input type="hidden" name="name" th:value="${u.name()}">
+                                <input type="hidden" name="active" th:value="${!u.active()}">
+                                <button type="submit" class="btn btn-sm btn-outline-secondary" th:text="${u.active()} ? #{docControl.ui.deactivate} : #{docControl.ui.activate}"></button>
+                            </form>
+                        </div>
+                    </td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+        <th:block th:replace="~{fragments.html :: dc-pagination('/document-control/settings/org-units', ${q}, ${pageSlice})}"></th:block>
+    </section>
+
+    <section sec:authorize="hasAuthority('DOC_CONTROL_SETTINGS_MANAGE') || hasAuthority('ADMIN')" class="card mb-5">
+        <div class="card-body">
+            <div class="dc-section-head">
+                <h2>[[#{docControl.ui.grants}]]</h2>
+                <button type="button" class="btn btn-sm btn-outline-secondary" @click="panel = panel === 'grant' ? '' : 'grant'" :aria-expanded="panel === 'grant'">
+                    <i class="bi bi-plus-lg" aria-hidden="true"></i>[[#{docControl.ui.grant.new}]]</button>
+            </div>
+            <form x-show="panel === 'grant'" x-cloak th:action="@{/document-control/settings/org-units/grants}" method="post" class="dc-panel dc-form dc-form-narrow">
+                <label class="dc-field"><span class="is-required">[[#{docControl.ui.grant.role}]]</span>
+                    <select name="roleId" class="form-control" required><option value="">[[#{docControl.ui.choose}]]</option><option th:each="r : ${roles}" th:value="${r.id()}" th:text="${r.roleName()}"></option></select></label>
+                <label class="dc-field"><span class="is-required">[[#{docControl.ui.unit}]]</span>
+                    <select name="orgUnitId" class="form-control" required><option value="">[[#{docControl.ui.choose}]]</option>
+                        <th:block th:replace="~{document-control/parts.html :: units(${allUnits}, null)}"></th:block></select></label>
+                <label class="dc-field"><span>[[#{docControl.ui.grant.verb}]]</span>
+                    <select name="verb" class="form-control">
+                        <th:block th:replace="~{document-control/parts.html :: options('verb', ${ {'READ','WRITE'} }, 'READ')}"></th:block></select></label>
+                <label class="dc-field"><span>[[#{docControl.ui.grant.reach}]]</span>
+                    <select name="includeBelow" class="form-control"><option value="true">[[#{docControl.ui.grant.below}]]</option><option value="false">[[#{docControl.ui.grant.only}]]</option></select></label>
+                <div class="is-wide"><button type="submit" class="btn btn-primary btn-sm">[[#{docControl.ui.grant.save}]]</button></div>
+            </form>
+            <p th:if="${#lists.isEmpty(grants)}" class="text-sm text-ink-500">[[#{docControl.ui.grants.none}]]</p>
+            <div th:unless="${#lists.isEmpty(grants)}" class="overflow-x-auto">
+                <table class="dc-table">
+                    <thead><tr><th>[[#{docControl.ui.grant.role}]]</th><th>[[#{docControl.ui.unit}]]</th><th>[[#{docControl.ui.grant.verb}]]</th><th>[[#{docControl.ui.grant.reach}]]</th><th></th></tr></thead>
+                    <tbody>
+                    <tr th:each="g : ${grants}">
+                        <td th:text="${g.roleName()}"></td>
+                        <td th:text="${g.orgUnitName() + ' (' + g.orgUnitCode() + ')'}"></td>
+                        <td th:text="${#messages.msgOrNull('docControl.verb.' + g.verb()) ?: g.verb()}"></td>
+                        <td th:text="${g.includeBelow()} ? #{docControl.ui.grant.below} : #{docControl.ui.grant.only}"></td>
+                        <td><form th:action="@{/document-control/settings/org-units/grants/{id}/delete(id=${g.id()})}" method="post"><button type="submit" class="btn btn-sm btn-danger-outline">[[#{docControl.ui.remove}]]</button></form></td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+
+    <section th:if="${isAdmin}" sec:authorize="hasAuthority('ADMIN')" class="card">
+        <div class="card-body">
+            <div class="dc-section-head">
+                <h2>[[#{docControl.ui.signatures}]]</h2>
+                <button type="button" class="btn btn-sm btn-outline-secondary" @click="panel = panel === 'signature' ? '' : 'signature'" :aria-expanded="panel === 'signature'">
+                    <i class="bi bi-plus-lg" aria-hidden="true"></i>[[#{docControl.ui.signature.new}]]</button>
+            </div>
+            <form x-show="panel === 'signature'" x-cloak th:action="@{/document-control/signatures/upload}" method="post" enctype="multipart/form-data" class="dc-panel dc-form">
+                <input type="hidden" name="returnTo" value="/document-control/settings/org-units">
+                <label class="dc-field"><span class="is-required">[[#{docControl.ui.who}]]</span><select th:replace="~{document-control/parts.html :: person('userId', #{docControl.ui.who}, #{docControl.ui.person.search}, true)}"></select></label>
+                <label class="dc-field"><span>[[#{docControl.ui.approval.as}]]</span><input type="text" name="displayTitle" class="form-control"></label>
+                <label class="dc-field"><span class="is-required">[[#{docControl.ui.signature.image}]]</span><input type="file" name="signatureFile" accept="image/png,image/jpeg" required class="form-control"></label>
+                <div class="is-wide"><button type="submit" class="btn btn-primary btn-sm">[[#{docControl.ui.signature.new}]]</button></div>
+            </form>
+            <p th:if="${signatureMap.isEmpty()}" class="text-sm text-ink-500">[[#{docControl.ui.signatures.none}]]</p>
+            <ul th:unless="${signatureMap.isEmpty()}" class="dc-rows">
+                <th:block th:each="usr : ${users}">
+                    <li th:if="${signatureMap.containsKey(usr.id())}" class="flex flex-wrap items-center justify-between gap-3">
+                        <div><strong class="font-medium" th:text="${usr.displayLabel()}"></strong>
+                            <span class="block text-xs text-ink-500" th:text="${signatureMap.get(usr.id()).displayTitle()}"></span></div>
+                        <div class="dc-actions">
+                            <img th:src="@{/document-control/signatures/{uid}/image(uid=${usr.id()})}" th:alt="#{docControl.ui.signature}" class="max-h-10 max-w-28 object-contain">
+                            <form th:action="@{/document-control/signatures/{uid}/delete(uid=${usr.id()})}" method="post">
+                                <input type="hidden" name="returnTo" value="/document-control/settings/org-units">
+                                <button type="submit" class="btn btn-sm btn-danger-outline">[[#{docControl.ui.remove}]]</button>
+                            </form>
+                        </div>
+                    </li>
+                </th:block>
+            </ul>
+        </div>
+    </section>
+</main>
+<th:block th:replace="~{fragments.html :: scripts}"></th:block>
+<th:block th:replace="~{document-control/parts.html :: scripts}"></th:block>
+</body>
+</html>

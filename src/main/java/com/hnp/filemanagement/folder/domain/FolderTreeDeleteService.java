@@ -54,7 +54,7 @@ public class FolderTreeDeleteService {
      * @throws org.springframework.security.access.AccessDeniedException no write access on the parent (403)
      */
     public DeletedTree deleteTree(int folderId, int principalId) {
-        requireNotDedicatedImsRoot(folderId);
+        requireNotDedicatedModuleRoot(folderId);
         TrashEntry entry = trash.deleteFolder(folderId, principalId, true, maxDeleteFiles);
         return new DeletedTree(folderId, entry.getFolders() - 1L, entry.getFiles(), entry.getId());
     }
@@ -68,17 +68,25 @@ public class FolderTreeDeleteService {
      * @throws org.springframework.security.access.AccessDeniedException no write access on the parent (403)
      */
     public void deleteEmpty(int folderId, int principalId) {
-        requireNotDedicatedImsRoot(folderId);
+        requireNotDedicatedModuleRoot(folderId);
         trash.deleteFolder(folderId, principalId, false, 0);
     }
 
-    private void requireNotDedicatedImsRoot(int folderId) {
-        appSettingRepository.findByKey("ims.root-folder-id")
+    private void requireNotDedicatedModuleRoot(int folderId) {
+        String idText = String.valueOf(folderId);
+        appSettingRepository.findByKey("document-control.root-folder-id")
                 .map(s -> s.getValue())
-                .filter(v -> v != null && v.trim().equals(String.valueOf(folderId)))
+                .filter(v -> v != null && v.trim().equals(idText))
                 .ifPresent(v -> {
                     throw new DependencyResourceException(
-                            "folder id=" + folderId + " is designated as the IMS root folder; unset it in General Settings first");
+                            "folder id=" + folderId + " is designated as the Document Control root folder; unset it in General Settings first");
+                });
+        appSettingRepository.findByKey("word-template.root-folder-id")
+                .map(s -> s.getValue())
+                .filter(v -> v != null && v.trim().equals(idText))
+                .ifPresent(v -> {
+                    throw new DependencyResourceException(
+                            "folder id=" + folderId + " is designated as the Word Templates root folder; unset it in General Settings first");
                 });
     }
 }

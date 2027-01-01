@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl" xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:th="http://www.thymeleaf.org">
+<head>
+    <th:block th:replace="~{fragments.html :: head-assets}"></th:block>
+    <title th:text="#{nav.docControl.approvedDocuments}"></title>
+</head>
+<body>
+<div th:replace="~{navbar.html :: navbar}"></div>
+<main class="container-fluid app-content workspace-page">
+    <header class="dc-header">
+        <div>
+            <h1 th:text="#{nav.docControl.approvedDocuments}"></h1>
+            <p>[[#{docControl.ui.approved.hint}]]</p>
+        </div>
+        <a th:href="@{/document-control/approved-documents/export.xlsx(unitId=${selectedUnitId},allUnits=${allUnits},documentType=${selectedType},q=${q},sort=${sort})}"
+           class="btn btn-outline-secondary btn-sm">
+            <i class="bi bi-file-earmark-excel" aria-hidden="true"></i><span th:text="#{excel.export}"></span></a>
+    </header>
+    <th:block th:replace="~{document-control/parts.html :: flash}"></th:block>
+
+    <section class="dc-list">
+        <form th:action="@{/document-control/approved-documents}" method="get" class="dc-filter">
+            <input type="hidden" name="allUnits" value="true">
+            <div class="is-search"><i class="bi bi-search" aria-hidden="true"></i>
+                <input type="search" name="q" th:value="${q}" class="form-control" th:placeholder="#{docControl.ui.documents.search}" th:aria-label="#{docControl.ui.search}"></div>
+            <select name="documentType" class="form-control" th:aria-label="#{docControl.ui.document.type}">
+                <option value="">[[#{docControl.ui.document.type.all}]]</option>
+                <option th:each="dt : ${allDocTypes}" th:value="${dt.codePrefix()}"
+                        th:selected="${dt.codePrefix() == selectedType}"
+                        th:text="${dt.title() + ' (' + dt.codePrefix() + ')'}"></option>
+            </select>
+            <select name="unitId" class="form-control" th:aria-label="#{docControl.ui.unit.owner}">
+                <option value="">[[#{docControl.ui.unit.any}]]</option>
+                <th:block th:replace="~{document-control/parts.html :: units(${units}, ${selectedUnitId})}"></th:block>
+            </select>
+            <select name="sort" class="form-control" th:aria-label="#{file.order}">
+                <th:block th:replace="~{document-control/parts.html :: options('order', ${ {'newest','oldest','code','title'} }, ${sort})}"></th:block>
+            </select>
+            <button type="submit" class="btn btn-outline-secondary btn-sm">[[#{docControl.ui.search}]]</button>
+            <a th:if="${!#strings.isEmpty(q) or selectedUnitId != null or !#strings.isEmpty(selectedType)}"
+               th:href="@{/document-control/approved-documents(allUnits=true)}" class="btn btn-outline-secondary btn-sm">[[#{docControl.ui.clear}]]</a>
+        </form>
+        <th:block th:if="${#lists.isEmpty(documents)}"><div th:replace="~{document-control/parts.html :: empty('bi-file-earmark-check', #{docControl.ui.approved.none})}"></div></th:block>
+        <div th:unless="${#lists.isEmpty(documents)}" class="overflow-x-auto">
+            <table class="dc-table">
+                <thead><tr>
+                    <th>[[#{docControl.ui.document}]]</th><th class="hidden lg:table-cell">[[#{docControl.ui.document.type}]]</th><th class="hidden md:table-cell">[[#{docControl.ui.unit.owner}]]</th>
+                    <th class="hidden md:table-cell">[[#{docControl.ui.document.version}]]</th><th class="hidden lg:table-cell">[[#{docControl.ui.document.effective}]]</th><th>[[#{docControl.ui.download}]]</th>
+                </tr></thead>
+                <tbody>
+                <tr th:each="d : ${documents}">
+                    <td class="is-main">
+                        <a th:href="@{/document-control/documents/{id}(id=${d.externalId()})}" th:text="${d.title()}"></a>
+                        <span class="dc-code" th:text="${d.code()}"></span>
+                    </td>
+                    <td class="hidden lg:table-cell" th:text="${docTypeTitles[d.documentType()] ?: (#messages.msgOrNull('docControl.docType.' + d.documentType()) ?: d.documentType())}"></td>
+                    <td class="hidden md:table-cell" th:text="${d.ownerUnitName()} ?: #{docControl.ui.unit.all}"></td>
+                    <td class="hidden md:table-cell"><span class="dc-code" th:text="${d.effectiveRevisionLabel()}"></span></td>
+                    <td class="hidden lg:table-cell"><span class="dc-date" dir="ltr" th:text="${d.effectiveFrom() != null ? @jalali.format(d.effectiveFrom()) : '—'}"></span></td>
+                    <td>
+                        <div class="dc-actions" th:if="${d.effectiveRevisionExternalId() != null}">
+                            <a th:if="${d.hasEffectiveSignedFile()}" class="btn btn-sm btn-primary"
+                               th:href="@{/document-control/documents/{d}/revisions/{r}/download(d=${d.externalId()},r=${d.effectiveRevisionExternalId()},signed=true)}">
+                                <i class="bi bi-download" aria-hidden="true"></i>[[#{docControl.ui.download.signed}]]</a>
+                            <a th:if="${d.hasEffectiveFile()}" class="btn btn-sm" th:classappend="${d.hasEffectiveSignedFile()} ? 'btn-outline-secondary' : 'btn-primary'"
+                               th:href="@{/document-control/documents/{d}/revisions/{r}/download(d=${d.externalId()},r=${d.effectiveRevisionExternalId()})}">
+                                <i th:unless="${d.hasEffectiveSignedFile()}" class="bi bi-download" aria-hidden="true"></i>[[#{docControl.ui.download.file}]]</a>
+                        </div>
+                    </td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+        <th:block th:replace="~{fragments.html :: dc-pagination('/document-control/approved-documents', ${q}, ${pageSlice})}"></th:block>
+    </section>
+</main>
+<th:block th:replace="~{fragments.html :: scripts}"></th:block>
+<th:block th:replace="~{document-control/parts.html :: scripts}"></th:block>
+</body>
+</html>

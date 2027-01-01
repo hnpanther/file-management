@@ -38,18 +38,18 @@ public class UiMessages {
         if (error instanceof com.hnp.filemanagement.shared.exception.InvalidDataException invalid
                 && invalid.getMessageCode().isPresent()) {
             return messageSource.getMessage(invalid.getMessageCode().get(), invalid.getMessageArguments(),
-                    get("ims.error.invalidInput"), LocaleContextHolder.getLocale());
+                    get("docControl.error.invalidInput"), LocaleContextHolder.getLocale());
         }
         if (error instanceof org.springframework.security.access.AccessDeniedException) {
-            return get("ims.error.denied");
+            return get("docControl.error.denied");
         }
         if (error instanceof com.hnp.filemanagement.shared.exception.DuplicateResourceException) {
-            return get("ims.error.duplicateRecord");
+            return get("docControl.error.duplicateRecord");
         }
         if (error instanceof com.hnp.filemanagement.shared.exception.ResourceNotFoundException) {
-            return get("ims.error.missingRecord");
+            return get("docControl.error.missingRecord");
         }
-        return get("ims.error.invalidInput");
+        return get("docControl.error.invalidInput");
     }
 
     /** The message for this key, with {@code {0}}-style arguments filled in. */

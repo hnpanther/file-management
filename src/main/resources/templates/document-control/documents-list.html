@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl" xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+    <th:block th:replace="~{fragments.html :: head-assets}"></th:block>
+    <title th:text="#{nav.docControl.documents}"></title>
+</head>
+<body>
+<div th:replace="~{navbar.html :: navbar}"></div>
+<main class="container-fluid app-content workspace-page" th:with="open=${param.open}" th:data-panel="${open}" x-data="{ panel: $el.dataset.panel || '' }">
+    <header class="dc-header">
+        <div>
+            <h1 th:text="#{nav.docControl.documents}"></h1>
+            <p>[[#{docControl.ui.documents.hint}]]</p>
+        </div>
+        <div class="dc-actions">
+            <button sec:authorize="hasAuthority('DOC_CONTROL_DOCUMENT_MANAGE') || hasAuthority('DOC_CONTROL_SUBMIT_DRAFT') || hasAuthority('ADMIN')"
+                    type="button" class="btn btn-primary btn-sm" @click="panel = panel === 'new' ? '' : 'new'" :aria-expanded="panel === 'new'">
+                <i class="bi bi-plus-lg" aria-hidden="true"></i>[[#{docControl.ui.document.new}]]</button>
+            <button sec:authorize="hasAuthority('DOC_CONTROL_DOCUMENT_PUBLISH') || hasAuthority('ADMIN')"
+                    type="button" class="btn btn-outline-secondary btn-sm" @click="panel = panel === 'legacy' ? '' : 'legacy'" :aria-expanded="panel === 'legacy'">
+                <i class="bi bi-file-earmark-arrow-up" aria-hidden="true"></i>[[#{docControl.ui.document.legacy}]]</button>
+            <a th:href="@{/document-control/documents/export.xlsx(q=${q},status=${selectedStatus},unitId=${selectedUnitId},documentType=${selectedType},sort=${sort})}"
+               class="btn btn-outline-secondary btn-sm">
+                <i class="bi bi-file-earmark-excel" aria-hidden="true"></i><span th:text="#{excel.export}"></span></a>
+        </div>
+    </header>
+    <th:block th:replace="~{document-control/parts.html :: flash}"></th:block>
+    <div th:if="${docControlRootFolderId == null}" class="alert alert-warning" role="alert" th:text="#{docControl.error.rootFolderNotConfigured}"></div>
+
+    <section sec:authorize="hasAuthority('DOC_CONTROL_DOCUMENT_MANAGE') || hasAuthority('DOC_CONTROL_SUBMIT_DRAFT') || hasAuthority('ADMIN')"
+             class="dc-panel" x-show="panel === 'new'" x-cloak
+             th:attr="data-code=${nextCodePreview},data-unit=${userUnitId},data-default-type=${defaultDocType}"
+             x-data="dcNewDocument($el.dataset)">
+        <div th:replace="~{document-control/parts.html :: panel-head(#{docControl.ui.document.new}, #{docControl.ui.document.new.hint})}"></div>
+        <form th:action="@{/document-control/documents}" method="post" enctype="multipart/form-data" class="dc-form">
+            <label class="dc-field is-wide"><span class="is-required">[[#{docControl.ui.title}]]</span>
+                <input type="text" name="title" required class="form-control" th:placeholder="#{docControl.ui.document.title.example}"></label>
+            <label class="dc-field"><span>[[#{docControl.ui.document.type}]]</span>
+                <select name="documentType" class="form-control" x-model="docType" @change="refreshCode()">
+                    <option th:each="dt : ${activeDocTypes}" th:value="${dt.codePrefix()}"
+                            th:selected="${dt.codePrefix() == defaultDocType}"
+                            th:text="${dt.title() + ' (' + dt.codePrefix() + ')'}"></option>
+                </select></label>
+            <label class="dc-field"><span>[[#{docControl.ui.unit.owner}]]</span>
+                <select name="ownerUnitId" class="form-control" @change="chooseUnit($event.target.value)">
+                    <option sec:authorize="hasAuthority('ADMIN')" value="">[[#{docControl.ui.unit.all}]]</option>
+                    <option sec:authorize="!hasAuthority('ADMIN')" th:if="${#lists.isEmpty(writeUnits)}" value="" disabled>[[#{docControl.ui.unit.none}]]</option>
+                    <th:block th:replace="~{document-control/parts.html :: units(${writeUnits}, ${userUnitId})}"></th:block>
+                </select></label>
+            <label class="dc-field"><span>[[#{docControl.ui.document.file}]]</span>
+                <input type="file" name="documentFile" accept=".docx,.doc,.pdf,.xlsx,.xls" class="form-control"></label>
+            <details class="dc-more is-wide">
+                <summary>[[#{docControl.ui.more}]]</summary>
+                <div class="dc-more-body dc-form">
+                    <label sec:authorize="hasAuthority('DOC_CONTROL_DOCUMENT_MANAGE') || hasAuthority('ADMIN')" class="dc-field"><span>[[#{docControl.ui.document.code}]]</span>
+                        <input type="text" name="customCode" class="form-control technical" dir="ltr" :placeholder="nextCode">
+                        <small>[[#{docControl.ui.document.code.hint}]]</small></label>
+                    <label class="dc-field"><span>[[#{docControl.ui.document.cycle}]]</span>
+                        <input type="number" name="reviewCycleMonths" class="form-control" value="12" min="1" max="120"></label>
+                    <label class="dc-field"><span>[[#{docControl.ui.level}]]</span>
+                        <select name="confidentiality" class="form-control">
+                            <th:block th:replace="~{document-control/parts.html :: options('level', ${ {'ORDINARY','CONFIDENTIAL','HIGHLY_CONFIDENTIAL'} }, 'ORDINARY')}"></th:block>
+                        </select></label>
+                </div>
+            </details>
+            <div class="is-wide dc-actions">
+                <button type="submit" class="btn btn-primary" th:disabled="${docControlRootFolderId == null or (#lists.isEmpty(writeUnits) and !#authorization.expression('hasAuthority(''ADMIN'')'))}">[[#{docControl.ui.document.save}]]</button>
+                <span class="text-xs text-ink-500">[[#{docControl.ui.document.nextCode}]]: <strong class="dc-code" x-text="nextCode"></strong></span>
+            </div>
+        </form>
+    </section>
+
+    <section sec:authorize="hasAuthority('DOC_CONTROL_DOCUMENT_PUBLISH') || hasAuthority('ADMIN')" class="dc-panel" x-show="panel === 'legacy'" x-cloak>
+        <div th:replace="~{document-control/parts.html :: panel-head(#{docControl.ui.document.legacy}, #{docControl.ui.document.legacy.hint})}"></div>
+        <form th:action="@{/document-control/documents/legacy}" method="post" enctype="multipart/form-data" class="dc-form">
+            <label class="dc-field is-wide"><span class="is-required">[[#{docControl.ui.title}]]</span><input type="text" name="title" required class="form-control"></label>
+            <label class="dc-field"><span class="is-required">[[#{docControl.ui.document.code}]]</span>
+                <input type="text" name="existingCode" required class="form-control technical" dir="ltr" placeholder="PR-MNT-014"></label>
+            <label class="dc-field"><span>[[#{docControl.ui.document.type}]]</span>
+                <select name="documentType" class="form-control">
+                    <option th:each="dt : ${activeDocTypes}" th:value="${dt.codePrefix()}"
+                            th:selected="${dt.codePrefix() == defaultDocType}"
+                            th:text="${dt.title() + ' (' + dt.codePrefix() + ')'}"></option>
+                </select></label>
+            <label class="dc-field"><span class="is-required">[[#{docControl.ui.unit.owner}]]</span>
+                <select name="ownerUnitId" required class="form-control">
+                    <option value="">[[#{docControl.ui.choose}]]</option>
+                    <th:block th:replace="~{document-control/parts.html :: units(${writeUnits}, null)}"></th:block>
+                </select></label>
+            <label class="dc-field"><span class="is-required">[[#{docControl.ui.document.file}]]</span>
+                <input type="file" name="documentFile" required accept=".docx,.doc,.pdf,.xlsx,.xls" class="form-control"></label>
+            <label class="dc-field"><span>[[#{docControl.ui.document.revision}]]</span>
+                <input type="text" name="revisionLabel" value="Rev-01" class="form-control technical" dir="ltr"></label>
+            <div class="dc-field"><span>[[#{docControl.ui.document.effective}]]</span>
+                <th:block th:replace="~{fragments.html :: jalali-date-picker('legacy-eff', 'effectiveFrom', '')}"></th:block></div>
+            <div class="is-wide">
+                <button type="submit" class="btn btn-primary" th:disabled="${docControlRootFolderId == null}">[[#{docControl.ui.document.legacy.save}]]</button>
+            </div>
+        </form>
+    </section>
+
+    <section class="dc-list">
+        <nav class="page-tabs" th:aria-label="#{docControl.ui.state}">
+            <a class="page-tab" th:each="tab : ${ {'', 'ACTIVE', 'DRAFT', 'OBSOLETE'} }" th:with="on=${tab == selectedStatus}"
+               th:classappend="${on} ? 'is-active'" th:attr="aria-current=${on ? 'page' : null}"
+               th:href="@{/document-control/documents(status=${tab},q=${q},unitId=${selectedUnitId},documentType=${selectedType},sort=${sort})}">
+                <span th:text="${tab.isEmpty()} ? #{docControl.ui.all} : ${#messages.msg('docControl.state.' + tab)}"></span>
+                <span class="dc-count" th:text="${tab.isEmpty() ? counts.all() : tab == 'ACTIVE' ? counts.active() : tab == 'DRAFT' ? counts.draft() : counts.obsolete()}"></span>
+            </a>
+        </nav>
+        <form th:action="@{/document-control/documents}" method="get" class="dc-filter">
+            <input type="hidden" name="status" th:value="${selectedStatus}">
+            <div class="is-search"><i class="bi bi-search" aria-hidden="true"></i>
+                <input type="search" name="q" th:value="${q}" class="form-control" th:placeholder="#{docControl.ui.documents.search}" th:aria-label="#{docControl.ui.search}"></div>
+            <select name="documentType" class="form-control" th:aria-label="#{docControl.ui.document.type}">
+                <option value="">[[#{docControl.ui.document.type.all}]]</option>
+                <option th:each="dt : ${allDocTypes}" th:value="${dt.codePrefix()}"
+                        th:selected="${dt.codePrefix() == selectedType}"
+                        th:text="${dt.title() + ' (' + dt.codePrefix() + ')'}"></option>
+            </select>
+            <select name="unitId" class="form-control" th:aria-label="#{docControl.ui.unit.owner}">
+                <option value="">[[#{docControl.ui.unit.any}]]</option>
+                <th:block th:replace="~{document-control/parts.html :: units(${units}, ${selectedUnitId})}"></th:block>
+            </select>
+            <select name="sort" class="form-control" th:aria-label="#{file.order}">
+                <th:block th:replace="~{document-control/parts.html :: options('order', ${ {'newest','oldest','code','title'} }, ${sort})}"></th:block>
+            </select>
+            <button type="submit" class="btn btn-outline-secondary btn-sm">[[#{docControl.ui.search}]]</button>
+            <a th:if="${!#strings.isEmpty(q) or selectedUnitId != null or !#strings.isEmpty(selectedType)}"
+               th:href="@{/document-control/documents(status=${selectedStatus})}" class="btn btn-outline-secondary btn-sm">[[#{docControl.ui.clear}]]</a>
+        </form>
+        <th:block th:if="${#lists.isEmpty(documents)}"><div th:replace="~{document-control/parts.html :: empty('bi-file-earmark-text', #{docControl.ui.documents.none})}"></div></th:block>
+        <div th:unless="${#lists.isEmpty(documents)}" class="overflow-x-auto">
+            <table class="dc-table">
+                <thead><tr>
+                    <th>[[#{docControl.ui.document}]]</th><th class="hidden lg:table-cell">[[#{docControl.ui.document.type}]]</th><th class="hidden md:table-cell">[[#{docControl.ui.unit.owner}]]</th>
+                    <th class="hidden md:table-cell">[[#{docControl.ui.document.inForce}]]</th><th class="hidden lg:table-cell">[[#{docControl.ui.document.nextReview}]]</th><th>[[#{docControl.ui.state}]]</th>
+                </tr></thead>
+                <tbody>
+                <tr th:each="d : ${documents}">
+                    <td class="is-main">
+                        <a th:href="@{/document-control/documents/{id}(id=${d.externalId()})}" th:text="${d.title()}"></a>
+                        <span class="dc-code" th:text="${d.code()}"></span>
+                    </td>
+                    <td class="hidden lg:table-cell" th:text="${docTypeTitles[d.documentType()] ?: (#messages.msgOrNull('docControl.docType.' + d.documentType()) ?: d.documentType())}"></td>
+                    <td class="hidden md:table-cell" th:text="${d.ownerUnitName()} ?: #{docControl.ui.unit.all}"></td>
+                    <td class="hidden md:table-cell"><span class="dc-code" th:text="${d.effectiveRevisionLabel() ?: '—'}"></span></td>
+                    <td class="hidden lg:table-cell"><span class="dc-date" dir="ltr" th:text="${d.nextReviewDate() != null ? @jalali.format(d.nextReviewDate()) : '—'}"></span></td>
+                    <td><span th:replace="~{document-control/parts.html :: state('state', ${d.status()})}"></span></td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+        <th:block th:replace="~{fragments.html :: dc-pagination('/document-control/documents', ${q}, ${pageSlice})}"></th:block>
+    </section>
+</main>
+<th:block th:replace="~{fragments.html :: scripts}"></th:block>
+<script th:src="@{/js/doc-control-document.js}"></script>
+<th:block th:replace="~{document-control/parts.html :: scripts}"></th:block>
+</body>
+</html>

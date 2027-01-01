@@ -66,18 +66,19 @@ class PermissionGroupTest {
         assertThat(FixedRole.USER.groups()).containsExactly(
                 PermissionGroup.FILE_READ, PermissionGroup.FILE_WRITE, PermissionGroup.FILE_DELETE,
                 PermissionGroup.TRASH, PermissionGroup.FOLDER_MANAGE, PermissionGroup.SHARE_LINKS,
-                PermissionGroup.IMS_CORE);
+                PermissionGroup.DOC_CONTROL_CORE, PermissionGroup.WORD_TEMPLATES_USE);
         assertThat(FixedRole.USER_PERMISSIONS).contains(
                 PermissionEnum.FILE_EXPLORER_PAGE, PermissionEnum.REST_GET_FOLDER_CONTENT,
                 PermissionEnum.DOWNLOAD_FILE, PermissionEnum.SAVE_NEW_FILE, PermissionEnum.REST_DELETE_FILE_INFO,
                 PermissionEnum.REST_CREATE_FOLDER, PermissionEnum.CREATE_SHARE_LINK,
-                PermissionEnum.TRASH_PAGE, PermissionEnum.RESTORE_FROM_TRASH);
+                PermissionEnum.TRASH_PAGE, PermissionEnum.RESTORE_FROM_TRASH,
+                PermissionEnum.WORD_TEMPLATE_USE);
 
         Set<PermissionEnum> administration = PermissionGroup.membersOf(PermissionGroup.USERS_ADMIN, PermissionGroup.ROLES_ADMIN,
                 PermissionGroup.SETTINGS_ADMIN, PermissionGroup.API_KEYS_ADMIN, PermissionGroup.API_V1,
                 PermissionGroup.FOLDER_DELETE_TREE, PermissionGroup.SHARE_LINKS_ADMIN, PermissionGroup.FILE_PUBLISH,
                 PermissionGroup.TRASH_PURGE, PermissionGroup.WEBHOOKS_ADMIN, PermissionGroup.FILE_LOCK_ADMIN,
-                PermissionGroup.WEBDAV, PermissionGroup.ACCESS_REPORT);
+                PermissionGroup.WEBDAV, PermissionGroup.ACCESS_REPORT, PermissionGroup.WORD_TEMPLATES_ADMIN);
         assertThat(FixedRole.USER_PERMISSIONS).doesNotContainAnyElementsOf(administration)
                 .doesNotContain(PermissionEnum.ADMIN, PermissionEnum.API_KEY);
     }

@@ -22,8 +22,8 @@ public enum UploadChannel {
     DAV("/dav/"),
     /** {@code /s3}, a multipart upload's parts together. */
     S3("/s3/"),
-    /** What a person uploads in the IMS; not what the IMS makes itself ({@link GeneratedContent}). */
-    IMS("/ims/");
+    /** What a person uploads in Document Control; not what it generates itself ({@link GeneratedContent}). */
+    DOC_CONTROL("/document-control/");
 
     private final String path;
 
@@ -33,7 +33,7 @@ public enum UploadChannel {
 
     /** Whether a person reads the answer; a program is answered 413, in the form its protocol has for it. */
     boolean isPage() {
-        return this == WEB || this == IMS;
+        return this == WEB || this == DOC_CONTROL;
     }
 
     /** The channel of the request being served; null outside one - a job of the application's own. */

@@ -150,16 +150,22 @@ public enum PermissionGroup {
             API_GET_METADATA, API_SET_METADATA, API_SEARCH_METADATA, API_SEARCH_FILE_CONTENTS,
             API_GET_ACCESS, API_GIVE_ACCESS),
 
-    /** IMS core workspace: dashboard, task inbox, approved unit documents library, and draft submission (granted to USER). */
-    IMS_CORE(IMS_DASHBOARD_PAGE, IMS_INBOX_PAGE, IMS_APPROVED_DOCS_PAGE, IMS_DOCUMENT_SUBMIT_DRAFT),
+    /** Document Control core workspace: dashboard, task inbox, approved unit documents library, and draft submission (granted to USER). */
+    DOC_CONTROL_CORE(DOC_CONTROL_DASHBOARD_PAGE, DOC_CONTROL_INBOX_PAGE, DOC_CONTROL_APPROVED_DOCS_PAGE, DOC_CONTROL_SUBMIT_DRAFT),
 
-    /** IMS controlled documents, lifecycle publishing, confidentiality tiers, versioned form builder, and Word (.docx) templates (roadmap 8.19). */
-    IMS_DOCUMENT_CONTROL(IMS_DOCUMENT_PAGE, IMS_DOCUMENT_MANAGE, IMS_DOCUMENT_PUBLISH,
-            IMS_READ_CONFIDENTIAL, IMS_READ_HIGHLY_CONFIDENTIAL, IMS_FORM_TEMPLATE_MANAGE, IMS_FORM_SUBMIT),
+    /** Controlled documents, lifecycle publishing, and confidentiality tiers (roadmap 8.19, 8.26). */
+    DOC_CONTROL_MANAGEMENT(DOC_CONTROL_DOCUMENT_PAGE, DOC_CONTROL_DOCUMENT_MANAGE, DOC_CONTROL_DOCUMENT_PUBLISH,
+            DOC_CONTROL_READ_CONFIDENTIAL, DOC_CONTROL_READ_HIGHLY_CONFIDENTIAL),
 
-    /** IMS base administration: organizational units and unit grants (roadmap 8.15). */
-    IMS_ADMIN(IMS_SETTINGS_MANAGE),
-    IMS_COORDINATION(IMS_COORDINATE),
+    /** Document Control base administration: organizational units, document types, and unit grants (roadmap 8.15, 8.26). */
+    DOC_CONTROL_ADMIN(DOC_CONTROL_SETTINGS_MANAGE),
+    DOC_CONTROL_COORDINATION(DOC_CONTROL_COORDINATE),
+
+    /** Filling published Word (.docx) templates to generate documents directly into DMS folders (granted to USER, roadmap 8.27). */
+    WORD_TEMPLATES_USE(WORD_TEMPLATE_USE),
+
+    /** Creating, editing, uploading raw .docx files, and publishing Word templates (roadmap 8.27). */
+    WORD_TEMPLATES_ADMIN(WORD_TEMPLATE_MANAGE),
 
     /** Mounting folders as a network drive over WebDAV (/dav/**) in Windows Explorer / Office (roadmap 13.19). */
     WEBDAV(WEBDAV_ACCESS),

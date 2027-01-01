@@ -698,25 +698,25 @@
 </div>
 
 <!-- Reusable search bar for IMS lists -->
-<form th:fragment="ims-search-bar(actionUrl, q, placeholder)" th:action="${actionUrl}" method="get" class="ims-filter">
+<form th:fragment="dc-search-bar(actionUrl, q, placeholder)" th:action="${actionUrl}" method="get" class="dc-filter">
     <div class="is-search"><i class="bi bi-search" aria-hidden="true"></i>
-        <input type="search" name="q" th:value="${q}" class="form-control" th:placeholder="${placeholder}" th:aria-label="#{ims.ui.search}"></div>
-    <button type="submit" class="btn btn-outline-secondary btn-sm" th:text="#{ims.ui.search}"></button>
-    <a th:if="${!#strings.isEmpty(q)}" th:href="${actionUrl}" class="btn btn-sm btn-outline-secondary" th:text="#{ims.ui.clear}"></a>
+        <input type="search" name="q" th:value="${q}" class="form-control" th:placeholder="${placeholder}" th:aria-label="#{docControl.ui.search}"></div>
+    <button type="submit" class="btn btn-outline-secondary btn-sm" th:text="#{docControl.ui.search}"></button>
+    <a th:if="${!#strings.isEmpty(q)}" th:href="${actionUrl}" class="btn btn-sm btn-outline-secondary" th:text="#{docControl.ui.clear}"></a>
 </form>
 
 <!-- Reusable pagination bar for IMS lists; a list with filters gives its own as the model's pageQuery -->
-<nav th:fragment="ims-pagination(baseUrl, q, pageSlice)" th:if="${pageSlice != null and pageSlice.totalItems() > 0}"
-     class="ims-pages" th:aria-label="#{ims.ui.pages}">
-    <span th:text="#{ims.ui.pages.total(${pageSlice.totalItems()})}"></span>
-    <div th:if="${pageSlice.totalPages() > 1}" class="ims-actions"
+<nav th:fragment="dc-pagination(baseUrl, q, pageSlice)" th:if="${pageSlice != null and pageSlice.totalItems() > 0}"
+     class="dc-pages" th:aria-label="#{docControl.ui.pages}">
+    <span th:text="#{docControl.ui.pages.total(${pageSlice.totalItems()})}"></span>
+    <div th:if="${pageSlice.totalPages() > 1}" class="dc-actions"
          th:with="shown=${#numbers.sequence(pageSlice.page() > 3 ? pageSlice.page() - 2 : 1, pageSlice.page() + 2 < pageSlice.totalPages() ? pageSlice.page() + 2 : pageSlice.totalPages())}">
-        <a th:if="${pageSlice.hasPrev()}" class="btn btn-sm btn-outline-secondary" th:text="#{ims.ui.pages.prev}"
+        <a th:if="${pageSlice.hasPrev()}" class="btn btn-sm btn-outline-secondary" th:text="#{docControl.ui.pages.prev}"
            th:href="@{${baseUrl}(q=${q}, page=${pageSlice.page() - 1}, size=${pageSlice.size()})} + ${pageQuery ?: ''}"></a>
         <a th:each="n : ${shown}" class="btn btn-sm" th:classappend="${n == pageSlice.page()} ? 'btn-primary' : 'btn-outline-secondary'"
            th:attr="aria-current=${n == pageSlice.page() ? 'page' : null}" th:text="${n}"
            th:href="@{${baseUrl}(q=${q}, page=${n}, size=${pageSlice.size()})} + ${pageQuery ?: ''}"></a>
-        <a th:if="${pageSlice.hasNext()}" class="btn btn-sm btn-outline-secondary" th:text="#{ims.ui.pages.next}"
+        <a th:if="${pageSlice.hasNext()}" class="btn btn-sm btn-outline-secondary" th:text="#{docControl.ui.pages.next}"
            th:href="@{${baseUrl}(q=${q}, page=${pageSlice.page() + 1}, size=${pageSlice.size()})} + ${pageQuery ?: ''}"></a>
     </div>
 </nav>

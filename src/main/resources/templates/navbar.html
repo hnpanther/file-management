@@ -44,11 +44,11 @@
         </a>
 
         <div class="ms-auto flex items-center gap-2">
-            <th:block th:if="${@imsNav.enabled()}"
-                      sec:authorize="hasAuthority('IMS_INBOX_PAGE') || hasAuthority('ADMIN')"
+            <th:block th:if="${@docControlNav.enabled()}"
+                      sec:authorize="hasAuthority('DOC_CONTROL_INBOX_PAGE') || hasAuthority('ADMIN')"
                       th:with="openTasks=${@taskNav.openCount(#authentication)}">
-                <a th:href="@{/ims/inbox}" id="nav-task-inbox"
-                   th:title="#{nav.ims.inbox}" th:aria-label="#{nav.ims.inbox}"
+                <a th:href="@{/document-control/inbox}" id="nav-task-inbox"
+                   th:title="#{nav.docControl.inbox}" th:aria-label="#{nav.docControl.inbox}"
                    class="relative inline-flex size-9 items-center justify-center rounded-[var(--radius-control)]
                           border border-white/20 bg-white/10 text-white hover:bg-white/20">
                     <i class="bi bi-inbox text-base" aria-hidden="true"></i>
@@ -174,7 +174,7 @@
                 </li>
             </ul>
 
-            <section sec:authorize="hasAuthority('GET_ALL_FILE_INFO_PAGE') || hasAuthority('CREATE_FILE_PAGE') || hasAuthority('FILE_TREE_PAGE') || hasAuthority('SHARED_WITH_ME_PAGE') || hasAuthority('SHARE_LINKS_PAGE') || hasAuthority('TRASH_PAGE') || hasAuthority('FILE_HISTORY_PAGE') || hasAuthority('FILE_DOWNLOADS_PAGE') || hasAuthority('SEARCH_FILE_CONTENTS') || hasAuthority('METADATA_RECORDS_PAGE') || hasAuthority('REPORTS_PAGE') || hasAuthority('ADMIN')"
+            <section sec:authorize="hasAuthority('GET_ALL_FILE_INFO_PAGE') || hasAuthority('CREATE_FILE_PAGE') || hasAuthority('FILE_TREE_PAGE') || hasAuthority('SHARED_WITH_ME_PAGE') || hasAuthority('SHARE_LINKS_PAGE') || hasAuthority('TRASH_PAGE') || hasAuthority('FILE_HISTORY_PAGE') || hasAuthority('FILE_DOWNLOADS_PAGE') || hasAuthority('SEARCH_FILE_CONTENTS') || hasAuthority('METADATA_RECORDS_PAGE') || hasAuthority('REPORTS_PAGE') || hasAuthority('WORD_TEMPLATE_USE') || hasAuthority('WORD_TEMPLATE_MANAGE') || hasAuthority('ADMIN')"
                      class="flex flex-col gap-0.5">
                 <h3 class="app-nav-heading" th:text="#{nav.section.files}">مدیریت فایل‌ها</h3>
                 <a sec:authorize="hasAuthority('GET_ALL_FILE_INFO_PAGE') || hasAuthority('ADMIN')"
@@ -202,6 +202,11 @@
                    th:href="@{/files/create}" class="app-nav-link">
                     <i class="bi bi-cloud-arrow-up app-nav-icon" aria-hidden="true"></i>
                     <span th:text="#{nav.files.upload}">بارگذاری فایل جدید</span>
+                </a>
+                <a sec:authorize="hasAuthority('WORD_TEMPLATE_USE') || hasAuthority('WORD_TEMPLATE_MANAGE') || hasAuthority('ADMIN')"
+                   th:href="@{/word-templates}" class="app-nav-link" id="nav-word-templates">
+                    <i class="bi bi-file-earmark-word app-nav-icon" aria-hidden="true"></i>
+                    <span th:text="#{nav.wordTemplates}">قالب‌های Word</span>
                 </a>
                 <a sec:authorize="hasAuthority('SHARED_WITH_ME_PAGE') || hasAuthority('ADMIN')"
                    th:href="@{/files/shared-with-me}" class="app-nav-link">
@@ -235,46 +240,46 @@
                 </a>
             </section>
 
-            <section th:if="${@imsNav.enabled()}"
-                     sec:authorize="hasAuthority('IMS_DASHBOARD_PAGE') || hasAuthority('IMS_INBOX_PAGE') || hasAuthority('IMS_APPROVED_DOCS_PAGE') || hasAuthority('IMS_DOCUMENT_SUBMIT_DRAFT') || hasAuthority('IMS_DOCUMENT_PAGE') || hasAuthority('IMS_COORDINATE') || hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')"
-                     id="nav-section-ims"
-                     x-data="{ imsOpen: true }"
+            <section th:if="${@docControlNav.enabled()}"
+                     sec:authorize="hasAuthority('DOC_CONTROL_DASHBOARD_PAGE') || hasAuthority('DOC_CONTROL_INBOX_PAGE') || hasAuthority('DOC_CONTROL_APPROVED_DOCS_PAGE') || hasAuthority('DOC_CONTROL_SUBMIT_DRAFT') || hasAuthority('DOC_CONTROL_DOCUMENT_PAGE') || hasAuthority('DOC_CONTROL_COORDINATE') || hasAuthority('DOC_CONTROL_SETTINGS_MANAGE') || hasAuthority('ADMIN')"
+                     id="nav-section-doc-control"
+                     x-data="{ dcOpen: true }"
                      class="flex flex-col gap-0.5 border-t border-ink-100 pt-3">
-                <button type="button" @click="imsOpen = !imsOpen" :aria-expanded="imsOpen"
+                <button type="button" @click="dcOpen = !dcOpen" :aria-expanded="dcOpen"
                         class="flex w-full items-center justify-between px-2 py-1 text-start">
-                    <span class="app-nav-heading !px-0 !py-0" th:text="#{nav.section.ims}">سامانه مدیریت یکپارچه (IMS)</span>
-                    <i class="bi text-xs text-ink-400" :class="imsOpen ? 'bi-chevron-up' : 'bi-chevron-down'" aria-hidden="true"></i>
+                    <span class="app-nav-heading !px-0 !py-0" th:text="#{nav.section.docControl}">کنترل و گردش اسناد</span>
+                    <i class="bi text-xs text-ink-400" :class="dcOpen ? 'bi-chevron-up' : 'bi-chevron-down'" aria-hidden="true"></i>
                 </button>
-                <div x-show="imsOpen" class="flex flex-col gap-0.5">
-                    <a sec:authorize="hasAuthority('IMS_DASHBOARD_PAGE') || hasAuthority('ADMIN')"
-                       th:href="@{/ims}" class="app-nav-link">
+                <div x-show="dcOpen" class="flex flex-col gap-0.5">
+                    <a sec:authorize="hasAuthority('DOC_CONTROL_DASHBOARD_PAGE') || hasAuthority('ADMIN')"
+                       th:href="@{/document-control}" class="app-nav-link">
                         <i class="bi bi-speedometer2 app-nav-icon" aria-hidden="true"></i>
-                        <span th:text="#{nav.ims.dashboard}">داشبورد IMS</span>
+                        <span th:text="#{nav.docControl.dashboard}">داشبورد کنترل اسناد</span>
                     </a>
-                    <a sec:authorize="hasAuthority('IMS_INBOX_PAGE') || hasAuthority('ADMIN')"
-                       th:href="@{/ims/inbox}" class="app-nav-link">
+                    <a sec:authorize="hasAuthority('DOC_CONTROL_INBOX_PAGE') || hasAuthority('ADMIN')"
+                       th:href="@{/document-control/inbox}" class="app-nav-link">
                         <i class="bi bi-inbox app-nav-icon" aria-hidden="true"></i>
-                        <span th:text="#{nav.ims.inbox}">کارتابل وظایف</span>
+                        <span th:text="#{nav.docControl.inbox}">کارتابل وظایف</span>
                     </a>
-                    <a sec:authorize="hasAuthority('IMS_APPROVED_DOCS_PAGE') || hasAuthority('IMS_DOCUMENT_PAGE') || hasAuthority('ADMIN')"
-                       th:href="@{/ims/approved-documents}" class="app-nav-link">
+                    <a sec:authorize="hasAuthority('DOC_CONTROL_APPROVED_DOCS_PAGE') || hasAuthority('DOC_CONTROL_DOCUMENT_PAGE') || hasAuthority('ADMIN')"
+                       th:href="@{/document-control/approved-documents}" class="app-nav-link">
                         <i class="bi bi-patch-check app-nav-icon" aria-hidden="true"></i>
-                        <span th:text="#{nav.ims.approvedDocuments}">اسناد مصوب IMS</span>
+                        <span th:text="#{nav.docControl.approvedDocuments}">اسناد مصوب</span>
                     </a>
-                    <a sec:authorize="hasAuthority('IMS_DOCUMENT_PAGE') || hasAuthority('IMS_DOCUMENT_SUBMIT_DRAFT') || hasAuthority('ADMIN')"
-                       th:href="@{/ims/documents}" class="app-nav-link">
+                    <a sec:authorize="hasAuthority('DOC_CONTROL_DOCUMENT_PAGE') || hasAuthority('DOC_CONTROL_SUBMIT_DRAFT') || hasAuthority('ADMIN')"
+                       th:href="@{/document-control/documents}" class="app-nav-link">
                         <i class="bi bi-file-earmark-lock2 app-nav-icon" aria-hidden="true"></i>
-                        <span th:text="#{nav.ims.documents}">اسناد کنترل‌شده</span>
+                        <span th:text="#{nav.docControl.documents}">اسناد کنترل‌شده</span>
                     </a>
-                    <a sec:authorize="hasAuthority('IMS_DOCUMENT_PAGE') || hasAuthority('ADMIN')"
-                       th:href="@{/ims/templates}" class="app-nav-link">
-                        <i class="bi bi-file-earmark-word app-nav-icon" aria-hidden="true"></i>
-                        <span th:text="#{nav.ims.templates}">فرم‌ساز و قالب‌های Word</span>
+                    <a sec:authorize="hasAuthority('DOC_CONTROL_COORDINATE') || hasAuthority('DOC_CONTROL_SETTINGS_MANAGE') || hasAuthority('ADMIN')"
+                       th:href="@{/document-control/settings/document-types}" class="app-nav-link">
+                        <i class="bi bi-tags app-nav-icon" aria-hidden="true"></i>
+                        <span th:text="#{nav.docControl.settings.documentTypes}">انواع اسناد</span>
                     </a>
-                    <a sec:authorize="hasAuthority('IMS_COORDINATE') || hasAuthority('IMS_SETTINGS_MANAGE') || hasAuthority('ADMIN')"
-                       th:href="@{/ims/settings/org-units}" class="app-nav-link">
+                    <a sec:authorize="hasAuthority('DOC_CONTROL_COORDINATE') || hasAuthority('DOC_CONTROL_SETTINGS_MANAGE') || hasAuthority('ADMIN')"
+                       th:href="@{/document-control/settings/org-units}" class="app-nav-link">
                         <i class="bi bi-building app-nav-icon" aria-hidden="true"></i>
-                        <span th:text="#{nav.ims.settings.orgUnits}">واحدهای سازمانی</span>
+                        <span th:text="#{nav.docControl.settings.orgUnits}">واحدهای سازمانی</span>
                     </a>
                 </div>
             </section>

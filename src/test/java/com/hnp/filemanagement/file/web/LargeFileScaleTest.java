@@ -10,7 +10,7 @@ import com.hnp.filemanagement.identity.domain.FixedRole;
 import com.hnp.filemanagement.identity.domain.User;
 import com.hnp.filemanagement.identity.persistence.RoleRepository;
 import com.hnp.filemanagement.identity.persistence.UserRepository;
-import com.hnp.filemanagement.ims.core.domain.OrgUnitService;
+import com.hnp.filemanagement.doccontrol.core.domain.OrgUnitService;
 import com.hnp.filemanagement.s3api.S3Controller;
 import com.hnp.filemanagement.settings.domain.AppSettingService;
 import com.hnp.filemanagement.storage.S3BlobStore;
@@ -165,23 +165,23 @@ class LargeFileScaleTest extends StorageRootSupport {
     @Test
     @DisplayName("the IMS: a document of 5 GiB is registered from its form and downloaded again, whole and from past 4 GiB")
     void theIms() throws Exception {
-        settings.createAndSelectImsRootFolder("ImsLarge" + TestData.nextSequence(), owner.getId());
+        settings.createAndSelectDocControlRootFolder("ImsLarge" + TestData.nextSequence(), owner.getId());
         int unit = units.create("LRG" + TestData.nextSequence(), "Large", null, owner.getId()).id();
         signIn();
         Sent sent = new Sent(5 * GIB + 1);
         String code = "WI-LARGE-" + TestData.nextSequence();
         long began = System.nanoTime();
-        HttpResponse<String> answer = client.send(request("/ims/documents/legacy")
+        HttpResponse<String> answer = client.send(request("/document-control/documents/legacy")
                 .header("Content-Type", "multipart/form-data; boundary=" + BOUNDARY)
                 .POST(form(Map.of("documentType", "WI", "existingCode", code, "title", "Large", "ownerUnitId", "" + unit,
-                        "_csrf", token("/ims/documents")), "documentFile", "large.txt", sent)).build(), BodyHandlers.ofString());
+                        "_csrf", token("/document-control/documents")), "documentFile", "large.txt", sent)).build(), BodyHandlers.ofString());
         report("IMS upload", sent.size, began);
         assertThat(answer.statusCode()).isEqualTo(302);
         String document = answer.headers().firstValue("Location").orElseThrow();
-        assertThat(document).as("registered, not sent back to the list with an error").matches(".*/ims/documents/[0-9a-f-]{36}");
+        assertThat(document).as("registered, not sent back to the list with an error").matches(".*/document-control/documents/[0-9a-f-]{36}");
         assertStored(code, sent);
 
-        String revision = jdbc.queryForObject("SELECT r.external_id FROM ims_document_revision r JOIN ims_controlled_document d"
+        String revision = jdbc.queryForObject("SELECT r.external_id FROM controlled_document_revision r JOIN controlled_document d"
                 + " ON d.id = r.document_id WHERE d.code = ?", String.class, code);
         String download = URI.create(document).getPath() + "/revisions/" + revision + "/download";
         began = System.nanoTime();

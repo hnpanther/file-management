@@ -143,7 +143,9 @@ public class FolderContentService {
         var entry = folderRepository.findExplorerFolder(folderId)
                 .orElseThrow(() -> new InvalidDataException("folder not found, id=" + folderId));
         Folder folder = requireVisible(entry.getFolder(), access);
-        return contentOf(folder, access, principalId, page, size, level, FolderAccessService.insideIms(folder, entry.getImsRootId()));
+        boolean moduleManaged = FolderAccessService.insideManagedRoot(folder, entry.getDocControlRootId())
+                || FolderAccessService.insideManagedRoot(folder, entry.getWordTemplateRootId());
+        return contentOf(folder, access, principalId, page, size, level, moduleManaged);
     }
 
     /**
@@ -175,7 +177,7 @@ public class FolderContentService {
                 ? fileInfoRepository.countInFolderSortedBefore(folder.getId(), file.getFileName())
                 : fileInfoRepository.countOpenedInFolderSortedBefore(folder.getId(), principalId, file.getFileName());
         return contentOf(folder, access, principalId, (int) (before / pageSize), size, LevelRequest.FIRST,
-                folderAccessService.isImsManaged(folder));
+                folderAccessService.isModuleManaged(folder));
     }
 
     private FolderContentDTO contentOf(Folder folder, FolderAccess access, int principalId, int page, int size,
